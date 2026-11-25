@@ -23,16 +23,13 @@ def has_candles(db: Session, instrument_id: str) -> bool:
     return db.scalar(select(Candle.id).where(Candle.instrument_id == instrument_id).limit(1)) is not None
 
 
-def ensure_market_data(db: Session, instrument: Instrument, now: datetime) -> bool:
-    """Provision synthetic history for all timeframes if the instrument has no candles.
-
-    Returns True when provisioning ran. Safe to call on every request (cheap check when data exists).
-    """
-    if has_candles(db, instrument.id):
-        return False
-    adapter: SyntheticAdapter | FutureSyntheticAdapter
-    if instrument.segment == "FUT" and instrument.expiry_date is not None and instrument.underlying_symbol:
-        adapter = FutureSyntheticAdapter(
+def synthetic_adapter(
+    instrument: Instrument, now: datetime
+) -> SyntheticAdapter | FutureSyntheticAdapter:
+    """The synthetic adapter that generates this instrument's history."""
+    is_future = instrument.segment == "FUT" and instrument.expiry_date is not None
+    if is_future and instrument.underlying_symbol:
+        return FutureSyntheticAdapter(
             ContractSpec(
                 symbol=instrument.symbol,
                 underlying=instrument.underlying_symbol,
@@ -43,8 +40,23 @@ def ensure_market_data(db: Session, instrument: Instrument, now: datetime) -> bo
             ),
             now,
         )
-    else:
-        adapter = SyntheticAdapter(now)
+    return SyntheticAdapter(now)
+
+
+def provision_synthetic(db: Session, instrument: Instrument, now: datetime) -> None:
+    """Ingest synthetic history for every timeframe. Does not check for existing candles; callers
+    decide (see ensure_market_data and scripts/regen_synthetic.py)."""
+    adapter = synthetic_adapter(instrument, now)
     for timeframe in INTERVAL_SECONDS:
         run_ingestion(db, adapter, instrument, timeframe, WINDOW_START, WINDOW_END)
+
+
+def ensure_market_data(db: Session, instrument: Instrument, now: datetime) -> bool:
+    """Provision synthetic history for all timeframes if the instrument has no candles.
+
+    Returns True when provisioning ran. Safe to call on every request (cheap check when data exists).
+    """
+    if has_candles(db, instrument.id):
+        return False
+    provision_synthetic(db, instrument, now)
     return True
