@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -38,6 +39,7 @@ from app.db.models import (
 )
 from app.fno.catalog import lot_on
 from app.fno.costs import FnOCostModel, fno_cost_model
+from app.fno.lots import LotSizeError
 from app.fno.margin import margin_model_from_config
 from app.fno.rates import configured_lot_size, rate
 from app.fno.series import load_continuous, load_specific
@@ -209,6 +211,20 @@ def _build_report(
     }
 
 
+def _lot_on_or_refuse(db: Session, underlying: str) -> Callable[[date], int]:
+    """Lot size per trade date. A date before the first lot row is refused, not a server error."""
+
+    def lot_for(day: date) -> int:
+        try:
+            return lot_on(db, underlying, day)
+        except LotSizeError as exc:
+            raise BacktestRefused(
+                f"{exc}; lot size history for {underlying} starts later than this window"
+            ) from exc
+
+    return lot_for
+
+
 def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun:
     if params.to_ts <= params.from_ts:
         raise ValidationError("to_ts must be after from_ts")
@@ -298,7 +314,7 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
             no_entry_days_before_expiry=int(str(rate("no_entry_days_before_expiry"))),
             margin_model=margin_model_from_config(),
             quotes=loaded.quotes,
-            lot_on=(lambda day, name=underlying: lot_on(db, name, day)) if underlying else None,
+            lot_on=_lot_on_or_refuse(db, underlying) if underlying else None,
             lots_override=params.lots,
         )
     else:
