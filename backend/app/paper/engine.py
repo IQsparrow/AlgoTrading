@@ -303,7 +303,7 @@ def advance(
                 und_high,
                 und_low,
                 und_close,
-                day,
+                bar.ts,
                 active_leg,
             )
             expiry = active_leg.expiry

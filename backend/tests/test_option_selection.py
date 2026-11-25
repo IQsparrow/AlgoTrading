@@ -9,7 +9,7 @@ from decimal import Decimal
 from app.fno.margin import margin_model_from_config
 from app.fno.rates import margin_pct, strike_step
 from app.options.chain import build_chain
-from app.options.pricer import OptionPricer, settlement
+from app.options.pricer import OptionPricer, session_open, settlement
 from app.options.selection import Selection, select_contract, strike_from_spot
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
@@ -72,11 +72,11 @@ def test_shifting_future_bars_does_not_change_the_selected_strike_or_greeks():
     ]
     pricer = OptionPricer("NIFTY", selector=Selection("CE", "ATM", "CURRENT_WEEK"))
     chosen = pricer.select(bars[1][1], bars[1][0])
-    premium = pricer.premium(bars[1][1], bars[1][0], chosen)
+    premium = pricer.premium(bars[1][1], session_open(bars[1][0]), chosen)
     bars[2] = (date(2026, 1, 14), Decimal("30000"))
     again = pricer.select(bars[1][1], bars[1][0])
     assert again == chosen
-    assert pricer.premium(bars[1][1], bars[1][0], again) == premium
+    assert pricer.premium(bars[1][1], session_open(bars[1][0]), again) == premium
     assert chosen.strike == Decimal("24100")
 
 
@@ -210,7 +210,7 @@ def test_option_fill_uses_the_decision_bar_strike_and_settles_at_intrinsic():
     decision = pricer.select(Decimal("24000"), monday)
     assert decision.strike == Decimal("24000")
     assert decision.expiry == date(2026, 1, 15)
-    fill_premium = pricer.premium(Decimal("24100"), monday, decision)
+    fill_premium = pricer.premium(Decimal("24100"), _bar(monday, 15, Decimal("24110")).ts, decision)
     assert trade.entry_price == fill_premium
     assert trade.exit_reason == "EXPIRY"
     assert trade.exit_price == settlement("CE", decision.strike, Decimal("24320"))

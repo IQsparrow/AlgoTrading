@@ -16,7 +16,7 @@ from app.fno.costs import fno_cost_model
 from app.fno.margin import margin_model_from_config
 from app.fno.underlyings import resolve_underlying
 from app.options.chain import build_chain
-from app.options.pricer import OptionPricer, settlement
+from app.options.pricer import OptionPricer, expiry_instant, session_open, settlement
 from app.options.selection import Selection
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
@@ -119,27 +119,51 @@ def test_nifty_50_chain_matches_the_nifty_chain(client: TestClient, auth_headers
     assert alias.json()["rows"] == plain.json()["rows"]
 
 
-def test_expiry_day_is_intrinsic_with_zero_time_and_no_negative_time():
+def test_atm_chain_on_expiry_morning_keeps_time_value():
     expiry = date(2026, 1, 15)
     rows = build_chain("NIFTY", expiry, expiry, Decimal("24100"), wings=0)
     assert rows
     for row in rows:
-        assert row.time_years == 0
+        assert row.time_years > 0
         assert row.premium >= 0
-        assert row.greeks.theta == 0
     atm_ce = next(row for row in rows if row.right == "CE")
-    assert atm_ce.premium == 0
+    assert atm_ce.premium > 0
     assert build_chain("NIFTY", expiry, date(2026, 1, 16), Decimal("24100"), wings=0) == []
+
+
+def test_atm_premium_at_0915_on_expiry_is_above_intrinsic():
+    pricer = OptionPricer("NIFTY", selector=Selection("CE", "ATM", "CURRENT_WEEK"))
+    spot = Decimal("24100")
+    contract = pricer.select(spot, date(2026, 1, 14))
+    assert contract.expiry == date(2026, 1, 15)
+    intrinsic = settlement("CE", contract.strike, spot)
+    assert pricer.premium(spot, session_open(contract.expiry), contract) > intrinsic
+
+
+def test_settlement_is_intrinsic_from_1530_ist_on_expiry():
+    pricer = OptionPricer("NIFTY", selector=Selection("CE", "ATM", "CURRENT_WEEK"))
+    contract = pricer.select(Decimal("24100"), date(2026, 1, 14))
+    expiry = contract.expiry
+    atm = Decimal("24100")
+    assert pricer.premium(atm, expiry_instant(expiry) - timedelta(minutes=1), contract) > 0
+    itm = Decimal("24200")
+    intrinsic = settlement("CE", contract.strike, itm)
+    assert pricer.premium(itm, expiry_instant(expiry), contract) == intrinsic
+    later = expiry_instant(expiry) + timedelta(minutes=15)
+    assert pricer.premium(itm, later, contract) == intrinsic
+    next_open = session_open(date(2026, 1, 16))
+    assert pricer.premium(itm, next_open, contract) == intrinsic
 
 
 def test_pricer_is_settlement_on_and_after_expiry_and_positive_before():
     pricer = OptionPricer("NIFTY", selector=Selection("CE", "ATM", "CURRENT_WEEK"))
     contract = pricer.select(Decimal("24100"), date(2026, 1, 14))
     assert contract.expiry == date(2026, 1, 15)
-    assert pricer.premium(Decimal("24100"), date(2026, 1, 14), contract) > 0
+    assert pricer.premium(Decimal("24100"), session_open(date(2026, 1, 14)), contract) > 0
     for bar_date in (date(2026, 1, 15), date(2026, 1, 16)):
         spot = Decimal("24200")
-        assert pricer.premium(spot, bar_date, contract) == settlement("CE", contract.strike, spot)
+        at = expiry_instant(bar_date) + timedelta(hours=1)
+        assert pricer.premium(spot, at, contract) == settlement("CE", contract.strike, spot)
 
 
 def test_later_bars_do_not_change_the_entry_strike_price_or_quantity():

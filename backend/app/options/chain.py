@@ -21,15 +21,9 @@ from app.fno.rates import (
     risk_free_rate,
     strike_step,
 )
+from app.options.pricer import session_open, year_fraction
 from app.options.pricing import Greeks, bs_price, greeks
 from app.options.selection import atm_strike, format_strike, option_symbol
-
-
-def _year_fraction(as_of: date, expiry: date, year_basis: Decimal) -> Decimal:
-    days = (expiry - as_of).days
-    if days <= 0:
-        return Decimal(0)
-    return Decimal(days) / year_basis
 
 
 @dataclass(frozen=True)
@@ -78,20 +72,21 @@ def build_chain(
     *,
     wings: int | None = None,
 ) -> list[ChainRow]:
-    """CE and PE at each strike. Premium and Greeks use only `spot`, `as_of`, and config rates."""
+    """CE and PE at each strike. The snapshot is 09:15 IST on `as_of`; time runs to 15:30 on
+    expiry."""
     if as_of > expiry:
         return []
     step = strike_step(underlying)
     width = wings if wings is not None else int(str(rate("chain_wings")))
     year_basis = rate("year_basis")
-    t = _year_fraction(as_of, expiry, year_basis)
+    t = year_fraction(session_open(as_of), expiry)
     r = risk_free_rate()
     dividend = dividend_yield(underlying)
     vol = placeholder_iv(underlying)
     rows: list[ChainRow] = []
     for strike in chain_strikes(spot, step, width):
         for right in ("CE", "PE"):
-            premium = bs_price(spot, strike, t, r, dividend, vol, right)  # type: ignore[arg-type]
+            premium = bs_price(spot, strike, t, r, dividend, vol, right)
             rows.append(
                 ChainRow(
                     symbol=option_symbol(underlying, expiry, right, strike),
@@ -99,7 +94,7 @@ def build_chain(
                     strike=strike,
                     premium=premium,
                     iv=vol,
-                    greeks=greeks(  # type: ignore[arg-type]
+                    greeks=greeks(
                         spot, strike, t, r, dividend, vol, right, year_basis=year_basis
                     ),
                     time_years=price(t) if t != 0 else Decimal(0),
