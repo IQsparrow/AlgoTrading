@@ -5,14 +5,21 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.time import now_utc, to_ist
+from app.data.synthetic import first_synthetic_session
 from app.db.models import Instrument, InstrumentLotSize, InstrumentMasterSnapshot
 from app.fno.lots import LotRow, lot_size_as_of
-from app.fno.rates import configured_lot_size, rate
-from app.fno.synthetic import SOURCE, ContractSpec, all_synthetic_contracts, snapshot_digest
+from app.fno.rates import rate
+from app.fno.synthetic import (
+    LOT_SOURCE,
+    SOURCE,
+    ContractSpec,
+    all_synthetic_contracts,
+    snapshot_digest,
+)
 
 
 def _as_of(as_of: date | None) -> date:
@@ -25,6 +32,10 @@ def upsert_synthetic_contracts(db: Session, as_of: date | None = None) -> int:
     day = _as_of(as_of)
     specs = all_synthetic_contracts(day)
     tick = Decimal(str(rate("tick_size")))
+    session_start = first_synthetic_session(now_utc())
+    # Rows written before D60 used source "synthetic" with a provisioning date. Drop them; the
+    # SYNTHETIC series below replaces them.
+    db.execute(delete(InstrumentLotSize).where(InstrumentLotSize.source == SOURCE))
     lots_written: set[str] = set()
     for spec in specs:
         row = db.scalar(
@@ -55,7 +66,7 @@ def upsert_synthetic_contracts(db: Session, as_of: date | None = None) -> int:
             row.active = True
         # One underlying-level row per date. Pending inserts are invisible to the next select.
         if spec.underlying not in lots_written:
-            _upsert_lot(db, spec, day)
+            _upsert_lot(db, spec, session_start)
             lots_written.add(spec.underlying)
     digest = snapshot_digest(specs)
     snap = db.scalar(
@@ -80,31 +91,40 @@ def upsert_synthetic_contracts(db: Session, as_of: date | None = None) -> int:
     return len(specs)
 
 
-def _upsert_lot(db: Session, spec: ContractSpec, effective_from: date) -> None:
-    existing = db.scalar(
-        select(InstrumentLotSize).where(
+def _upsert_lot(db: Session, spec: ContractSpec, session_start: date) -> None:
+    """One SYNTHETIC lot series per underlying, starting at the first synthetic session (D60).
+    The earliest row keeps its date; later runs only refresh its lot size, so the history does not
+    move forward each day."""
+    first = db.scalar(
+        select(InstrumentLotSize)
+        .where(
             InstrumentLotSize.underlying_symbol == spec.underlying,
             InstrumentLotSize.instrument_id == "",
-            InstrumentLotSize.effective_from == effective_from,
+            InstrumentLotSize.source == LOT_SOURCE,
         )
+        .order_by(InstrumentLotSize.effective_from)
+        .limit(1)
     )
-    if existing is None:
+    if first is None:
         db.add(
             InstrumentLotSize(
                 underlying_symbol=spec.underlying,
                 instrument_id="",
-                effective_from=effective_from,
+                effective_from=session_start,
                 lot_size=spec.lot_size,
-                source=SOURCE,
+                source=LOT_SOURCE,
             )
         )
     else:
-        existing.lot_size = spec.lot_size
+        first.lot_size = spec.lot_size
 
 
 def lot_rows(db: Session, underlying: str) -> list[LotRow]:
     rows = db.scalars(
-        select(InstrumentLotSize).where(InstrumentLotSize.underlying_symbol == underlying)
+        select(InstrumentLotSize).where(
+            InstrumentLotSize.underlying_symbol == underlying,
+            InstrumentLotSize.source == LOT_SOURCE,
+        )
     ).all()
     return [
         LotRow(
@@ -118,7 +138,8 @@ def lot_rows(db: Session, underlying: str) -> list[LotRow]:
 
 
 def lot_on(db: Session, underlying: str, as_of: date, instrument_id: str = "") -> int:
-    rows = lot_rows(db, underlying)
-    if not rows:
-        return configured_lot_size(underlying)
-    return lot_size_as_of(rows, as_of, instrument_id=instrument_id, underlying_symbol=underlying)
+    """Lot size on `as_of` from the SYNTHETIC series. No history raises LotSizeError (fail closed,
+    D55); callers turn it into a refusal."""
+    return lot_size_as_of(
+        lot_rows(db, underlying), as_of, instrument_id=instrument_id, underlying_symbol=underlying
+    )

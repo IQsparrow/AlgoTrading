@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 import app.backtest.service as backtest_service
 from app.backtest.service import BacktestRefused
 from app.db.models import InstrumentLotSize
+from app.fno.synthetic import LOT_SOURCE
 
 
 def test_lot_size_gap_refuses_instead_of_crashing(db: Session):
@@ -21,7 +22,7 @@ def test_lot_size_gap_refuses_instead_of_crashing(db: Session):
             instrument_id="",
             effective_from=date(2026, 11, 26),
             lot_size=50,
-            source="test",
+            source=LOT_SOURCE,
         )
     )
     db.commit()

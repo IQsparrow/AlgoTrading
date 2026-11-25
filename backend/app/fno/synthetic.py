@@ -21,6 +21,9 @@ from app.fno.underlyings import UNDERLYINGS
 
 TICK = Decimal("0.05")
 SOURCE = "synthetic"
+# Lot-size series written for synthetic contracts (D60). Real lot rows must use another source so
+# the two series never mix (D17).
+LOT_SOURCE = "SYNTHETIC"
 
 
 @dataclass(frozen=True)
