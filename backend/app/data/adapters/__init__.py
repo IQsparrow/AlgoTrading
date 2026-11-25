@@ -1,0 +1,1 @@
+"""Swappable data provider adapters."""
