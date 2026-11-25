@@ -183,6 +183,7 @@ export function ChartPanel({
     chartRef.current = chart;
     candlesRef.current = candles;
     volumeRef.current = volume;
+    const overlays = overlayRefs.current;
 
     return () => {
       observer.disconnect();
@@ -192,7 +193,7 @@ export function ChartPanel({
       volumeRef.current = null;
       priceLineRef.current = null;
       appliedViewKey.current = null;
-      overlayRefs.current.clear();
+      overlays.clear();
     };
   }, []);
 
