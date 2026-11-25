@@ -27,10 +27,8 @@ build/
 npm-debug.log*
 yarn-error.log*
 
-# Data / artifacts (keep out of Git)
-data/
-# Source package app/data is code, not data (was ignored by the rule above)
-!backend/app/data/
+# Data / artifacts (keep out of Git). Anchored: backend/app/data is source code.
+/data/
 *.parquet
 *.csv
 !**/fixtures/*.csv
