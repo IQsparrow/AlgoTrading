@@ -1,13 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
+  IV_SOURCE_NOTE,
   costModelFor,
   costRows,
   epochSeconds,
   equitySeries,
   formatMetric,
   istRange,
+  ivNote,
   resultMatch,
 } from "./backtest";
+
+describe("ivNote", () => {
+  it("states the assumed IV only for the F&O cost model", () => {
+    expect(ivNote("in_fno_v1")).toBe(IV_SOURCE_NOTE);
+    expect(IV_SOURCE_NOTE).toContain("iv_source: assumed");
+    expect(ivNote("in_equity_intraday_v1")).toBeNull();
+  });
+});
 
 describe("istRange", () => {
   it("maps inclusive IST dates to aware session bounds", () => {

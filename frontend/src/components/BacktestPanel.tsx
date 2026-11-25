@@ -19,6 +19,7 @@ import {
   equitySeries,
   formatMetric,
   istRange,
+  ivNote,
   resultMatch,
 } from "../lib/backtest";
 import type { ResultMatch } from "../lib/backtest";
@@ -292,6 +293,7 @@ export function BacktestPanel({ versions }: Props) {
             {result.run.cost_model.model_id === "in_fno_v1"
               ? "Rates to review: these F&O charges are placeholders, not an official schedule."
               : "Rates are approximate; review them before relying on cost figures."}
+            {ivNote(result.run.cost_model.model_id) && <> {ivNote(result.run.cost_model.model_id)}</>}
           </p>
 
           <h3>Trades</h3>

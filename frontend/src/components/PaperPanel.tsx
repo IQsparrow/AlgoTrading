@@ -29,6 +29,7 @@ import type {
   ReconcileReport,
 } from "../api/types";
 import { InstrumentPicker } from "./InstrumentPicker";
+import { ivNote } from "../lib/backtest";
 import { formatAsOf, instrumentsUrl } from "../lib/market";
 import {
   deploymentStatus,
@@ -442,7 +443,11 @@ export function PaperPanel() {
               instrument?.segment === "FUT" ||
               instrument?.segment === "OPT" ||
               data.deployments.some((d) => d.cost_model_id === "in_fno_v1")) && (
-              <p className="muted">Rates to review: F&O charges and margin percents are placeholders, not an official schedule.</p>
+              <p className="muted">
+                Rates to review: F&O charges and margin percents are placeholders, not an official schedule.
+                {" "}
+                {ivNote("in_fno_v1")}
+              </p>
             )}
 
             {data.deployments.length === 0 ? (

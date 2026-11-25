@@ -40,6 +40,17 @@ export function costModelFor(input: { contractMode: string; segment: string; has
   return fno ? "in_fno_v1" : "in_equity_intraday_v1";
 }
 
+/**
+ * F&O runs price option legs from an assumed implied volatility (chain iv_source "assumed").
+ * The note is shown only for the F&O cost model; equity runs get no note.
+ */
+export const IV_SOURCE_NOTE =
+  "Option premiums use an assumed implied volatility (iv_source: assumed); candles are synthetic.";
+
+export function ivNote(modelId: string): string | null {
+  return modelId === "in_fno_v1" ? IV_SOURCE_NOTE : null;
+}
+
 /** Epoch seconds from an ISO timestamp, for chart and display helpers. */
 export function epochSeconds(iso: string): number {
   return Math.floor(Date.parse(iso) / 1000);
