@@ -2,11 +2,13 @@
 
 Covers: next-bar-open fills, stop/target fills (including gaps and same-bar ties), MIS square-off,
 itemized costs and cash reconciliation, sizing and lot rounding, warm-up cutoff, daily loss limit,
-trailing-stop refusal, prefix-consistent indicators (no look-ahead), Decimal-only money, and metrics.
+trailing-stop refusal, prefix-consistent indicators (no look-ahead), Decimal-only money,
+and metrics.
 """
+
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -17,8 +19,8 @@ from app.backtest.simulator import SimConfig, SimulationError, simulate
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar, evaluate, prepare
 
-DAY1 = datetime(2026, 1, 5, 3, 45, tzinfo=timezone.utc)  # 09:15 IST
-DAY2 = datetime(2026, 1, 6, 3, 45, tzinfo=timezone.utc)  # 09:15 IST, next day
+DAY1 = datetime(2026, 1, 5, 3, 45, tzinfo=UTC)  # 09:15 IST
+DAY2 = datetime(2026, 1, 6, 3, 45, tzinfo=UTC)  # 09:15 IST, next day
 STEP = timedelta(minutes=15)
 
 ALWAYS = {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}
@@ -30,8 +32,8 @@ def D(value) -> Decimal:
     return Decimal(str(value))
 
 
-def bar(ts: datetime, o, h, l, c, v=1000) -> Bar:
-    return Bar(ts=ts, open=D(o), high=D(h), low=D(l), close=D(c), volume=D(v))
+def bar(ts: datetime, o, h, lo, c, v=1000) -> Bar:
+    return Bar(ts=ts, open=D(o), high=D(h), low=D(lo), close=D(c), volume=D(v))
 
 
 def ohlc(start: datetime, rows) -> list[Bar]:
@@ -217,7 +219,11 @@ def test_max_daily_loss_blocks_new_entries_for_the_rest_of_that_day_only():
     ]
     day2 = [(100, 100, 100, 100), (100, 100, 100, 100), (100, 100, 100, 100)]
     bars = ohlc(DAY1, day1) + ohlc(DAY2, day2)
-    result = simulate(make_dsl(stop=("percent", "1"), sizing=("fixed_qty", "1000"), max_daily_loss="100"), bars, cfg)
+    result = simulate(
+        make_dsl(stop=("percent", "1"), sizing=("fixed_qty", "1000"), max_daily_loss="100"),
+        bars,
+        cfg,
+    )
     assert result.trades[0].exit_reason == "stop loss hit"
     blocked = [s for s in result.skipped if "max daily loss" in s.reason]
     assert len(blocked) == 1
@@ -303,7 +309,13 @@ def test_all_money_and_price_values_are_decimal_never_float():
 
 
 def test_metrics_with_no_trades_are_defined_without_division_errors():
-    result = simulate(make_dsl(entry={"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}), ohlc(DAY1, FOUR_BAR_DAY), config())
+    result = simulate(
+        make_dsl(
+            entry={"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}
+        ),
+        ohlc(DAY1, FOUR_BAR_DAY),
+        config(),
+    )
     metrics = compute_metrics(result, D("100000"), 900)
     assert metrics["number_of_trades"] == 0
     assert metrics["win_rate"] is None

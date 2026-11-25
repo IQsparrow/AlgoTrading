@@ -1,4 +1,5 @@
 """IV solver. A round trip uses the price the pricer just produced, not a remembered vol."""
+
 from __future__ import annotations
 
 from datetime import date
@@ -24,7 +25,9 @@ def test_round_trip_recovers_vol():
 
 
 def test_put_round_trip():
-    premium = bs_price(Decimal("90"), Decimal("100"), Decimal("0.5"), RATE, DIV, Decimal("0.25"), "PE")
+    premium = bs_price(
+        Decimal("90"), Decimal("100"), Decimal("0.5"), RATE, DIV, Decimal("0.25"), "PE"
+    )
     solved = implied_vol(premium, Decimal("90"), Decimal("100"), Decimal("0.5"), RATE, DIV, "PE")
     assert solved is not None
     assert abs(solved - Decimal("0.25")) <= Decimal("0.0001")

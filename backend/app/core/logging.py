@@ -1,4 +1,5 @@
 """Structured JSON logging + correlation id (Decision D17)."""
+
 from __future__ import annotations
 
 import json

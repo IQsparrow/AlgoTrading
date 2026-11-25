@@ -1,4 +1,5 @@
 """Indicator registry: names, default params, validation and dispatch (docs/05, docs/06)."""
+
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping, Sequence

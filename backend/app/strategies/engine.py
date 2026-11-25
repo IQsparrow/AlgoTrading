@@ -1,13 +1,15 @@
 """Bar-by-bar rule engine for Strategy DSL v1 (docs/06, docs/16). Pure: no database access.
 
 Rules for each bar i use only values at bars <= i (crossovers compare i with i-1). Indicators are
-computed from the bars passed in, and every indicator is prefix-consistent, so the signal at bar i is
-the same whether the caller supplies bars up to i or the full history. Bar replay relies on this.
+computed from the bars passed in, and every indicator is prefix-consistent, so the signal at bar
+i is the same whether the caller supplies bars up to i or the full history. Bar replay relies on
+this.
 
 Position model (long-only, Phase 1): flat -> ENTER_LONG when entry rules hold and the bar is inside
 the session filter; long -> EXIT when exit rules hold. Signals are stamped at the bar close. Fill
 timing and costs are modelled by the backtest/paper engines (docs/07), not here.
 """
+
 from __future__ import annotations
 
 import operator
@@ -19,7 +21,17 @@ from typing import Literal
 
 from app.core.time import to_ist
 from app.indicators.registry import OhlcvSeries, compute, normalize_params
-from app.strategies.dsl import Compare, Condition, Const, Crossover, Group, Operand, SessionFilter, StrategyDSL, split_reference
+from app.strategies.dsl import (
+    Compare,
+    Condition,
+    Const,
+    Crossover,
+    Group,
+    Operand,
+    SessionFilter,
+    StrategyDSL,
+    split_reference,
+)
 
 SignalType = Literal["ENTER_LONG", "EXIT", "ENTER_SHORT", "EXIT_SHORT"]
 
@@ -95,7 +107,10 @@ def _condition(cond: Condition, values: Values, i: int) -> bool:
         if i == 0:
             return False
         cur_left, cur_right = _operand(cond.left, values, i), _operand(cond.right, values, i)
-        prev_left, prev_right = _operand(cond.left, values, i - 1), _operand(cond.right, values, i - 1)
+        prev_left, prev_right = (
+            _operand(cond.left, values, i - 1),
+            _operand(cond.right, values, i - 1),
+        )
         if None in (cur_left, cur_right, prev_left, prev_right):
             return False
         if cond.direction == "above":
@@ -117,7 +132,7 @@ def _in_session(ts: datetime, session: SessionFilter | None) -> bool:
 
 
 def _check_ascending(bars: Sequence[Bar]) -> None:
-    for prev, cur in zip(bars, bars[1:]):
+    for prev, cur in zip(bars, bars[1:], strict=False):
         if cur.ts <= prev.ts:
             raise ValueError("bars must be strictly ascending by ts")
 
@@ -143,10 +158,13 @@ def exit_met(dsl: StrategyDSL, values: Values, i: int) -> bool:
 
 
 def short_entry_allowed(dsl: StrategyDSL, bars: Sequence[Bar], values: Values, i: int) -> bool:
-    """True when flat-state short entry rules hold. v1.0 strategies have no short group, so this is False."""
+    """True when flat-state short entry rules hold. v1.0 strategies have no short group, so this
+    is False."""
     if dsl.short_entry is None:
         return False
-    return _in_session(bars[i].ts, dsl.context.session_filter) and _group(dsl.short_entry, values, i)
+    return _in_session(bars[i].ts, dsl.context.session_filter) and _group(
+        dsl.short_entry, values, i
+    )
 
 
 def short_exit_met(dsl: StrategyDSL, values: Values, i: int) -> bool:
@@ -159,8 +177,8 @@ def short_exit_met(dsl: StrategyDSL, values: Values, i: int) -> bool:
 def evaluate(dsl: StrategyDSL, bars: Sequence[Bar]) -> list[Signal]:
     """Emit signals for every bar, in time order. Deterministic.
 
-    v1.0 documents have no short groups, so the output is the long-only sequence. If both a long and a
-    short entry are true on the same bar, neither is taken.
+    v1.0 documents have no short groups, so the output is the long-only sequence. If both a long
+    and a short entry are true on the same bar, neither is taken.
     """
     if not bars:
         return []

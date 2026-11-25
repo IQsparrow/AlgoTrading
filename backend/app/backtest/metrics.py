@@ -1,8 +1,10 @@
-"""Backtest metrics (M5). Formulas are defined in docs/18_ANALYTICS_DEFINITIONS.md. Pure: no database access.
+"""Backtest metrics (M5). Formulas are defined in docs/18_ANALYTICS_DEFINITIONS.md. Pure: no
+database access.
 
-All money and ratios are Decimal. Money is rounded to paise; ratios to 6 dp. A ratio whose denominator is
-zero is reported as None (JSON null), never as 0 or infinity.
+All money and ratios are Decimal. Money is rounded to paise; ratios to 6 dp. A ratio whose
+denominator is zero is reported as None (JSON null), never as 0 or infinity.
 """
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -31,7 +33,9 @@ def _max_drawdown(values: list[Decimal]) -> Decimal:
 
 
 def _sharpe_like(values: list[Decimal], interval_seconds: int) -> Decimal | None:
-    returns = [(cur - prev) / prev for prev, cur in zip(values, values[1:]) if prev > 0]
+    returns = [
+        (cur - prev) / prev for prev, cur in zip(values, values[1:], strict=False) if prev > 0
+    ]
     if len(returns) < 2:
         return None
     mean = sum(returns, Decimal("0")) / len(returns)
@@ -43,7 +47,9 @@ def _sharpe_like(values: list[Decimal], interval_seconds: int) -> Decimal | None
     return mean / variance.sqrt() * bars_per_year.sqrt()
 
 
-def compute_metrics(result: SimResult, initial_capital: Decimal, interval_seconds: int) -> dict[str, object]:
+def compute_metrics(
+    result: SimResult, initial_capital: Decimal, interval_seconds: int
+) -> dict[str, object]:
     trades = result.trades
     count = len(trades)
     values = [value for _, value in result.equity]
@@ -54,7 +60,9 @@ def compute_metrics(result: SimResult, initial_capital: Decimal, interval_second
 
     net_return = (final - initial_capital) / initial_capital
     span = result.equity[-1][0] - result.equity[0][0]
-    span_seconds = Decimal(span.days * 86400 + span.seconds)  # whole seconds; sub-second part is irrelevant here
+    span_seconds = Decimal(
+        span.days * 86400 + span.seconds
+    )  # whole seconds; sub-second part is irrelevant here
     years = span_seconds / SECONDS_PER_YEAR
     cagr: Decimal | None = None
     if years > 0 and final > 0:

@@ -1,4 +1,5 @@
 """Option guards: no ATR/points on premiums, cost-model mismatch refused, alias map, expiry time."""
+
 from __future__ import annotations
 
 import copy

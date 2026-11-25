@@ -1,4 +1,6 @@
-"""API tests for GET /api/v1/indicators: auth, shape, validation, and the `to` no-look-ahead cutoff."""
+"""API tests for GET /api/v1/indicators: auth, shape, validation, and the `to` no-look-ahead
+cutoff."""
+
 from __future__ import annotations
 
 from datetime import date
@@ -30,7 +32,9 @@ def _indicator(client: TestClient, auth_headers, instrument, **query):
 
 
 def test_indicators_require_auth(client: TestClient, instrument):
-    r = client.get(IND_URL, params={"instrument_id": instrument.id, "timeframe": "1d", "name": "EMA"})
+    r = client.get(
+        IND_URL, params={"instrument_id": instrument.id, "timeframe": "1d", "name": "EMA"}
+    )
     assert r.status_code == 401
 
 
@@ -58,7 +62,9 @@ def test_default_params_are_filled_in(client, auth_headers, instrument, csv_dir)
 
 def test_macd_returns_three_series(client, auth_headers, instrument, csv_dir):
     _ingest(client, auth_headers, instrument, csv_dir)
-    body = _indicator(client, auth_headers, instrument, name="MACD", fast=3, slow=5, signal=2).json()
+    body = _indicator(
+        client, auth_headers, instrument, name="MACD", fast=3, slow=5, signal=2
+    ).json()
     assert set(body["series"]) == {"macd", "signal", "histogram"}
     assert body["params"] == {"fast": 3, "slow": 5, "signal": 2}
 
@@ -71,7 +77,8 @@ def test_vwap_needs_no_params(client, auth_headers, instrument, csv_dir):
 
 
 def test_to_cutoff_never_returns_future_bars(client, auth_headers, instrument, csv_dir):
-    """Replay safety: values up to a cursor match the full run and no bar after the cursor appears."""
+    """Replay safety: values up to a cursor match the full run and no bar after the cursor
+    appears."""
     _ingest(client, auth_headers, instrument, csv_dir)
     candles = client.get(
         "/api/v1/candles",
@@ -80,10 +87,12 @@ def test_to_cutoff_never_returns_future_bars(client, auth_headers, instrument, c
     ).json()
     cursor = candles[5][0]  # cursor on the 6th bar
 
-    full = _indicator(client, auth_headers, instrument, name="EMA", period=3).json()["series"]["value"]
-    cut = _indicator(
-        client, auth_headers, instrument, name="EMA", period=3, to=cursor
-    ).json()["series"]["value"]
+    full = _indicator(client, auth_headers, instrument, name="EMA", period=3).json()["series"][
+        "value"
+    ]
+    cut = _indicator(client, auth_headers, instrument, name="EMA", period=3, to=cursor).json()[
+        "series"
+    ]["value"]
 
     assert len(cut) == 6
     assert all(row[0] <= cursor for row in cut)
@@ -95,7 +104,9 @@ def test_invalid_requests_return_422(client, auth_headers, instrument, csv_dir):
     assert _indicator(client, auth_headers, instrument, name="BOGUS").status_code == 422
     assert _indicator(client, auth_headers, instrument, name="EMA", period=0).status_code == 422
     assert _indicator(client, auth_headers, instrument, name="EMA", fast=3).status_code == 422
-    assert _indicator(client, auth_headers, instrument, name="MACD", fast=9, slow=5).status_code == 422
+    assert (
+        _indicator(client, auth_headers, instrument, name="MACD", fast=9, slow=5).status_code == 422
+    )
 
 
 def test_unknown_instrument_404(client, auth_headers):

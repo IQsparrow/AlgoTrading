@@ -1,4 +1,5 @@
 """Ingestion API (docs/05): POST /data/ingest, GET /data/ingest/{job_id}."""
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -30,7 +31,7 @@ class IngestRequest(BaseModel):
     to: AwareDatetime
 
     @model_validator(mode="after")
-    def _window(self) -> "IngestRequest":
+    def _window(self) -> IngestRequest:
         if self.from_ >= self.to:
             raise ValueError("'from' must be earlier than 'to'")
         return self

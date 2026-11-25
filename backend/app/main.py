@@ -1,4 +1,5 @@
 """FastAPI application entrypoint (Phase 1 foundation)."""
+
 from __future__ import annotations
 
 import logging
@@ -7,7 +8,19 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import auth, backtests, candles, data, fno, health, indicators, instruments, live, paper, strategies
+from app.api import (
+    auth,
+    backtests,
+    candles,
+    data,
+    fno,
+    health,
+    indicators,
+    instruments,
+    live,
+    paper,
+    strategies,
+)
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.logging import configure_logging, set_correlation_id

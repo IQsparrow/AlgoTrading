@@ -1,4 +1,5 @@
 """Shared fixtures: in-memory SQLite DB, dependency override, auth token, temp CSV folder."""
+
 from __future__ import annotations
 
 from collections.abc import Iterator

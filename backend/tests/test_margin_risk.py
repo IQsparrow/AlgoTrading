@@ -1,7 +1,9 @@
-"""Margin check (D56). An explicit model is used so the test does not depend on placeholder percents."""
+"""Margin check (D56). An explicit model is used so the test does not depend on placeholder
+percents."""
+
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from app.backtest.simulator import SimConfig, simulate
@@ -10,7 +12,7 @@ from app.fno.margin import MarginModel
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 
-DAY = datetime(2026, 1, 5, 3, 45, tzinfo=timezone.utc)
+DAY = datetime(2026, 1, 5, 3, 45, tzinfo=UTC)
 STEP = timedelta(minutes=15)
 MODEL = MarginModel(
     model_id="in_fno_margin_v1",
@@ -28,12 +30,20 @@ def _dsl(qty: str = "50") -> StrategyDSL:
             "dsl_schema_version": "1.0",
             "meta": {"name": "margin"},
             "context": {"timeframe": "15m"},
-            "entry": {"type": "group", "op": "AND", "conditions": [
-                {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}},
-            ]},
-            "exit": {"type": "group", "op": "AND", "conditions": [
-                {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}},
-            ]},
+            "entry": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}},
+                ],
+            },
+            "exit": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}},
+                ],
+            },
             "risk": {
                 "position_sizing": {"method": "fixed_qty", "value": qty},
                 "stop_loss": {"method": "percent", "value": "5"},
@@ -80,7 +90,8 @@ def test_entry_is_blocked_when_free_cash_is_below_margin():
 def test_entry_is_allowed_when_margin_fits_and_cash_is_not_the_full_notional():
     result = simulate(_dsl(), _bars(), _cfg("100000"))
     assert not any(s.reason.startswith("MARGIN") for s in result.skipped)
-    # Fill is on bar 1. Price is unchanged, so equity is cash: capital - margin - costs, not capital - notional.
+    # Fill is on bar 1. Price is unchanged, so equity is cash: capital - margin - costs, not
+    # capital - notional.
     marked = result.equity[1][1]
     assert marked < Decimal("99500")
     assert marked > Decimal("95000")

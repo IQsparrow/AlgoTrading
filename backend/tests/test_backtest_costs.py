@@ -1,4 +1,6 @@
-"""Indian equity intraday cost model (docs/07 Part A). Hand-computed expected values; every charge is itemized."""
+"""Indian equity intraday cost model (docs/07 Part A). Hand-computed expected values; every
+charge is itemized."""
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -35,7 +37,15 @@ def test_brokerage_is_capped_per_order():
 
 def test_cost_breakdown_serialises_every_component_and_total():
     payload = MODEL.leg("BUY", D("100000")).to_json()
-    assert set(payload) == {"brokerage", "stt", "exchange_txn", "sebi_fee", "stamp_duty", "gst", "total"}
+    assert set(payload) == {
+        "brokerage",
+        "stt",
+        "exchange_txn",
+        "sebi_fee",
+        "stamp_duty",
+        "gst",
+        "total",
+    }
     assert payload["total"] == "30.22"
     assert all(isinstance(v, str) for v in payload.values())
 

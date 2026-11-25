@@ -1,4 +1,6 @@
-"""Paper trading API (M6, docs/05). Thin routers over `app.paper.service`; reads are owner-scoped (404 otherwise)."""
+"""Paper trading API (M6, docs/05). Thin routers over `app.paper.service`; reads are
+owner-scoped (404 otherwise)."""
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -11,7 +13,16 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.time import as_utc
 from app.db.base import get_db
-from app.db.models import Account, CashLedger, Execution, Order, OrderEvent, PaperDeployment, RiskEvent, User
+from app.db.models import (
+    Account,
+    CashLedger,
+    Execution,
+    Order,
+    OrderEvent,
+    PaperDeployment,
+    RiskEvent,
+    User,
+)
 from app.paper import service
 
 router = APIRouter(tags=["paper"])
@@ -129,18 +140,24 @@ def _risk_out(row: RiskEvent) -> dict[str, Any]:
 
 
 @router.post("/paper/accounts")
-def create_account(body: AccountCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+def create_account(
+    body: AccountCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     account = service.create_account(db, user, name=body.name, capital=Decimal(body.capital))
     return _account_out(account)
 
 
 @router.get("/paper/accounts")
-def list_accounts(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def list_accounts(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[dict[str, Any]]:
     return [_account_out(a) for a in service.list_accounts(db, user)]
 
 
 @router.get("/paper/accounts/{account_id}")
-def get_account(account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_account(
+    account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     return service.account_view(db, user, account_id)
 
 
@@ -152,36 +169,52 @@ def set_kill_switch(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     profile = service.set_kill_switch(db, user, account_id, body.enabled)
-    return {"account_id": account_id, "kill_switch": profile.kill_switch, "version": profile.version}
+    return {
+        "account_id": account_id,
+        "kill_switch": profile.kill_switch,
+        "version": profile.version,
+    }
 
 
 @router.get("/paper/accounts/{account_id}/reconciliation")
-def get_reconciliation(account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_reconciliation(
+    account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     return service.reconcile_account(db, user, account_id)
 
 
 @router.get("/paper/accounts/{account_id}/ledger")
-def get_ledger(account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def get_ledger(
+    account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[dict[str, Any]]:
     return [_ledger_out(r) for r in service.list_ledger(db, user, account_id)]
 
 
 @router.get("/paper/accounts/{account_id}/orders")
-def get_orders(account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def get_orders(
+    account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[dict[str, Any]]:
     return [_order_out(o) for o in service.list_orders(db, user, account_id)]
 
 
 @router.get("/paper/accounts/{account_id}/risk-events")
-def get_risk_events(account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def get_risk_events(
+    account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[dict[str, Any]]:
     return [_risk_out(r) for r in service.list_risk_events(db, user, account_id)]
 
 
 @router.get("/paper/accounts/{account_id}/deployments")
-def get_deployments(account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def get_deployments(
+    account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[dict[str, Any]]:
     return [_deployment_out(d) for d in service.list_deployments(db, user, account_id)]
 
 
 @router.post("/paper/deployments")
-def create_deployment(body: DeploymentCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+def create_deployment(
+    body: DeploymentCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     dep = service.create_deployment(
         db,
         user,
@@ -207,12 +240,16 @@ def patch_deployment(
 
 
 @router.post("/paper/deployments/{deployment_id}/step")
-def step_deployment(deployment_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+def step_deployment(
+    deployment_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     return service.step_deployment(db, user, deployment_id)
 
 
 @router.get("/paper/orders/{order_id}")
-def get_order(order_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_order(
+    order_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     detail = service.order_detail(db, user, order_id)
     order: Order = detail["order"]
     events: list[OrderEvent] = detail["events"]
@@ -220,7 +257,12 @@ def get_order(order_id: str, user: User = Depends(get_current_user), db: Session
     return {
         **_order_out(order),
         "events": [
-            {"seq": e.seq, "event_type": e.event_type, "payload": e.payload_json, "ts_utc": _iso(e.ts_utc)}
+            {
+                "seq": e.seq,
+                "event_type": e.event_type,
+                "payload": e.payload_json,
+                "ts_utc": _iso(e.ts_utc),
+            }
             for e in events
         ],
         "executions": [

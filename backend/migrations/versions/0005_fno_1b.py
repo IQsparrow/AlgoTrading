@@ -4,23 +4,26 @@ Revision ID: 0005_fno_1b
 Revises: 0004_paper_m6
 Create Date: 2026-11-25
 """
+
 from __future__ import annotations
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0005_fno_1b"
-down_revision: Union[str, None] = "0004_paper_m6"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "0004_paper_m6"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 MONEY = sa.Numeric(20, 6)
 
 
 def upgrade() -> None:
-    op.add_column("instruments", sa.Column("data_source", sa.String(16), nullable=False, server_default=""))
+    op.add_column(
+        "instruments", sa.Column("data_source", sa.String(16), nullable=False, server_default="")
+    )
     op.add_column(
         "paper_deployments",
         sa.Column("contract_mode", sa.String(16), nullable=False, server_default="specific"),
@@ -41,9 +44,13 @@ def upgrade() -> None:
         sa.Column("effective_from", sa.Date(), nullable=False),
         sa.Column("lot_size", sa.Integer(), nullable=False),
         sa.Column("source", sa.String(32), nullable=False),
-        sa.UniqueConstraint("underlying_symbol", "instrument_id", "effective_from", name="uq_lot_size_as_of"),
+        sa.UniqueConstraint(
+            "underlying_symbol", "instrument_id", "effective_from", name="uq_lot_size_as_of"
+        ),
     )
-    op.create_index("ix_instrument_lot_sizes_underlying_symbol", "instrument_lot_sizes", ["underlying_symbol"])
+    op.create_index(
+        "ix_instrument_lot_sizes_underlying_symbol", "instrument_lot_sizes", ["underlying_symbol"]
+    )
 
     op.create_table(
         "instrument_master_snapshots",

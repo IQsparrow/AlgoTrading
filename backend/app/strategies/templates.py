@@ -1,4 +1,5 @@
 """Built-in strategy templates (docs/06 `strategy_templates`). Served from code in Phase 1."""
+
 from __future__ import annotations
 
 import copy
@@ -10,7 +11,8 @@ TEMPLATES: list[dict[str, Any]] = [
         "name": "EMA 9/21 cross + RSI 14",
         "category": "trend",
         "description": (
-            "Long when EMA 9 crosses above EMA 21 while RSI 14 is above 50. Entries only from 09:15 to 15:15 IST. "
+            "Long when EMA 9 crosses above EMA 21 while RSI 14 is above 50. "
+            "Entries only from 09:15 to 15:15 IST. "
             "Exit when EMA 9 crosses below EMA 21."
         ),
         "dsl_json": {
@@ -29,7 +31,12 @@ TEMPLATES: list[dict[str, Any]] = [
                 "type": "group",
                 "op": "AND",
                 "conditions": [
-                    {"type": "crossover", "left": "ema_fast", "right": "ema_slow", "direction": "above"},
+                    {
+                        "type": "crossover",
+                        "left": "ema_fast",
+                        "right": "ema_slow",
+                        "direction": "above",
+                    },
                     {"type": "compare", "left": "rsi14", "op": ">", "right": {"const": "50"}},
                 ],
             },
@@ -37,7 +44,12 @@ TEMPLATES: list[dict[str, Any]] = [
                 "type": "group",
                 "op": "AND",
                 "conditions": [
-                    {"type": "crossover", "left": "ema_fast", "right": "ema_slow", "direction": "below"},
+                    {
+                        "type": "crossover",
+                        "left": "ema_fast",
+                        "right": "ema_slow",
+                        "direction": "below",
+                    },
                 ],
             },
             "risk": {
@@ -53,24 +65,32 @@ TEMPLATES: list[dict[str, Any]] = [
         "name": "Synthetic ATM call (exercise only)",
         "category": "options",
         "description": (
-            "Buys the current-week ATM call sized from premium. ATM uses the decision-bar close of the "
-            "synthetic underlying. Premiums and margin rates are placeholders (RATES_TO_REVIEW), not a live chain."
+            "Buys the current-week ATM call sized from premium. ATM uses the decision-bar close of "
+            "the synthetic underlying. Premiums and margin rates are placeholders "
+            "(RATES_TO_REVIEW), not a live chain."
         ),
         "dsl_json": {
             "dsl_schema_version": "1.2",
-            "meta": {"name": "Synthetic ATM call", "description": "Exercise the option path. Not a live chain."},
+            "meta": {
+                "name": "Synthetic ATM call",
+                "description": "Exercise the option path. Not a live chain.",
+            },
             "context": {"timeframe": "15m", "session_filter": {"start": "09:15", "end": "15:15"}},
             "option": {"right": "CE", "moneyness": "ATM", "expiry": "CURRENT_WEEK"},
             "indicators": [],
             "entry": {
                 "type": "group",
                 "op": "AND",
-                "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}],
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}
+                ],
             },
             "exit": {
                 "type": "group",
                 "op": "AND",
-                "conditions": [{"type": "compare", "left": "close", "op": "<", "right": {"const": "0"}}],
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": "<", "right": {"const": "0"}}
+                ],
             },
             "risk": {
                 "position_sizing": {"method": "percent_capital", "value": "10"},

@@ -1,10 +1,12 @@
 """Placeholder F&O charge, margin, lot, and expiry settings (D56).
 
-These numbers are NOT an official NSE, SEBI, or broker schedule. They exist so the engine can itemize
-charges and size lots. Every consumer must surface `status` and `caveat`. Verify each figure against
-the exchange circular and the broker charge sheet before relying on any P&L. Changing a verified rate
-means a new model id, never an in-place edit of a model that has already been stored on a run.
+These numbers are NOT an official NSE, SEBI, or broker schedule. They exist so the engine can
+itemize charges and size lots. Every consumer must surface `status` and `caveat`. Verify each
+figure against the exchange circular and the broker charge sheet before relying on any P&L.
+Changing a verified rate means a new model id, never an in-place edit of a model that has already
+been stored on a run.
 """
+
 from __future__ import annotations
 
 from datetime import date
@@ -137,7 +139,8 @@ def configured_lot_size(underlying: str) -> int:
 
 
 def expiry_weekday(underlying: str) -> int:
-    """Weekday the synthetic expiry calendar uses for this underlying. Caller-configurable, not hard-coded."""
+    """Weekday the synthetic expiry calendar uses for this underlying. Caller-configurable, not
+    hard-coded."""
     table = _table("expiry_weekday")
     raw = table.get(underlying, table["DEFAULT"])
     weekday = int(str(raw))

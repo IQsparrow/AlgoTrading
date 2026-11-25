@@ -1,8 +1,10 @@
 """Pre-trade risk checks for paper entries (docs/08). Pure: no database access.
 
 The risk engine is authoritative: no signal, strategy, or AI output can bypass these checks.
-Checks apply to new entries only. Exits always run, so a kill switch never leaves a position unprotected (D47).
+Checks apply to new entries only. Exits always run, so a kill switch never leaves a position
+unprotected (D47).
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -45,15 +47,24 @@ def check_entry(limits: RiskLimits, qty: int, notional: Decimal) -> RiskVerdict 
     if limits.kill_switch:
         return RiskVerdict(RULE_KILL_SWITCH, "kill switch is on; new entries are blocked")
     if qty > limits.max_order_qty:
-        return RiskVerdict(RULE_MAX_ORDER_QTY, f"quantity {qty} exceeds the limit of {limits.max_order_qty}")
+        return RiskVerdict(
+            RULE_MAX_ORDER_QTY, f"quantity {qty} exceeds the limit of {limits.max_order_qty}"
+        )
     if notional > limits.max_notional:
-        return RiskVerdict(RULE_MAX_NOTIONAL, f"notional {notional} exceeds the limit of {limits.max_notional}")
+        return RiskVerdict(
+            RULE_MAX_NOTIONAL, f"notional {notional} exceeds the limit of {limits.max_notional}"
+        )
     if limits.other_open_positions + 1 > limits.max_open_positions:
-        return RiskVerdict(RULE_MAX_OPEN_POSITIONS, f"max open positions ({limits.max_open_positions}) reached")
+        return RiskVerdict(
+            RULE_MAX_OPEN_POSITIONS, f"max open positions ({limits.max_open_positions}) reached"
+        )
     if limits.expiry_blocked:
         return RiskVerdict(RULE_EXPIRY, "new entries are blocked this close to expiry")
     if limits.lot_size > 0 and qty % limits.lot_size != 0:
-        return RiskVerdict(RULE_LOT_SIZE, f"quantity {qty} is not a positive multiple of lot size {limits.lot_size}")
+        return RiskVerdict(
+            RULE_LOT_SIZE,
+            f"quantity {qty} is not a positive multiple of lot size {limits.lot_size}",
+        )
     if limits.margin_required is not None:
         cash = ZERO if limits.free_cash is None else limits.free_cash
         if cash < limits.margin_required:

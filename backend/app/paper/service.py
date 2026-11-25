@@ -1,9 +1,12 @@
-"""Paper trading service (M6, docs/07 Part B). Owns database writes; the engine and risk checks are pure.
+"""Paper trading service (M6, docs/07 Part B). Owns database writes; the engine and risk checks are
+pure.
 
-Each deployment step replays the bars after the saved cursor through `advance`, then writes every event in
-one transaction: orders with their lifecycle events, executions, positions, cash ledger rows, and risk events.
-The engine state is saved in the same transaction, so a restart resumes exactly where the last step committed.
+Each deployment step replays the bars after the saved cursor through `advance`, then writes every
+event in one transaction: orders with their lifecycle events, executions, positions, cash ledger
+rows, and risk events. The engine state is saved in the same transaction, so a restart resumes
+exactly where the last step committed.
 """
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -21,8 +24,8 @@ from app.core.time import as_utc, now_utc
 from app.data.provision import ensure_market_data
 from app.db.models import (
     Account,
-    CashLedger,
     Candle,
+    CashLedger,
     Execution,
     Instrument,
     Order,
@@ -36,11 +39,11 @@ from app.db.models import (
     User,
 )
 from app.paper.engine import Block, EngineState, Fill, advance
-from app.strategies.validator import shorts_rejected
 from app.paper.reconcile import ExecRow, LedgerRow, PositionRow, reconcile
 from app.paper.risk import RULE_DATA_QUALITY, RULE_KILL_SWITCH, RiskLimits
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
+from app.strategies.validator import shorts_rejected
 
 PAPER_MODE = "paper"
 ZERO = Decimal("0")
@@ -55,10 +58,14 @@ COST_MODEL_ID = "in_equity_intraday_v1"
 def _owned_version(db: Session, user: User, version_id: str) -> StrategyVersion:
     version = db.get(StrategyVersion, version_id)
     if version is None:
-        raise NotFoundError("strategy version not found", details={"strategy_version_id": version_id})
+        raise NotFoundError(
+            "strategy version not found", details={"strategy_version_id": version_id}
+        )
     strategy = db.get(Strategy, version.strategy_id)
     if strategy is None or strategy.user_id != user.id:
-        raise NotFoundError("strategy version not found", details={"strategy_version_id": version_id})
+        raise NotFoundError(
+            "strategy version not found", details={"strategy_version_id": version_id}
+        )
     return version
 
 
@@ -69,7 +76,9 @@ def _owned_account(db: Session, user: User, account_id: str) -> Account:
     return account
 
 
-def _owned_deployment(db: Session, user: User, deployment_id: str) -> tuple[PaperDeployment, Account]:
+def _owned_deployment(
+    db: Session, user: User, deployment_id: str
+) -> tuple[PaperDeployment, Account]:
     dep = db.get(PaperDeployment, deployment_id)
     if dep is None:
         raise NotFoundError("paper deployment not found", details={"deployment_id": deployment_id})
@@ -98,7 +107,10 @@ def _profile(db: Session, account_id: str) -> RiskProfile:
 
 def ledger_balance(db: Session, account_id: str) -> Decimal:
     last = db.scalar(
-        select(CashLedger).where(CashLedger.account_id == account_id).order_by(CashLedger.seq.desc()).limit(1)
+        select(CashLedger)
+        .where(CashLedger.account_id == account_id)
+        .order_by(CashLedger.seq.desc())
+        .limit(1)
     )
     return last.balance_after if last is not None else ZERO
 
@@ -106,7 +118,9 @@ def ledger_balance(db: Session, account_id: str) -> Decimal:
 def list_accounts(db: Session, user: User) -> list[Account]:
     return list(
         db.scalars(
-            select(Account).where(Account.user_id == user.id, Account.mode == PAPER_MODE).order_by(Account.created_at)
+            select(Account)
+            .where(Account.user_id == user.id, Account.mode == PAPER_MODE)
+            .order_by(Account.created_at)
         ).all()
     )
 
@@ -143,7 +157,8 @@ def create_account(db: Session, user: User, *, name: str, capital: Decimal) -> A
 
 
 def _mark(db: Session, position: Position) -> Decimal:
-    """Value an open position at the last close on the deployment timeframe, or at cost if none exists."""
+    """Value an open position at the last close on the deployment timeframe, or at cost if none
+    exists."""
     dep = db.scalar(
         select(PaperDeployment).where(
             PaperDeployment.account_id == position.account_id,
@@ -166,7 +181,11 @@ def account_view(db: Session, user: User, account_id: str) -> dict[str, Any]:
     profile = _profile(db, account.id)
     cash = ledger_balance(db, account.id)
     positions = list(
-        db.scalars(select(Position).where(Position.account_id == account.id).order_by(Position.instrument_id)).all()
+        db.scalars(
+            select(Position)
+            .where(Position.account_id == account.id)
+            .order_by(Position.instrument_id)
+        ).all()
     )
     realized_total = sum((p.realized_pnl for p in positions), ZERO)
     equity = cash
@@ -209,7 +228,8 @@ def account_view(db: Session, user: User, account_id: str) -> dict[str, Any]:
 
 
 def set_kill_switch(db: Session, user: User, account_id: str, enabled: bool) -> RiskProfile:
-    """Block new entries on this account. Exits always run, so open positions stay protected (D47)."""
+    """Block new entries on this account. Exits always run, so open positions stay protected
+    (D47)."""
     account = _owned_account(db, user, account_id)
     profile = _profile(db, account.id)
     if profile.kill_switch != enabled:
@@ -238,7 +258,9 @@ def set_kill_switch(db: Session, user: User, account_id: str, enabled: bool) -> 
 def list_ledger(db: Session, user: User, account_id: str) -> list[CashLedger]:
     account = _owned_account(db, user, account_id)
     return list(
-        db.scalars(select(CashLedger).where(CashLedger.account_id == account.id).order_by(CashLedger.seq)).all()
+        db.scalars(
+            select(CashLedger).where(CashLedger.account_id == account.id).order_by(CashLedger.seq)
+        ).all()
     )
 
 
@@ -246,7 +268,10 @@ def list_orders(db: Session, user: User, account_id: str, limit: int = 200) -> l
     account = _owned_account(db, user, account_id)
     return list(
         db.scalars(
-            select(Order).where(Order.account_id == account.id).order_by(Order.decided_ts.desc()).limit(limit)
+            select(Order)
+            .where(Order.account_id == account.id)
+            .order_by(Order.decided_ts.desc())
+            .limit(limit)
         ).all()
     )
 
@@ -255,7 +280,10 @@ def list_risk_events(db: Session, user: User, account_id: str, limit: int = 200)
     account = _owned_account(db, user, account_id)
     return list(
         db.scalars(
-            select(RiskEvent).where(RiskEvent.account_id == account.id).order_by(RiskEvent.seq.desc()).limit(limit)
+            select(RiskEvent)
+            .where(RiskEvent.account_id == account.id)
+            .order_by(RiskEvent.seq.desc())
+            .limit(limit)
         ).all()
     )
 
@@ -263,10 +291,14 @@ def list_risk_events(db: Session, user: User, account_id: str, limit: int = 200)
 def order_detail(db: Session, user: User, order_id: str) -> dict[str, Any]:
     order = _owned_order(db, user, order_id)
     events = list(
-        db.scalars(select(OrderEvent).where(OrderEvent.order_id == order.id).order_by(OrderEvent.seq)).all()
+        db.scalars(
+            select(OrderEvent).where(OrderEvent.order_id == order.id).order_by(OrderEvent.seq)
+        ).all()
     )
     executions = list(
-        db.scalars(select(Execution).where(Execution.order_id == order.id).order_by(Execution.seq)).all()
+        db.scalars(
+            select(Execution).where(Execution.order_id == order.id).order_by(Execution.seq)
+        ).all()
     )
     return {"order": order, "events": events, "executions": executions}
 
@@ -284,11 +316,17 @@ def reconcile_account(db: Session, user: User, account_id: str) -> dict[str, Any
             margin=e.margin,
             cash_model=e.cash_model,
         )
-        for e in db.scalars(select(Execution).where(Execution.account_id == account.id).order_by(Execution.seq)).all()
+        for e in db.scalars(
+            select(Execution).where(Execution.account_id == account.id).order_by(Execution.seq)
+        ).all()
     ]
     ledger = [
-        LedgerRow(seq=r.seq, entry_type=r.entry_type, amount=r.amount, balance_after=r.balance_after)
-        for r in db.scalars(select(CashLedger).where(CashLedger.account_id == account.id).order_by(CashLedger.seq)).all()
+        LedgerRow(
+            seq=r.seq, entry_type=r.entry_type, amount=r.amount, balance_after=r.balance_after
+        )
+        for r in db.scalars(
+            select(CashLedger).where(CashLedger.account_id == account.id).order_by(CashLedger.seq)
+        ).all()
     ]
     positions = [
         PositionRow(
@@ -328,7 +366,9 @@ def create_deployment(
     dsl = StrategyDSL.model_validate(version.dsl_json)
     timeframe = dsl.context.timeframe
     if timeframe == "1d":
-        raise ValidationError("daily timeframe is not supported by paper trading in M6; use an intraday timeframe")
+        raise ValidationError(
+            "daily timeframe is not supported by paper trading in M6; use an intraday timeframe"
+        )
     if dsl.risk.trailing_stop.enabled:
         raise ValidationError("trailing stops are not supported by paper trading in M6")
     instrument = db.get(Instrument, instrument_id)
@@ -391,7 +431,9 @@ def list_deployments(db: Session, user: User, account_id: str) -> list[PaperDepl
     )
 
 
-def set_deployment_enabled(db: Session, user: User, deployment_id: str, enabled: bool) -> PaperDeployment:
+def set_deployment_enabled(
+    db: Session, user: User, deployment_id: str, enabled: bool
+) -> PaperDeployment:
     dep, _ = _owned_deployment(db, user, deployment_id)
     dep.enabled = enabled
     db.commit()
@@ -434,26 +476,45 @@ def _data_halt(rows: list[Candle], from_ts: datetime) -> tuple[int, list[str]] |
 
 def _assert_new_key(db: Session, key: str) -> None:
     if db.scalar(select(Order.id).where(Order.idempotency_key == key)) is not None:
-        raise DuplicateOrder("order already recorded for this decision", details={"idempotency_key": key})
+        raise DuplicateOrder(
+            "order already recorded for this decision", details={"idempotency_key": key}
+        )
 
 
-def _event(db: Session, order_id: str, event_type: str, payload: dict[str, Any], ts: datetime) -> None:
+def _event(
+    db: Session, order_id: str, event_type: str, payload: dict[str, Any], ts: datetime
+) -> None:
     db.add(OrderEvent(order_id=order_id, event_type=event_type, payload_json=payload, ts_utc=ts))
 
 
 def _position(db: Session, account_id: str, instrument_id: str) -> Position:
     db.flush()
     pos = db.scalar(
-        select(Position).where(Position.account_id == account_id, Position.instrument_id == instrument_id)
+        select(Position).where(
+            Position.account_id == account_id, Position.instrument_id == instrument_id
+        )
     )
     if pos is None:
-        pos = Position(account_id=account_id, instrument_id=instrument_id, net_qty=0, avg_price=ZERO, realized_pnl=ZERO)
+        pos = Position(
+            account_id=account_id,
+            instrument_id=instrument_id,
+            net_qty=0,
+            avg_price=ZERO,
+            realized_pnl=ZERO,
+        )
         db.add(pos)
         db.flush()
     return pos
 
 
-def _record_fill(db: Session, dep: PaperDeployment, account: Account, instrument: Instrument, ev: Fill, ledger: _Ledger) -> Order:
+def _record_fill(
+    db: Session,
+    dep: PaperDeployment,
+    account: Account,
+    instrument: Instrument,
+    ev: Fill,
+    ledger: _Ledger,
+) -> Order:
     key = f"{dep.id}:{ev.kind}:{ev.ts.isoformat()}"
     _assert_new_key(db, key)
     order = Order(
@@ -472,7 +533,13 @@ def _record_fill(db: Session, dep: PaperDeployment, account: Account, instrument
     )
     db.add(order)
     db.flush()
-    _event(db, order.id, "CREATED", {"side": ev.side, "kind": ev.kind, "qty": ev.qty, "ref_price": str(ev.ref_price)}, ev.ts)
+    _event(
+        db,
+        order.id,
+        "CREATED",
+        {"side": ev.side, "kind": ev.kind, "qty": ev.qty, "ref_price": str(ev.ref_price)},
+        ev.ts,
+    )
     _event(db, order.id, "RISK_APPROVED", {}, ev.ts)
     _event(db, order.id, "FILLED", {"price": str(ev.price), "fee": str(ev.costs.total)}, ev.ts)
     booked = instrument
@@ -515,7 +582,9 @@ def _record_fill(db: Session, dep: PaperDeployment, account: Account, instrument
     return order
 
 
-def _record_reject(db: Session, dep: PaperDeployment, account: Account, instrument: Instrument, ev: Block) -> Order:
+def _record_reject(
+    db: Session, dep: PaperDeployment, account: Account, instrument: Instrument, ev: Block
+) -> Order:
     key = f"{dep.id}:REJECT:{ev.ts.isoformat()}:{ev.rule}"
     _assert_new_key(db, key)
     order = Order(
@@ -566,13 +635,18 @@ def _record_block(db: Session, dep: PaperDeployment, account: Account, ev: Block
 
 
 def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, Any]:
-    """Process every bar that is now available after the saved cursor. Idempotent: no new bars, no new orders."""
+    """Process every bar that is now available after the saved cursor. Idempotent: no new bars, no
+    new orders."""
     dep, account = _owned_deployment(db, user, deployment_id)
     if not dep.enabled:
-        raise ValidationError("deployment is disabled; enable it before stepping", details={"deployment_id": dep.id})
+        raise ValidationError(
+            "deployment is disabled; enable it before stepping", details={"deployment_id": dep.id}
+        )
     version = db.get(StrategyVersion, dep.strategy_version_id)
     if version is None:
-        raise NotFoundError("strategy version not found", details={"strategy_version_id": dep.strategy_version_id})
+        raise NotFoundError(
+            "strategy version not found", details={"strategy_version_id": dep.strategy_version_id}
+        )
     dsl = StrategyDSL.model_validate(version.dsl_json)
     instrument = db.get(Instrument, dep.instrument_id)
     if instrument is None:
@@ -583,8 +657,10 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
         option_pricer = pricer_for(dsl, instrument, dep.contract_mode)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
-    traded_segment = "OPT" if option_pricer is not None else (
-        "FUT" if dep.contract_mode == "continuous" else instrument.segment
+    traded_segment = (
+        "OPT"
+        if option_pricer is not None
+        else ("FUT" if dep.contract_mode == "continuous" else instrument.segment)
     )
     if dep.cost_model_id == "in_fno_v1":
         from app.fno.costs import fno_cost_model
@@ -633,7 +709,14 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
         bars = [b for b in fno_bars if halt_ts is None or b.ts < halt_ts]
     else:
         bars = [
-            Bar(ts=as_utc(r.ts_utc), open=r.open, high=r.high, low=r.low, close=r.close, volume=r.volume)
+            Bar(
+                ts=as_utc(r.ts_utc),
+                open=r.open,
+                high=r.high,
+                low=r.low,
+                close=r.close,
+                volume=r.volume,
+            )
             for r in usable
         ]
 
@@ -652,21 +735,25 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
                     order_id=None,
                     rule=RULE_DATA_QUALITY,
                     decision="HALT",
-                    reason=f"blocking data flags {','.join(flags)}; processing stopped before this bar",
+                    reason=f"blocking data flags {','.join(flags)}; "
+                    "processing stopped before this bar",
                     ts_utc=halt_ts,
                 )
             )
 
     profile = _profile(db, account.id)
-    other_open = db.scalar(
-        select(func.count())
-        .select_from(Position)
-        .where(
-            Position.account_id == account.id,
-            Position.instrument_id != instrument.id,
-            Position.net_qty != 0,
+    other_open = (
+        db.scalar(
+            select(func.count())
+            .select_from(Position)
+            .where(
+                Position.account_id == account.id,
+                Position.instrument_id != instrument.id,
+                Position.net_qty != 0,
+            )
         )
-    ) or 0
+        or 0
+    )
     limits = RiskLimits(
         kill_switch=profile.kill_switch,
         max_order_qty=profile.max_order_qty,
@@ -693,7 +780,9 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
             no_entry_days_before_expiry=int(str(rate("no_entry_days_before_expiry"))),
             margin_model=margin_model_from_config(),
             quotes=fno_quotes,
-            lot_on=(lambda day, name=fno_underlying: lot_on(db, name, day)) if fno_underlying else None,
+            lot_on=(lambda day, name=fno_underlying: lot_on(db, name, day))
+            if fno_underlying
+            else None,
             lots_override=dep.lots_override,
             option_pricer=option_pricer,
         )

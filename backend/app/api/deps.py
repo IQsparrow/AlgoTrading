@@ -1,4 +1,5 @@
 """Shared API dependencies: current user from JWT."""
+
 from __future__ import annotations
 
 from fastapi import Depends, Header

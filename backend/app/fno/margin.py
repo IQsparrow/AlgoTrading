@@ -1,7 +1,9 @@
 """`in_fno_margin_v1`: notional times a configurable percent (D56).
 
-This is a SPAN-plus-exposure proxy, not a SPAN file. The percent comes from config and is an approximation.
+This is a SPAN-plus-exposure proxy, not a SPAN file. The percent comes from config and is an
+approximation.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -44,7 +46,10 @@ class MarginModel:
             return premium
         if underlying_notional is None:
             raise ValueError("short option margin needs the underlying notional")
-        return money(premium + abs(underlying_notional) * self.pct_by_underlying.get(underlying, self.default_pct))
+        return money(
+            premium
+            + abs(underlying_notional) * self.pct_by_underlying.get(underlying, self.default_pct)
+        )
 
     def to_json(self) -> dict[str, str]:
         return {

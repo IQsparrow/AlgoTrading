@@ -1,8 +1,10 @@
-"""Strategy rule engine (docs/06, docs/16): crossover semantics, warm-up, sessions, positions, no look-ahead."""
+"""Strategy rule engine (docs/06, docs/16): crossover semantics, warm-up, sessions, positions,
+no look-ahead."""
+
 from __future__ import annotations
 
 import copy
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -12,7 +14,7 @@ from app.strategies.engine import Bar, evaluate
 from app.strategies.templates import list_templates
 
 # 2026-01-05 09:15 IST == 03:45 UTC
-START = datetime(2026, 1, 5, 3, 45, tzinfo=timezone.utc)
+START = datetime(2026, 1, 5, 3, 45, tzinfo=UTC)
 
 
 def _bars(closes: list[Decimal | int], step_minutes: int = 15) -> list[Bar]:
@@ -29,7 +31,9 @@ def _bars(closes: list[Decimal | int], step_minutes: int = 15) -> list[Bar]:
     ]
 
 
-def _dsl(entry: list[dict], exit_: list[dict], indicators: list[dict] | None = None, session=None) -> StrategyDSL:
+def _dsl(
+    entry: list[dict], exit_: list[dict], indicators: list[dict] | None = None, session=None
+) -> StrategyDSL:
     raw = copy.deepcopy(list_templates()[0]["dsl_json"])
     raw["indicators"] = indicators or []
     raw["entry"] = {"type": "group", "op": "AND", "conditions": entry}
@@ -45,7 +49,9 @@ def _summary(signals) -> list[tuple[int, str]]:
 def _assert_alternates(signals) -> None:
     types = [s.type for s in signals]
     expected = ["ENTER_LONG", "EXIT"] * len(types)
-    assert types == expected[: len(types)], "signals must alternate ENTER_LONG, EXIT starting with ENTER_LONG"
+    assert types == expected[: len(types)], (
+        "signals must alternate ENTER_LONG, EXIT starting with ENTER_LONG"
+    )
 
 
 def test_compare_rule_fires_on_bar_close_and_exits():
@@ -59,8 +65,12 @@ def test_compare_rule_fires_on_bar_close_and_exits():
 
 def test_crossover_fires_only_on_the_crossing_bar():
     dsl = _dsl(
-        entry=[{"type": "crossover", "left": "close", "right": {"const": "100"}, "direction": "above"}],
-        exit_=[{"type": "crossover", "left": "close", "right": {"const": "100"}, "direction": "below"}],
+        entry=[
+            {"type": "crossover", "left": "close", "right": {"const": "100"}, "direction": "above"}
+        ],
+        exit_=[
+            {"type": "crossover", "left": "close", "right": {"const": "100"}, "direction": "below"}
+        ],
     )
     signals = evaluate(dsl, _bars([99, 101, 102, 98, 101]))
     assert _summary(signals) == [(1, "ENTER_LONG"), (3, "EXIT"), (4, "ENTER_LONG")]
@@ -68,7 +78,9 @@ def test_crossover_fires_only_on_the_crossing_bar():
 
 def test_crossover_does_not_fire_when_already_above():
     dsl = _dsl(
-        entry=[{"type": "crossover", "left": "close", "right": {"const": "100"}, "direction": "above"}],
+        entry=[
+            {"type": "crossover", "left": "close", "right": {"const": "100"}, "direction": "above"}
+        ],
         exit_=[{"type": "compare", "left": "close", "op": "<", "right": {"const": "0"}}],
     )
     assert evaluate(dsl, _bars([101, 102, 103])) == []
@@ -105,7 +117,8 @@ def test_group_or_fires_when_either_side_holds():
 
 
 def test_session_filter_blocks_entries_outside_the_window():
-    # 26 bars from 09:15 to 15:00 IST. Entry and exit are both always true, so the position flips every bar.
+    # 26 bars from 09:15 to 15:00 IST. Entry and exit are both always true, so the position flips
+    # every bar.
     dsl = _dsl(
         entry=[{"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}],
         exit_=[{"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}],

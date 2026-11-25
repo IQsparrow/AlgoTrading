@@ -1,4 +1,6 @@
-"""Paper reconciliation (M6, D48). Pure: rebuilds positions and cash, reports mismatches, never corrects."""
+"""Paper reconciliation (M6, D48). Pure: rebuilds positions and cash, reports mismatches,
+never corrects."""
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -13,7 +15,8 @@ def D(value) -> Decimal:
 
 
 def _round_trip():
-    """Buy 10 @ 100 (fee 1), sell 10 @ 110 (fee 1). Realized = 1100 - 1 - 1001 = 98; cash = 100098."""
+    """Buy 10 @ 100 (fee 1), sell 10 @ 110 (fee 1). Realized = 1100 - 1 - 1001 = 98; cash =
+    100098."""
     execs = [
         ExecRow(seq=1, instrument_id="I1", side="BUY", qty=10, price=D("100"), fee=D("1")),
         ExecRow(seq=2, instrument_id="I1", side="SELL", qty=10, price=D("110"), fee=D("1")),
@@ -48,7 +51,9 @@ def test_an_open_position_reconciles_against_its_average_price():
         LedgerRow(seq=2, entry_type="TRADE", amount=D("-1000"), balance_after=D("99000")),
         LedgerRow(seq=3, entry_type="FEE", amount=D("-1"), balance_after=D("98999")),
     ]
-    positions = [PositionRow(instrument_id="I1", net_qty=10, avg_price=D("100"), realized_pnl=D("0"))]
+    positions = [
+        PositionRow(instrument_id="I1", net_qty=10, avg_price=D("100"), realized_pnl=D("0"))
+    ]
     report = reconcile(execs, ledger, positions, CAPITAL)
     assert report["status"] == "OK"
 

@@ -1,11 +1,12 @@
 """Black-Scholes, Greeks, and implied vol. The only module allowed to use float (D52).
 
-Inputs and outputs are Decimal. Float is used only for the closed form and the solver, then converted
-back at the boundary. Rates are arguments: this module does not read the rate config.
+Inputs and outputs are Decimal. Float is used only for the closed form and the solver, then
+converted back at the boundary. Rates are arguments: this module does not read the rate config.
 
 Theta is per calendar day (year theta / year_basis). Vega is per 1 volatility point (0.01).
 Rho is per 1 percentage point of the rate (0.01). Gamma is per 1 point of the underlying.
 """
+
 from __future__ import annotations
 
 import math
@@ -63,7 +64,15 @@ def _npdf(x: float) -> float:
     return math.exp(-0.5 * x * x) / math.sqrt(2.0 * math.pi)
 
 
-def _check(spot: float, strike: float, time_years: float, rate: float, dividend: float, vol: float, right: str) -> None:
+def _check(
+    spot: float,
+    strike: float,
+    time_years: float,
+    rate: float,
+    dividend: float,
+    vol: float,
+    right: str,
+) -> None:
     if right not in ("CE", "PE"):
         raise PricingError("right must be CE or PE")
     if spot <= 0 or strike <= 0:
@@ -78,13 +87,25 @@ def _intrinsic(spot: float, strike: float, right: str) -> float:
     return max(strike - spot, 0.0)
 
 
-def _d1_d2(spot: float, strike: float, time_years: float, rate: float, dividend: float, vol: float) -> tuple[float, float]:
+def _d1_d2(
+    spot: float, strike: float, time_years: float, rate: float, dividend: float, vol: float
+) -> tuple[float, float]:
     sqrt_t = math.sqrt(time_years)
-    d1 = (math.log(spot / strike) + (rate - dividend + 0.5 * vol * vol) * time_years) / (vol * sqrt_t)
+    d1 = (math.log(spot / strike) + (rate - dividend + 0.5 * vol * vol) * time_years) / (
+        vol * sqrt_t
+    )
     return d1, d1 - vol * sqrt_t
 
 
-def _price_f(spot: float, strike: float, time_years: float, rate: float, dividend: float, vol: float, right: str) -> float:
+def _price_f(
+    spot: float,
+    strike: float,
+    time_years: float,
+    rate: float,
+    dividend: float,
+    vol: float,
+    right: str,
+) -> float:
     if time_years == 0 or vol == 0:
         # Zero vol is the discounted forward intrinsic, not a limit of the density.
         forward = spot * math.exp((rate - dividend) * time_years)
@@ -142,7 +163,13 @@ def greeks(
             delta = 1.0 if right == "CE" else -1.0
         else:
             delta = 0.0
-        return Greeks(delta=_greek(delta), gamma=_greek(0.0), theta=_greek(0.0), vega=_greek(0.0), rho=_greek(0.0))
+        return Greeks(
+            delta=_greek(delta),
+            gamma=_greek(0.0),
+            theta=_greek(0.0),
+            vega=_greek(0.0),
+            rho=_greek(0.0),
+        )
     d1, d2 = _d1_d2(s, k, t, r, q, v)
     disc_s = math.exp(-q * t)
     disc_k = math.exp(-r * t)
@@ -184,7 +211,8 @@ def implied_vol(
     dividend: Decimal,
     right: Right,
 ) -> Decimal | None:
-    """Newton, then bisection on [1e-6, 5]. None when the price is outside the model or the solver misses."""
+    """Newton, then bisection on [1e-6, 5]. None when the price is outside the model or the solver
+    misses."""
     target = _f(price_value)
     s, k, t, r, q = (_f(spot), _f(strike), _f(time_years), _f(rate), _f(dividend))
     _check(s, k, t, r, q, _VOL_LO, right)

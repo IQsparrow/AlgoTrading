@@ -3,6 +3,7 @@
 A contract price is the synthetic underlying bar scaled by a basis that decays to 0 at expiry.
 The basis, lot size, and expiry weekday come from `app.fno.rates` and are placeholders.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -41,7 +42,9 @@ def contract_symbol(underlying: str, expiry: date, series: str) -> str:
     return f"{underlying}-FUT-{tag}-{expiry.isoformat()}"
 
 
-def contracts_between(underlying: str, start: date, end: date, *, series: str = "both") -> list[ContractSpec]:
+def contracts_between(
+    underlying: str, start: date, end: date, *, series: str = "both"
+) -> list[ContractSpec]:
     """Monthly and/or weekly expiries. A date that is both is emitted once, as monthly."""
     weekday = expiry_weekday(underlying)
     lot = configured_lot_size(underlying)
@@ -73,7 +76,8 @@ def _tick(value: Decimal, tick: Decimal = TICK) -> Decimal:
 
 
 def basis_factor(bar_date: date, expiry: date) -> Decimal:
-    """1 + placeholder basis, decaying linearly to 1 at expiry. Uses only the bar date and the expiry."""
+    """1 + placeholder basis, decaying linearly to 1 at expiry. Uses only the bar date and the
+    expiry."""
     days = (expiry - bar_date).days
     if days <= 0:
         return Decimal(1)
@@ -128,7 +132,9 @@ def snapshot_digest(specs: list[ContractSpec]) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def synthetic_window(as_of: date, *, back_days: int = 40, forward_days: int = 90) -> tuple[date, date]:
+def synthetic_window(
+    as_of: date, *, back_days: int = 40, forward_days: int = 90
+) -> tuple[date, date]:
     return as_of - timedelta(days=back_days), as_of + timedelta(days=forward_days)
 
 

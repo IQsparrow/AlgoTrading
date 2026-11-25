@@ -4,17 +4,18 @@ Revision ID: 0001_initial_m1_m2
 Revises:
 Create Date: 2026-11-24
 """
+
 from __future__ import annotations
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0001_initial_m1_m2"
-down_revision: Union[str, None] = None
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = None
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 MONEY = sa.Numeric(20, 6)
 VOLUME = sa.Numeric(24, 6)

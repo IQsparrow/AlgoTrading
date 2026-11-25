@@ -1,4 +1,6 @@
-"""Positive options backtest through the API: in_fno_v1 accepted, itemized F&O costs, expiry settlement, reproducible hash."""
+"""Positive options backtest through the API: in_fno_v1 accepted, itemized F&O costs, expiry
+settlement, reproducible hash."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -16,9 +18,10 @@ STRATEGIES = f"{API}/strategies"
 BACKTESTS = f"{API}/backtests"
 IST = ZoneInfo("Asia/Kolkata")
 
-# The synthetic underlying history ends at the last completed session before "now" (D53), so the clock is pinned.
-# The window covers Mon 26 to Thu 29 Oct 2026; 29 Oct is a NIFTY weekly expiry (Thursday). The pinned date was
-# chosen by probing expiry Thursdays: this one holds the ATM call to expiry without an earlier stop-out.
+# The synthetic underlying history ends at the last completed session before "now" (D53), so the
+# clock is pinned. The window covers Mon 26 to Thu 29 Oct 2026; 29 Oct is a NIFTY weekly expiry
+# (Thursday). The pinned date was chosen by probing expiry Thursdays: this one holds the ATM call
+# to expiry without an earlier stop-out.
 # Fixture choice, not a result: other weeks on the same synthetic path stop out first.
 FIXED_NOW = datetime(2026, 10, 30, 12, 0, tzinfo=UTC)
 FROM = "2026-10-26T00:00:00+05:30"
@@ -32,7 +35,8 @@ def _close_above(const: str) -> dict:
 
 
 def _atm_ce_dsl() -> dict:
-    """Buy one NIFTY ATM call on the current week's expiry. Exit never fires, so the position runs to expiry."""
+    """Buy one NIFTY ATM call on the current week's expiry. Exit never fires, so the position runs
+    to expiry."""
     return {
         "dsl_schema_version": "1.2",
         "meta": {"name": "atm ce"},
@@ -92,7 +96,9 @@ def test_atm_call_backtest_runs_under_in_fno_v1_and_settles_at_expiry(
     expiry_exits = [t for t in trades if t["exit_reason"] == "EXPIRY"]
     assert expiry_exits, "the position is held to expiry, so it must be settled there"
     for t in expiry_exits:
-        exit_day = datetime.fromisoformat(t["exit_ts"].replace("Z", "+00:00")).astimezone(IST).date()
+        exit_day = (
+            datetime.fromisoformat(t["exit_ts"].replace("Z", "+00:00")).astimezone(IST).date()
+        )
         assert exit_day.isoformat() == EXPIRY_DAY
 
     rerun = client.post(BACKTESTS, json=body, headers=auth_headers).json()

@@ -3,6 +3,7 @@
 Values come from bars at or before `to` only, so a replay cursor never sees future bars.
 Series rows are [ts_utc_iso, value_string | null]; `null` marks warm-up bars.
 """
+
 from __future__ import annotations
 
 from typing import Annotated, Literal
@@ -80,7 +81,7 @@ def get_indicator(
         "series": {
             key: [
                 [t.isoformat(), None if v is None else str(price(v))]
-                for t, v in zip(times, column)
+                for t, v in zip(times, column, strict=False)
             ]
             for key, column in columns.items()
         },

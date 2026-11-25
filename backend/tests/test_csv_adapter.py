@@ -1,8 +1,9 @@
 """Unit tests for the CSV adapter (parsing, IST handling, error paths)."""
+
 from __future__ import annotations
 
 import io
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -17,7 +18,7 @@ def test_naive_timestamps_are_read_as_ist():
     text = HEADER + "2025-11-24T09:15:00,100,101,99,100.5,1000\n"
     result = parse_csv(io.StringIO(text))
     bar = result.bars[0]
-    assert bar.ts_utc == datetime(2025, 11, 24, 3, 45, tzinfo=timezone.utc)
+    assert bar.ts_utc == datetime(2025, 11, 24, 3, 45, tzinfo=UTC)
     assert bar.close == Decimal("100.5")
     assert bar.open_interest is None
 
@@ -25,7 +26,7 @@ def test_naive_timestamps_are_read_as_ist():
 def test_explicit_offset_is_respected():
     text = HEADER + "2025-11-24T09:15:00+05:30,100,101,99,100,1000\n"
     bar = parse_csv(io.StringIO(text)).bars[0]
-    assert bar.ts_utc == datetime(2025, 11, 24, 3, 45, tzinfo=timezone.utc)
+    assert bar.ts_utc == datetime(2025, 11, 24, 3, 45, tzinfo=UTC)
 
 
 def test_headers_are_case_insensitive_and_open_interest_is_optional():

@@ -1,4 +1,6 @@
-"""F&O read API (docs/19 1b-a). Synthetic until a bhavcopy file is supplied. No scrape of nseindia.com."""
+"""F&O read API (docs/19 1b-a). Synthetic until a bhavcopy file is supplied.
+No scrape of nseindia.com."""
+
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -15,11 +17,11 @@ from app.db.base import get_db
 from app.db.models import Instrument, User
 from app.fno.catalog import upsert_synthetic_contracts
 from app.fno.rates import RATES_AS_OF, RATES_CAVEAT, RATES_STATUS, strike_step
+from app.fno.series import load_continuous
+from app.fno.synthetic import SOURCE, contracts_between, synthetic_window
 from app.fno.underlyings import resolve_underlying
 from app.options.chain import build_chain, chain_meta
 from app.options.run import spot_on_or_before
-from app.fno.series import load_continuous
-from app.fno.synthetic import SOURCE, contracts_between, synthetic_window
 
 router = APIRouter(prefix="/fno", tags=["fno"])
 
@@ -49,7 +51,12 @@ def list_expiries(
         "rates_status": RATES_STATUS,
         "caveat": RATES_CAVEAT,
         "expiries": [
-            {"expiry": spec.expiry.isoformat(), "series": spec.series, "symbol": spec.symbol, "lot_size": spec.lot_size}
+            {
+                "expiry": spec.expiry.isoformat(),
+                "series": spec.series,
+                "symbol": spec.symbol,
+                "lot_size": spec.lot_size,
+            }
             for spec in specs
         ],
     }
@@ -68,10 +75,14 @@ def continuous(
     instrument = db.scalar(select(Instrument).where(Instrument.symbol == name))
     if instrument is None:
         instrument = db.scalar(
-            select(Instrument).where(Instrument.underlying_symbol == name, Instrument.segment == "IDX")
+            select(Instrument).where(
+                Instrument.underlying_symbol == name, Instrument.segment == "IDX"
+            )
         )
     if instrument is None:
-        instrument = Instrument(symbol=name, exchange="NSE", segment="IDX", name=name, data_source=SOURCE)
+        instrument = Instrument(
+            symbol=name, exchange="NSE", segment="IDX", name=name, data_source=SOURCE
+        )
         db.add(instrument)
         db.flush()
     now = now_utc()
@@ -109,12 +120,17 @@ def option_chain(
     """Strike chain priced from the underlying close on `as_of`. Later bars are not used."""
     name = _underlying_or_400(underlying)
     if as_of > expiry:
-        raise ValidationError("as_of is after expiry", details={"as_of": as_of.isoformat(), "expiry": expiry.isoformat()})
+        raise ValidationError(
+            "as_of is after expiry",
+            details={"as_of": as_of.isoformat(), "expiry": expiry.isoformat()},
+        )
     if not is_trading_day(expiry):
         raise ValidationError("expiry is not a trading day", details={"expiry": expiry.isoformat()})
     spot = spot_on_or_before(name, as_of)
     if spot is None:
-        raise ValidationError("no underlying close on or before as_of", details={"as_of": as_of.isoformat()})
+        raise ValidationError(
+            "no underlying close on or before as_of", details={"as_of": as_of.isoformat()}
+        )
     rows = build_chain(name, expiry, as_of, spot)
     return {
         "underlying": name,

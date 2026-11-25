@@ -1,4 +1,6 @@
-"""Candle read API (docs/05). Rows: [ts_utc_iso, open, high, low, close, volume, open_interest|null, flags]."""
+"""Candle read API (docs/05). Rows: [ts_utc_iso, open, high, low, close, volume,
+open_interest|null, flags]."""
+
 from __future__ import annotations
 
 from typing import Annotated

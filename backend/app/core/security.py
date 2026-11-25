@@ -1,4 +1,5 @@
 """Password hashing + JWT (single-user auth, Phase 1)."""
+
 from __future__ import annotations
 
 from datetime import timedelta

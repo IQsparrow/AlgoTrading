@@ -3,6 +3,7 @@
 ATM is the strike step nearest the decision close (half up). ATM+n / ATM-n move by n steps.
 Expiry kinds use the configured weekday and the holiday calendar. A later bar is never an input.
 """
+
 from __future__ import annotations
 
 import re
@@ -107,7 +108,11 @@ def expiry_for(kind: str, trade_date: date, weekday: int) -> date:
         raise ValueError("expiry must be CURRENT_WEEK, NEXT_WEEK, or CURRENT_MONTH")
     if kind == "CURRENT_MONTH":
         start = trade_date.replace(day=1)
-        found = [item for item in monthly_expiries(start, start + timedelta(days=70), weekday) if item >= trade_date]
+        found = [
+            item
+            for item in monthly_expiries(start, start + timedelta(days=70), weekday)
+            if item >= trade_date
+        ]
         if not found:
             raise ValueError("no monthly expiry on or after the decision date")
         return found[0]

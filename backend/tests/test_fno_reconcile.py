@@ -1,4 +1,6 @@
-"""F&O reconciliation. Shorts, margin release, and reported mismatches. Never a silent correction."""
+"""F&O reconciliation. Shorts, margin release, and reported mismatches. Never a silent
+correction."""
+
 from __future__ import annotations
 
 from decimal import Decimal

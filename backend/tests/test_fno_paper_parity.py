@@ -1,7 +1,8 @@
 """Paper and backtest stay in parity on a short series (D45). The last bar is excluded, as in M6."""
+
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from app.backtest.costs import IN_EQUITY_INTRADAY_V1
@@ -11,7 +12,7 @@ from app.paper.risk import RiskLimits
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 
-DAY = datetime(2026, 1, 5, 3, 45, tzinfo=timezone.utc)
+DAY = datetime(2026, 1, 5, 3, 45, tzinfo=UTC)
 STEP = timedelta(minutes=15)
 ALWAYS = {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}
 NEVER = {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}
@@ -33,13 +34,20 @@ def test_short_closed_trades_match_the_simulator():
             },
         }
     )
-    day2 = datetime(2026, 1, 6, 3, 45, tzinfo=timezone.utc)
+    day2 = datetime(2026, 1, 6, 3, 45, tzinfo=UTC)
     bars = []
     price = Decimal("100")
     for i in range(6):
         close = price - Decimal("1")
         bars.append(
-            Bar(ts=DAY + STEP * i, open=price, high=price + Decimal("0.2"), low=close, close=close, volume=Decimal("1"))
+            Bar(
+                ts=DAY + STEP * i,
+                open=price,
+                high=price + Decimal("0.2"),
+                low=close,
+                close=close,
+                volume=Decimal("1"),
+            )
         )
         price = close
     bars.append(Bar(ts=day2, open=price, high=price, low=price, close=price, volume=Decimal("1")))

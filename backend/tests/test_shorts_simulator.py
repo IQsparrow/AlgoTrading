@@ -1,7 +1,8 @@
 """ENTER_SHORT / EXIT_SHORT. v1.0 stays long-only. Delivery equity shorts are rejected."""
+
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -13,7 +14,7 @@ from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar, evaluate
 from app.strategies.validator import shorts_rejected
 
-DAY = datetime(2026, 1, 5, 3, 45, tzinfo=timezone.utc)
+DAY = datetime(2026, 1, 5, 3, 45, tzinfo=UTC)
 STEP = timedelta(minutes=15)
 ALWAYS = {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}
 NEVER = {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}
@@ -56,8 +57,15 @@ def _cfg(**extra) -> SimConfig:
 
 def _bars(rows) -> list[Bar]:
     return [
-        Bar(ts=DAY + STEP * i, open=Decimal(str(o)), high=Decimal(str(h)), low=Decimal(str(l)), close=Decimal(str(c)), volume=Decimal("1"))
-        for i, (o, h, l, c) in enumerate(rows)
+        Bar(
+            ts=DAY + STEP * i,
+            open=Decimal(str(o)),
+            high=Decimal(str(h)),
+            low=Decimal(str(lo)),
+            close=Decimal(str(c)),
+            volume=Decimal("1"),
+        )
+        for i, (o, h, lo, c) in enumerate(rows)
     ]
 
 
@@ -106,7 +114,9 @@ def test_a_short_profits_when_price_falls_and_the_stop_is_above_entry():
 
 
 def test_stop_wins_when_a_short_bar_touches_stop_and_target():
-    bars = _bars([(100, 101, 99, 100), (100, 101, 99, 100), (100, 110, 90, 100), (100, 101, 99, 100)])
+    bars = _bars(
+        [(100, 101, 99, 100), (100, 101, 99, 100), (100, 110, 90, 100), (100, 101, 99, 100)]
+    )
     result = simulate(_short_dsl(target=True), bars, _cfg())
     assert result.trades[0].exit_reason == "stop loss hit"
 

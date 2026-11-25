@@ -1,4 +1,6 @@
-"""Load a futures series for backtest and paper. Specific contracts and the continuous stitch share this."""
+"""Load a futures series for backtest and paper. Specific contracts and the continuous stitch
+share this."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -12,8 +14,8 @@ from app.data.provision import ensure_market_data
 from app.db.models import Candle, Instrument
 from app.fno.catalog import upsert_synthetic_contracts
 from app.fno.continuous import RawQuote, build_continuous, to_sim_inputs
-from app.fno.underlyings import resolve_underlying
 from app.fno.synthetic import ContractSpec
+from app.fno.underlyings import resolve_underlying
 from app.strategies.engine import Bar
 
 
@@ -42,7 +44,9 @@ def _rows(db: Session, instrument_id: str, timeframe: str, to_ts: datetime) -> l
 
 def _bars(rows: list[Candle]) -> list[Bar]:
     return [
-        Bar(ts=as_utc(r.ts_utc), open=r.open, high=r.high, low=r.low, close=r.close, volume=r.volume)
+        Bar(
+            ts=as_utc(r.ts_utc), open=r.open, high=r.high, low=r.low, close=r.close, volume=r.volume
+        )
         for r in rows
     ]
 
@@ -60,7 +64,9 @@ def _spec(instrument: Instrument) -> ContractSpec:
     )
 
 
-def load_specific(db: Session, instrument: Instrument, timeframe: str, to_ts: datetime, now: datetime) -> LoadedSeries:
+def load_specific(
+    db: Session, instrument: Instrument, timeframe: str, to_ts: datetime, now: datetime
+) -> LoadedSeries:
     ensure_market_data(db, instrument, now)
     rows = _rows(db, instrument.id, timeframe, to_ts)
     return LoadedSeries(

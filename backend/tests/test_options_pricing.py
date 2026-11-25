@@ -1,4 +1,5 @@
 """Black-Scholes. Textbook inputs are written here; rates in the config are not used."""
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -20,7 +21,9 @@ TOL = Decimal("0.000001")
 
 
 def _price(right: str, **over):
-    args = dict(spot=SPOT, strike=STRIKE, time_years=YEAR, rate=RATE, dividend=DIV, vol=VOL, right=right)
+    args = dict(
+        spot=SPOT, strike=STRIKE, time_years=YEAR, rate=RATE, dividend=DIV, vol=VOL, right=right
+    )
     args.update(over)
     return bs_price(**args)
 
@@ -33,7 +36,8 @@ def test_put_call_parity():
     call = _price("CE")
     put = _price("PE")
     forward = SPOT - STRIKE * Decimal("0.951229424500714")  # exp(-0.05), checked below
-    # Discount is not hard-coded as the assertion: rebuild it from the same inputs via parity residual.
+    # Discount is not hard-coded as the assertion: rebuild it from the same inputs via parity
+    # residual.
     residual = call - put
     # C - P = S e^{-qT} - K e^{-rT}. q=0 so the spot term is 100. K discount is the only unknown.
     discount = (SPOT - residual) / STRIKE
@@ -72,9 +76,13 @@ def test_deep_itm_and_otm():
 
 
 def test_zero_time_is_intrinsic_and_does_not_blow_up():
-    assert bs_price(Decimal("110"), Decimal("100"), Decimal(0), RATE, DIV, VOL, "CE") == Decimal("10")
+    assert bs_price(Decimal("110"), Decimal("100"), Decimal(0), RATE, DIV, VOL, "CE") == Decimal(
+        "10"
+    )
     assert bs_price(Decimal("90"), Decimal("100"), Decimal(0), RATE, DIV, VOL, "CE") == Decimal("0")
-    assert bs_price(Decimal("90"), Decimal("100"), Decimal(0), RATE, DIV, VOL, "PE") == Decimal("10")
+    assert bs_price(Decimal("90"), Decimal("100"), Decimal(0), RATE, DIV, VOL, "PE") == Decimal(
+        "10"
+    )
     g = greeks(Decimal("110"), Decimal("100"), Decimal(0), RATE, DIV, VOL, "CE", year_basis=BASIS)
     assert g.delta == Decimal("1")
     assert g.gamma == 0

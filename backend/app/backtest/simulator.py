@@ -1,17 +1,21 @@
-"""Event-replay backtest for long-only intraday strategies (docs/07 Part A). Pure: no database access.
+"""Event-replay backtest for long-only intraday strategies (docs/07 Part A). Pure: no
+database access.
 
 Replay contract (no look-ahead):
 - A decision at bar i uses only values and prices at bars <= i. Indicator values come from
   `strategies.engine.prepare`, which is prefix-consistent (tested).
 - An order decided at bar i fills at the OPEN of bar i+1. Nothing fills at the decision bar's close.
-- Stop and target are checked only on bars after the fill bar. If both are touched on one bar, the stop
-  is assumed to fill first (conservative).
+- Stop and target are checked only on bars after the fill bar. If both are touched on one bar, the
+  stop is assumed to fill first (conservative).
 - Intraday (MIS) only: an open position is squared off at the close of the last bar of its IST day.
   Orders are not decided on a bar that has no later bar on the same IST day.
-- Cash-only sizing: no leverage or margin is modelled. Percent sizing uses current cash (compounding).
-- Slippage moves market fills against the trader by `slippage_bps`; fills are placed on the tick grid
-  (buys round up, sells round down). Stop and target levels round up to the tick (conservative).
+- Cash-only sizing: no leverage or margin is modelled. Percent sizing uses current cash
+  (compounding).
+- Slippage moves market fills against the trader by `slippage_bps`; fills are placed on the tick
+  grid (buys round up, sells round down). Stop and target levels round up to the tick
+  (conservative).
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
@@ -28,7 +32,15 @@ from app.fno.lots import qty_from_lots
 from app.fno.margin import MarginModel, order_margin
 from app.options.pricer import OptionPricer, settlement
 from app.strategies.dsl import StrategyDSL
-from app.strategies.engine import Bar, Values, entry_allowed, exit_met, prepare, short_entry_allowed, short_exit_met
+from app.strategies.engine import (
+    Bar,
+    Values,
+    entry_allowed,
+    exit_met,
+    prepare,
+    short_entry_allowed,
+    short_exit_met,
+)
 
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
@@ -36,7 +48,8 @@ BPS = Decimal("10000")
 
 
 class SimulationError(ValueError):
-    """The strategy cannot be simulated with these inputs. Reported to the user, never silently ignored."""
+    """The strategy cannot be simulated with these inputs. Reported to the user, never silently
+    ignored."""
 
 
 @dataclass(frozen=True)
@@ -158,7 +171,9 @@ class _Book:
             return self.cash - pos.qty * price
         return self.cash + pos.qty * price
 
-    def buy(self, bar: Bar, index: int, qty: int, fill: Decimal, stop: Decimal, target: Decimal | None) -> None:
+    def buy(
+        self, bar: Bar, index: int, qty: int, fill: Decimal, stop: Decimal, target: Decimal | None
+    ) -> None:
         value = qty * fill
         costs = self.cm.leg("BUY", value)
         self.cash -= value + costs.total
@@ -176,7 +191,9 @@ class _Book:
             max_high=fill,
         )
 
-    def sell(self, bar: Bar, price: Decimal, reason: str, *, intrinsic: Decimal | None = None) -> TradeRecord:
+    def sell(
+        self, bar: Bar, price: Decimal, reason: str, *, intrinsic: Decimal | None = None
+    ) -> TradeRecord:
         pos = self.pos
         if pos is None:
             raise RuntimeError("sell called without an open position")
@@ -195,22 +212,48 @@ class _Book:
         return trade
 
     def open_margin(
-        self, bar: Bar, index: int, qty: int, fill: Decimal, stop: Decimal, target: Decimal | None,
-        *, margin: Decimal, instrument_id: str,
+        self,
+        bar: Bar,
+        index: int,
+        qty: int,
+        fill: Decimal,
+        stop: Decimal,
+        target: Decimal | None,
+        *,
+        margin: Decimal,
+        instrument_id: str,
     ) -> None:
         value = qty * fill
         costs = self.cm.leg("BUY", value)
         self.cash -= margin + costs.total
         self.turnover += value
         self.pos = _Open(
-            qty=qty, entry_price=fill, entry_ts=bar.ts, entry_index=index, entry_value=value,
-            buy_costs=costs, stop=stop, target=target, min_low=fill, max_high=fill,
-            instrument_id=instrument_id, margin=margin, entry_costs=costs,
+            qty=qty,
+            entry_price=fill,
+            entry_ts=bar.ts,
+            entry_index=index,
+            entry_value=value,
+            buy_costs=costs,
+            stop=stop,
+            target=target,
+            min_low=fill,
+            max_high=fill,
+            instrument_id=instrument_id,
+            margin=margin,
+            entry_costs=costs,
         )
 
     def open_short(
-        self, bar: Bar, index: int, qty: int, fill: Decimal, stop: Decimal, target: Decimal | None,
-        *, margin: Decimal, instrument_id: str,
+        self,
+        bar: Bar,
+        index: int,
+        qty: int,
+        fill: Decimal,
+        stop: Decimal,
+        target: Decimal | None,
+        *,
+        margin: Decimal,
+        instrument_id: str,
     ) -> None:
         value = qty * fill
         costs = self.cm.leg("SELL", value)
@@ -220,9 +263,20 @@ class _Book:
             self.cash += value - costs.total
         self.turnover += value
         self.pos = _Open(
-            qty=qty, entry_price=fill, entry_ts=bar.ts, entry_index=index, entry_value=value,
-            buy_costs=costs, stop=stop, target=target, min_low=fill, max_high=fill,
-            side="SHORT", instrument_id=instrument_id, margin=margin, entry_costs=costs,
+            qty=qty,
+            entry_price=fill,
+            entry_ts=bar.ts,
+            entry_index=index,
+            entry_value=value,
+            buy_costs=costs,
+            stop=stop,
+            target=target,
+            min_low=fill,
+            max_high=fill,
+            side="SHORT",
+            instrument_id=instrument_id,
+            margin=margin,
+            entry_costs=costs,
         )
 
     def cover(self, bar: Bar, price: Decimal, reason: str) -> TradeRecord:
@@ -265,7 +319,9 @@ def sell_fill(price: Decimal, cfg: SimConfig) -> Decimal:
     return _tick_down(price * (1 - cfg.slippage_bps / BPS), cfg.tick_size)
 
 
-def _sell_costs(cost_model: CostModel | FnOCostModel, value: Decimal, intrinsic: Decimal | None) -> CostBreakdown:
+def _sell_costs(
+    cost_model: CostModel | FnOCostModel, value: Decimal, intrinsic: Decimal | None
+) -> CostBreakdown:
     if intrinsic is not None and isinstance(cost_model, FnOCostModel):
         return cost_model.leg("SELL", value, intrinsic=intrinsic)
     return cost_model.leg("SELL", value)
@@ -294,7 +350,12 @@ def _excursions(pos: _Open) -> tuple[Decimal, Decimal]:
 
 
 def _closed(
-    pos: _Open, exit_ts: datetime, price: Decimal, reason: str, buy_costs: CostBreakdown, sell_costs: CostBreakdown,
+    pos: _Open,
+    exit_ts: datetime,
+    price: Decimal,
+    reason: str,
+    buy_costs: CostBreakdown,
+    sell_costs: CostBreakdown,
 ) -> TradeRecord:
     mae, mfe = _excursions(pos)
     return TradeRecord(
@@ -330,12 +391,19 @@ def _distance(method: str, value: Decimal, fill: Decimal, atr: Decimal | None) -
     return value * atr
 
 
-def _margin_for(cfg: SimConfig, fill: Decimal, qty: int, side: str, spot: Decimal | None) -> Decimal:
+def _margin_for(
+    cfg: SimConfig, fill: Decimal, qty: int, side: str, spot: Decimal | None
+) -> Decimal:
     if cfg.margin_model is None:
         return ZERO
     und = None if spot is None else spot * qty
     return order_margin(
-        cfg.margin_model, fill * qty, cfg.underlying, segment=cfg.segment, side=side, underlying_notional=und,
+        cfg.margin_model,
+        fill * qty,
+        cfg.underlying,
+        segment=cfg.segment,
+        side=side,
+        underlying_notional=und,
     )
 
 
@@ -352,10 +420,25 @@ def plan_entry(
     trade_date: date | None = None,
     spot: Decimal | None = None,
 ) -> tuple[Plan | None, str]:
-    """Stop, target, and quantity for an entry filled at `fill`. Returns (plan, "") or (None, reason)."""
-    if side != "LONG" or cfg.margin_model is not None or cfg.lots_override is not None or cfg.lot_on is not None:
+    """Stop, target, and quantity for an entry filled at `fill`. Returns (plan, "") or
+    (None, reason)."""
+    if (
+        side != "LONG"
+        or cfg.margin_model is not None
+        or cfg.lots_override is not None
+        or cfg.lot_on is not None
+    ):
         return _plan_extended(
-            dsl, values, atr_id, signal_index, fill, cash, cfg, side=side, trade_date=trade_date, spot=spot,
+            dsl,
+            values,
+            atr_id,
+            signal_index,
+            fill,
+            cash,
+            cfg,
+            side=side,
+            trade_date=trade_date,
+            spot=spot,
         )
     risk = dsl.risk
     methods = {risk.stop_loss.method}
@@ -415,7 +498,8 @@ def _plan_extended(
     trade_date: date | None,
     spot: Decimal | None = None,
 ) -> tuple[Plan | None, str]:
-    """Sizing for shorts, margin, a lot-size history, or an explicit lot count. Equity longs do not use this."""
+    """Sizing for shorts, margin, a lot-size history, or an explicit lot count. Equity longs do not
+    use this."""
     risk = dsl.risk
     methods = {risk.stop_loss.method}
     if risk.target is not None:
@@ -445,7 +529,11 @@ def _plan_extended(
             target_dist = risk.target.value * per_unit
         else:
             target_dist = _distance(risk.target.method, risk.target.value, fill, atr)
-        target = _tick_down(fill - target_dist, tick) if side == "SHORT" else _tick_up(fill + target_dist, tick)
+        target = (
+            _tick_down(fill - target_dist, tick)
+            if side == "SHORT"
+            else _tick_up(fill + target_dist, tick)
+        )
     lot = cfg.lot_size if cfg.lot_on is None or trade_date is None else cfg.lot_on(trade_date)
     if lot <= 0:
         return None, "LOT_SIZE: lot size is not known"
@@ -506,11 +594,13 @@ def simulate(
     config: SimConfig,
     start_ts: datetime | None = None,
 ) -> SimResult:
-    """Replay `bars` bar by bar and return trades, equity, costs, and skipped entries. Deterministic.
+    """Replay `bars` bar by bar and return trades, equity, costs, and skipped entries.
+    Deterministic.
 
-    Bars before `start_ts` only warm up indicators: no order is filled and no equity point is recorded
-    before the first bar at or after `start_ts`. An MIS position is squared off on the last bar of each
-    IST day. An NRML position (futures) is held until a signal exit, a roll, or expiry.
+    Bars before `start_ts` only warm up indicators: no order is filled and no equity point is
+    recorded before the first bar at or after `start_ts`. An MIS position is squared off on the
+    last bar of each IST day. An NRML position (futures) is held until a signal exit, a roll, or
+    expiry.
     """
     if not bars:
         raise SimulationError("no bars to simulate")
@@ -544,14 +634,24 @@ def simulate(
                 active_leg = pending_leg
         if active_leg is not None:
             raw_open, raw_high, raw_low, raw_close = config.option_pricer.ohlc(
-                und_open, und_high, und_low, und_close, day, active_leg,
+                und_open,
+                und_high,
+                und_low,
+                und_close,
+                day,
+                active_leg,
             )
             expiry = active_leg.expiry
         else:
             raw_open, raw_high, raw_low, raw_close = und_open, und_high, und_low, und_close
-            expiry = quote.expiry if quote is not None and quote.expiry is not None else config.expiry_date
+            expiry = (
+                quote.expiry
+                if quote is not None and quote.expiry is not None
+                else config.expiry_date
+            )
 
-        # 1. Orders decided on bar i-1 fill at the open of bar i. An exit beats a roll on the same open.
+        # 1. Orders decided on bar i-1 fill at the open of bar i. An exit beats a roll on the
+        # same open.
         if pending == "EXIT" and book.pos is not None:
             _close_open(book, bar, raw_open, config, "exit rules satisfied")
         elif pending in ("ENTER", "ENTER_SHORT") and book.pos is None:
@@ -559,9 +659,21 @@ def simulate(
                 result.skipped.append(Skip(bar.ts, "EXPIRY: no new entries this close to expiry"))
             else:
                 _try_open(
-                    book, result, dsl, values, atr_id, bar, i, pending_signal, raw_open, config,
-                    "SHORT" if pending == "ENTER_SHORT" else "LONG", day,
-                    active_leg.symbol if active_leg is not None else (quote.instrument_id if quote is not None else ""),
+                    book,
+                    result,
+                    dsl,
+                    values,
+                    atr_id,
+                    bar,
+                    i,
+                    pending_signal,
+                    raw_open,
+                    config,
+                    "SHORT" if pending == "ENTER_SHORT" else "LONG",
+                    day,
+                    active_leg.symbol
+                    if active_leg is not None
+                    else (quote.instrument_id if quote is not None else ""),
                     spot=und_open,
                     option_leg=active_leg,
                 )
@@ -619,17 +731,33 @@ def simulate(
                 long_ok = entry_allowed(dsl, bars, values, i)
                 short_ok = short_entry_allowed(dsl, bars, values, i)
                 if long_ok and short_ok:
-                    result.skipped.append(Skip(bar.ts, "entry and short entry both true; neither taken"))
+                    result.skipped.append(
+                        Skip(bar.ts, "entry and short entry both true; neither taken")
+                    )
                 elif long_ok or short_ok:
                     if loss_limit_hit(dsl, book.realized.get(day, ZERO)):
                         if day not in blocked_days:
                             blocked_days.add(day)
-                            result.skipped.append(Skip(bar.ts, "max daily loss reached; no new entries today"))
+                            result.skipped.append(
+                                Skip(bar.ts, "max daily loss reached; no new entries today")
+                            )
                     else:
-                        chosen = config.option_pricer.select(und_close, day) if config.option_pricer is not None else None
-                        next_expiry = chosen.expiry if chosen is not None else expiry_on(config, bars[i + 1].ts)
-                        if entry_blocked(days[i + 1], next_expiry, config.no_entry_days_before_expiry):
-                            result.skipped.append(Skip(bar.ts, "EXPIRY: no new entries this close to expiry"))
+                        chosen = (
+                            config.option_pricer.select(und_close, day)
+                            if config.option_pricer is not None
+                            else None
+                        )
+                        next_expiry = (
+                            chosen.expiry
+                            if chosen is not None
+                            else expiry_on(config, bars[i + 1].ts)
+                        )
+                        if entry_blocked(
+                            days[i + 1], next_expiry, config.no_entry_days_before_expiry
+                        ):
+                            result.skipped.append(
+                                Skip(bar.ts, "EXPIRY: no new entries this close to expiry")
+                            )
                         else:
                             pending, pending_signal = ("ENTER_SHORT" if short_ok else "ENTER"), i
                             pending_leg = chosen
@@ -646,7 +774,13 @@ def simulate(
 
 
 def _close_open(
-    book: _Book, bar: Bar, raw_price: Decimal, config: SimConfig, reason: str, *, intrinsic: Decimal | None = None,
+    book: _Book,
+    bar: Bar,
+    raw_price: Decimal,
+    config: SimConfig,
+    reason: str,
+    *,
+    intrinsic: Decimal | None = None,
 ) -> None:
     pos = book.pos
     if pos is None:
@@ -676,7 +810,16 @@ def _try_open(
 ) -> None:
     fill = sell_fill(raw_open, config) if side == "SHORT" else buy_fill(raw_open, config)
     plan, reason = plan_entry(
-        dsl, values, atr_id, signal_index, fill, book.cash, config, side=side, trade_date=day, spot=spot,
+        dsl,
+        values,
+        atr_id,
+        signal_index,
+        fill,
+        book.cash,
+        config,
+        side=side,
+        trade_date=day,
+        spot=spot,
     )
     if plan is None:
         result.skipped.append(Skip(bar.ts, reason))
@@ -694,11 +837,25 @@ def _try_open(
             return
     if side == "SHORT":
         book.open_short(
-            bar, index, plan.qty, fill, plan.stop, plan.target, margin=margin, instrument_id=instrument_id,
+            bar,
+            index,
+            plan.qty,
+            fill,
+            plan.stop,
+            plan.target,
+            margin=margin,
+            instrument_id=instrument_id,
         )
     elif margin > 0:
         book.open_margin(
-            bar, index, plan.qty, fill, plan.stop, plan.target, margin=margin, instrument_id=instrument_id,
+            bar,
+            index,
+            plan.qty,
+            fill,
+            plan.stop,
+            plan.target,
+            margin=margin,
+            instrument_id=instrument_id,
         )
     else:
         book.buy(bar, index, plan.qty, fill, plan.stop, plan.target)
@@ -738,15 +895,33 @@ def _roll(
     if config.margin_model is not None:
         margin = config.margin_model.required(qty * fill, config.underlying)
         if book.cash < margin + config.cost_model.leg(entry_side, qty * fill).total:
-            result.skipped.append(Skip(bar.ts, "MARGIN: rollover close filled; reopen skipped, free cash below margin"))
+            result.skipped.append(
+                Skip(
+                    bar.ts, "MARGIN: rollover close filled; reopen skipped, free cash below margin"
+                )
+            )
             return
     if side == "SHORT":
         book.open_short(
-            bar, index, qty, fill, stop, target, margin=margin, instrument_id=quote.instrument_id,
+            bar,
+            index,
+            qty,
+            fill,
+            stop,
+            target,
+            margin=margin,
+            instrument_id=quote.instrument_id,
         )
     elif margin > 0:
         book.open_margin(
-            bar, index, qty, fill, stop, target, margin=margin, instrument_id=quote.instrument_id,
+            bar,
+            index,
+            qty,
+            fill,
+            stop,
+            target,
+            margin=margin,
+            instrument_id=quote.instrument_id,
         )
     else:
         book.buy(bar, index, qty, fill, stop, target)
@@ -789,5 +964,9 @@ def stop_and_target(
             target_dist = risk.target.value * per_unit
         else:
             target_dist = _distance(risk.target.method, risk.target.value, fill, atr)
-        target = _tick_down(fill - target_dist, tick) if side == "SHORT" else _tick_up(fill + target_dist, tick)
+        target = (
+            _tick_down(fill - target_dist, tick)
+            if side == "SHORT"
+            else _tick_up(fill + target_dist, tick)
+        )
     return stop, target

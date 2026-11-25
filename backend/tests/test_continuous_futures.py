@@ -1,7 +1,8 @@
 """Continuous futures (D57). Indicator prices are prefix-consistent. Fills use the raw contract."""
+
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from app.backtest.simulator import SimConfig, simulate
@@ -13,7 +14,7 @@ from app.fno.synthetic import ContractSpec, contract_symbol
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 
-DAY = datetime(2026, 1, 5, 3, 45, tzinfo=timezone.utc)  # Monday
+DAY = datetime(2026, 1, 5, 3, 45, tzinfo=UTC)  # Monday
 STEP = timedelta(minutes=15)
 
 
@@ -29,7 +30,9 @@ def _spec(expiry, series="weekly") -> ContractSpec:
 
 def _flat(ts, price: str) -> Bar:
     p = Decimal(price)
-    return Bar(ts=ts, open=p, high=p + Decimal("1"), low=p - Decimal("1"), close=p, volume=Decimal("1"))
+    return Bar(
+        ts=ts, open=p, high=p + Decimal("1"), low=p - Decimal("1"), close=p, volume=Decimal("1")
+    )
 
 
 def test_the_active_contract_switches_on_the_roll_date_and_the_prefix_is_stable():
@@ -41,7 +44,7 @@ def test_the_active_contract_switches_on_the_roll_date_and_the_prefix_is_stable(
     specs = [_spec(expiry), _spec(nxt), _spec(later)]
     stamps = [DAY + STEP * i for i in range(8)]
     # Put the roll session's first bar in the series.
-    roll_ts = datetime(roll.year, roll.month, roll.day, 3, 45, tzinfo=timezone.utc)
+    roll_ts = datetime(roll.year, roll.month, roll.day, 3, 45, tzinfo=UTC)
     stamps = [roll_ts - STEP, roll_ts, roll_ts + STEP]
     bars = {
         specs[0].symbol: [_flat(ts, "100") for ts in stamps],
@@ -67,7 +70,14 @@ def test_fills_use_the_raw_price_not_the_adjusted_price():
     ind, quotes = to_sim_inputs(series)
     # Force an adjustment so a wrong fill would be visible.
     shifted = [
-        Bar(ts=b.ts, open=b.open + Decimal("5"), high=b.high + Decimal("5"), low=b.low + Decimal("5"), close=b.close + Decimal("5"), volume=b.volume)
+        Bar(
+            ts=b.ts,
+            open=b.open + Decimal("5"),
+            high=b.high + Decimal("5"),
+            low=b.low + Decimal("5"),
+            close=b.close + Decimal("5"),
+            volume=b.volume,
+        )
         for b in ind
     ]
     dsl = StrategyDSL.model_validate(
@@ -75,12 +85,20 @@ def test_fills_use_the_raw_price_not_the_adjusted_price():
             "dsl_schema_version": "1.0",
             "meta": {"name": "raw"},
             "context": {"timeframe": "15m"},
-            "entry": {"type": "group", "op": "AND", "conditions": [
-                {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}},
-            ]},
-            "exit": {"type": "group", "op": "AND", "conditions": [
-                {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}},
-            ]},
+            "entry": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}},
+                ],
+            },
+            "exit": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}},
+                ],
+            },
             "risk": {
                 "position_sizing": {"method": "fixed_qty", "value": "50"},
                 "stop_loss": {"method": "percent", "value": "20"},
@@ -102,7 +120,8 @@ def test_fills_use_the_raw_price_not_the_adjusted_price():
     )
     result = simulate(dsl, shifted, cfg)
     assert not any(s.reason.startswith("MARGIN") for s in result.skipped)
-    # No closed trade (NRML, no exit). The position's entry is visible via equity only if we inspect quotes.
+    # No closed trade (NRML, no exit). The position's entry is visible via equity only if we
+    # inspect quotes.
     assert quotes[bars[1].ts].open == Decimal("100")
 
 

@@ -1,8 +1,9 @@
 """ATM comes from the decision bar only. A later close does not move that strike."""
+
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from app.fno.margin import margin_model_from_config
@@ -39,7 +40,12 @@ def test_expiry_kind_uses_the_decision_date_only():
     assert nxt.expiry == date(2026, 1, 22)
     assert nxt.right == "PE"
     month = select_contract(
-        "NIFTY", Decimal("24120"), date(2026, 1, 5), Selection("CE", "ATM", "CURRENT_MONTH"), step=STEP, weekday=3
+        "NIFTY",
+        Decimal("24120"),
+        date(2026, 1, 5),
+        Selection("CE", "ATM", "CURRENT_MONTH"),
+        step=STEP,
+        weekday=3,
     )
     assert month.expiry == date(2026, 1, 29)
 
@@ -89,17 +95,34 @@ def test_short_option_margin_is_premium_plus_underlying_percent_and_long_is_prem
     short = model.option_required(premium, underlying, "SHORT", "NIFTY")
     assert long == Decimal("5000.00")
     assert short == (premium + underlying * margin_pct("NIFTY")).quantize(Decimal("0.01"))
-    assert model.required(underlying, "NIFTY") == (underlying * margin_pct("NIFTY")).quantize(Decimal("0.01"))
+    assert model.required(underlying, "NIFTY") == (underlying * margin_pct("NIFTY")).quantize(
+        Decimal("0.01")
+    )
 
 
 def test_v10_and_v11_reject_an_option_selector():
     body = {
         "meta": {"name": "opt"},
         "context": {"timeframe": "15m"},
-        "entry": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}]},
-        "exit": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}]},
+        "entry": {
+            "type": "group",
+            "op": "AND",
+            "conditions": [
+                {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}
+            ],
+        },
+        "exit": {
+            "type": "group",
+            "op": "AND",
+            "conditions": [
+                {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}
+            ],
+        },
         "option": {"right": "CE", "moneyness": "ATM", "expiry": "CURRENT_WEEK"},
-        "risk": {"position_sizing": {"method": "fixed_qty", "value": "1"}, "stop_loss": {"method": "percent", "value": "20"}},
+        "risk": {
+            "position_sizing": {"method": "fixed_qty", "value": "1"},
+            "stop_loss": {"method": "percent", "value": "20"},
+        },
     }
     for version in ("1.0", "1.1"):
         try:
@@ -115,7 +138,7 @@ def test_v10_and_v11_reject_an_option_selector():
 
 def _bar(day: date, minute: int, close: Decimal) -> Bar:
     return Bar(
-        ts=datetime(day.year, day.month, day.day, 3, 45, tzinfo=timezone.utc) + timedelta(minutes=minute),
+        ts=datetime(day.year, day.month, day.day, 3, 45, tzinfo=UTC) + timedelta(minutes=minute),
         open=close - 10,
         high=close + 20,
         low=close - 20,
@@ -143,10 +166,25 @@ def test_option_fill_uses_the_decision_bar_strike_and_settles_at_intrinsic():
             "dsl_schema_version": "1.2",
             "meta": {"name": "atm"},
             "context": {"timeframe": "15m"},
-            "entry": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}]},
-            "exit": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}]},
+            "entry": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}
+                ],
+            },
+            "exit": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}
+                ],
+            },
             "option": {"right": "CE", "moneyness": "ATM", "expiry": "CURRENT_WEEK"},
-            "risk": {"position_sizing": {"method": "fixed_qty", "value": "50"}, "stop_loss": {"method": "percent", "value": "90"}},
+            "risk": {
+                "position_sizing": {"method": "fixed_qty", "value": "50"},
+                "stop_loss": {"method": "percent", "value": "90"},
+            },
         }
     )
     pricer = OptionPricer("NIFTY", selector=Selection("CE", "ATM", "CURRENT_WEEK"))
@@ -199,10 +237,25 @@ def _run_atm_ce(bars: list[Bar]):
             "dsl_schema_version": "1.2",
             "meta": {"name": "atm"},
             "context": {"timeframe": "15m"},
-            "entry": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}]},
-            "exit": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}]},
+            "entry": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}
+                ],
+            },
+            "exit": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}
+                ],
+            },
             "option": {"right": "CE", "moneyness": "ATM", "expiry": "CURRENT_WEEK"},
-            "risk": {"position_sizing": {"method": "fixed_qty", "value": "50"}, "stop_loss": {"method": "percent", "value": "90"}},
+            "risk": {
+                "position_sizing": {"method": "fixed_qty", "value": "50"},
+                "stop_loss": {"method": "percent", "value": "90"},
+            },
         }
     )
     pricer = OptionPricer("NIFTY", selector=Selection("CE", "ATM", "CURRENT_WEEK"))
@@ -229,14 +282,21 @@ def test_fill_and_contract_do_not_depend_on_bars_after_the_fill():
     bars = _atm_ce_bars()
     # Index 0 decides, index 1 fills. Every bar from index 2 on moves by +500.
     moved = bars[:2] + [
-        replace(bar, open=bar.open + 500, high=bar.high + 500, low=bar.low + 500, close=bar.close + 500)
+        replace(
+            bar, open=bar.open + 500, high=bar.high + 500, low=bar.low + 500, close=bar.close + 500
+        )
         for bar in bars[2:]
     ]
     base = _run_atm_ce(bars).trades
     after = _run_atm_ce(moved).trades
     assert base and after
     a, b = base[0], after[0]
-    assert (a.instrument_id, a.qty, a.entry_ts, a.entry_price) == (b.instrument_id, b.qty, b.entry_ts, b.entry_price)
+    assert (a.instrument_id, a.qty, a.entry_ts, a.entry_price) == (
+        b.instrument_id,
+        b.qty,
+        b.entry_ts,
+        b.entry_price,
+    )
     # Non-vacuity: the later bars do reach the settlement, so the perturbation is real.
     assert a.exit_price != b.exit_price
 
@@ -260,10 +320,25 @@ def test_paper_and_backtest_agree_on_the_same_option_series():
             "dsl_schema_version": "1.2",
             "meta": {"name": "atm"},
             "context": {"timeframe": "15m"},
-            "entry": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}]},
-            "exit": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}]},
+            "entry": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}
+                ],
+            },
+            "exit": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}
+                ],
+            },
             "option": {"right": "CE", "moneyness": "ATM", "expiry": "CURRENT_WEEK"},
-            "risk": {"position_sizing": {"method": "fixed_qty", "value": "50"}, "stop_loss": {"method": "percent", "value": "90"}},
+            "risk": {
+                "position_sizing": {"method": "fixed_qty", "value": "50"},
+                "stop_loss": {"method": "percent", "value": "90"},
+            },
         }
     )
     pricer = OptionPricer("NIFTY", selector=Selection("CE", "ATM", "CURRENT_WEEK"))

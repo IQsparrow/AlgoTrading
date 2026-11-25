@@ -1,14 +1,15 @@
 """Paper engine invariants (M6, docs/07 Part B). Pure: no database.
 
-Covers: parity with the M5 simulator (closed trades), chunk-size and restart invariance, idempotent re-advance,
-kill switch (entries blocked, exits still run, including when switched on mid-position), max open positions,
-and trailing-stop refusal.
+Covers: parity with the M5 simulator (closed trades), chunk-size and restart invariance,
+idempotent re-advance, kill switch (entries blocked, exits still run, including when switched on
+mid-position), max open positions, and trailing-stop refusal.
 """
+
 from __future__ import annotations
 
 import json
 import random
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -21,9 +22,9 @@ from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 
 DAYS = (
-    datetime(2026, 1, 5, 3, 45, tzinfo=timezone.utc),  # 09:15 IST
-    datetime(2026, 1, 6, 3, 45, tzinfo=timezone.utc),
-    datetime(2026, 1, 7, 3, 45, tzinfo=timezone.utc),
+    datetime(2026, 1, 5, 3, 45, tzinfo=UTC),  # 09:15 IST
+    datetime(2026, 1, 6, 3, 45, tzinfo=UTC),
+    datetime(2026, 1, 7, 3, 45, tzinfo=UTC),
 )
 STEP = timedelta(minutes=15)
 PER_DAY = 25  # 09:15 to 15:15 IST, 15m bars
@@ -44,7 +45,14 @@ def D(value) -> Decimal:
     return Decimal(str(value))
 
 
-def make_dsl(*, exit=NEVER, stop=("percent", "1.5"), target=("rr", "2"), sizing=("fixed_qty", "10"), trailing=False) -> StrategyDSL:
+def make_dsl(
+    *,
+    exit=NEVER,
+    stop=("percent", "1.5"),
+    target=("rr", "2"),
+    sizing=("fixed_qty", "10"),
+    trailing=False,
+) -> StrategyDSL:
     risk: dict = {
         "position_sizing": {"method": sizing[0], "value": sizing[1]},
         "stop_loss": {"method": stop[0], "value": stop[1]},
@@ -87,13 +95,16 @@ def market(days: int = 3, seed: int = 7) -> list[Bar]:
             c = max(D("1"), o + D(str(round(rng.uniform(-1.5, 1.5), 2))))
             h = max(o, c) + D(str(round(rng.uniform(0, 0.9), 2)))
             lo = min(o, c) - D(str(round(rng.uniform(0, 0.9), 2)))
-            bars.append(Bar(ts=DAYS[d] + STEP * k, open=o, high=h, low=lo, close=c, volume=D("1000")))
+            bars.append(
+                Bar(ts=DAYS[d] + STEP * k, open=o, high=h, low=lo, close=c, volume=D("1000"))
+            )
             price = c
     return bars
 
 
 def drive(dsl, bars, chunk, from_ts, limits=OPEN, *, restart=True):
-    """Feed growing prefixes of `bars` in steps of `chunk`, optionally round-tripping the state through JSON."""
+    """Feed growing prefixes of `bars` in steps of `chunk`, optionally round-tripping the state
+    through JSON."""
     state = EngineState()
     cash = CAPITAL
     events: list = []
@@ -127,7 +138,8 @@ def test_closed_trades_match_the_m5_simulator(variant, warm_index):
     bars = market()
     from_ts = bars[warm_index].ts
     sim = simulate(dsl, bars, config(), start_ts=from_ts)
-    # The last bar is never processed by the paper engine, so trades closed on it are excluded from the comparison.
+    # The last bar is never processed by the paper engine, so trades closed on it are excluded
+    # from the comparison.
     expected = [t for t in sim.trades if t.exit_ts < bars[-1].ts]
     events, _, _ = drive(dsl, bars, chunk=len(bars), from_ts=from_ts)
     actual = [e.trade for e in fills(events, "SELL")]
@@ -140,7 +152,9 @@ def test_chunk_size_and_restarts_do_not_change_events_or_state(chunk):
     dsl = make_dsl()
     bars = market()
     from_ts = bars[0].ts
-    whole_events, whole_state, whole_cash = drive(dsl, bars, chunk=len(bars), from_ts=from_ts, restart=False)
+    whole_events, whole_state, whole_cash = drive(
+        dsl, bars, chunk=len(bars), from_ts=from_ts, restart=False
+    )
     events, state, cash = drive(dsl, bars, chunk=chunk, from_ts=from_ts, restart=True)
     assert events == whole_events
     assert cash == whole_cash
@@ -172,7 +186,9 @@ def test_kill_switch_blocks_every_new_entry_and_places_no_buy():
     )
     events, _, cash = drive(dsl, bars, chunk=5, from_ts=bars[0].ts, limits=killed)
     assert fills(events, "BUY") == []
-    assert [e for e in events if isinstance(e, Block) and e.rule == RULE_KILL_SWITCH], "entries were attempted and blocked"
+    assert [e for e in events if isinstance(e, Block) and e.rule == RULE_KILL_SWITCH], (
+        "entries were attempted and blocked"
+    )
     assert cash == CAPITAL
 
 
@@ -193,9 +209,19 @@ def test_kill_switch_turned_on_mid_position_still_lets_exits_run():
         m += 1
         assert m < len(bars), "no position opened on this series"
 
-    res = advance(dsl, bars, state, config(), RiskLimits(**{**OPEN.__dict__, "kill_switch": True}), cash, from_ts)
+    res = advance(
+        dsl,
+        bars,
+        state,
+        config(),
+        RiskLimits(**{**OPEN.__dict__, "kill_switch": True}),
+        cash,
+        from_ts,
+    )
     assert fills(res.events, "BUY") == [], "no new entry after the kill switch"
-    assert [e for e in res.events if isinstance(e, Fill) and e.kind == EXIT], "the open position still exits"
+    assert [e for e in res.events if isinstance(e, Fill) and e.kind == EXIT], (
+        "the open position still exits"
+    )
 
 
 def test_max_open_positions_blocks_entry_with_a_reason():
@@ -210,7 +236,10 @@ def test_max_open_positions_blocks_entry_with_a_reason():
     )
     events, _, _ = drive(dsl, bars, chunk=len(bars), from_ts=bars[0].ts, limits=full)
     assert fills(events, "BUY") == []
-    assert any(isinstance(e, Block) and e.rule == RULE_MAX_OPEN_POSITIONS and e.side == "BUY" for e in events)
+    assert any(
+        isinstance(e, Block) and e.rule == RULE_MAX_OPEN_POSITIONS and e.side == "BUY"
+        for e in events
+    )
 
 
 def test_trailing_stops_are_refused():

@@ -1,4 +1,5 @@
 """API tests: auth, instruments, candles query shape, ingest endpoints."""
+
 from __future__ import annotations
 
 from datetime import date
@@ -25,7 +26,9 @@ def _ingest_body(instrument_id: str, timeframe: str = "1d", source: str = "csv")
 
 def test_market_routes_require_auth(client: TestClient, instrument: Instrument):
     assert client.get("/api/v1/instruments").status_code == 401
-    assert client.get(f"/api/v1/candles?instrument_id={instrument.id}&timeframe=1d").status_code == 401
+    assert (
+        client.get(f"/api/v1/candles?instrument_id={instrument.id}&timeframe=1d").status_code == 401
+    )
     assert client.post(INGEST_URL, json=_ingest_body(instrument.id)).status_code == 401
 
 
@@ -75,7 +78,9 @@ def test_ingest_then_query_candles(client, auth_headers, instrument, csv_dir):
             assert Decimal(price) >= 0
 
 
-def test_candles_latest_limit_returns_most_recent_ascending(client, auth_headers, instrument, csv_dir):
+def test_candles_latest_limit_returns_most_recent_ascending(
+    client, auth_headers, instrument, csv_dir
+):
     write_csv(csv_dir / "TESTSYM_1d.csv", synthetic_bars("TESTSYM", "1d", date(2025, 11, 24), 5))
     client.post(INGEST_URL, json=_ingest_body(instrument.id), headers=auth_headers)
 
@@ -116,7 +121,9 @@ def test_candles_unknown_instrument_404(client, auth_headers):
 
 
 def test_candles_reject_unknown_timeframe(client, auth_headers, instrument):
-    r = client.get(f"/api/v1/candles?instrument_id={instrument.id}&timeframe=2h", headers=auth_headers)
+    r = client.get(
+        f"/api/v1/candles?instrument_id={instrument.id}&timeframe=2h", headers=auth_headers
+    )
     assert r.status_code == 422
 
 
@@ -128,7 +135,9 @@ def test_ingest_rejects_inverted_window(client, auth_headers, instrument):
 
 
 def test_ingest_rejects_unknown_source(client, auth_headers, instrument):
-    r = client.post(INGEST_URL, json=_ingest_body(instrument.id, source="yahoo"), headers=auth_headers)
+    r = client.post(
+        INGEST_URL, json=_ingest_body(instrument.id, source="yahoo"), headers=auth_headers
+    )
     assert r.status_code == 422
 
 

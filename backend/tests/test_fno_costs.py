@@ -1,4 +1,5 @@
 """F&O cost model. Expected charges are computed from FNO_RATES, not remembered numbers."""
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -8,7 +9,9 @@ from app.fno.costs import fno_cost_model
 from app.fno.rates import FNO_RATES, RATES_STATUS, rate
 
 
-def _expected(side: str, turnover: Decimal, segment: str, intrinsic: Decimal | None = None) -> dict[str, Decimal]:
+def _expected(
+    side: str, turnover: Decimal, segment: str, intrinsic: Decimal | None = None
+) -> dict[str, Decimal]:
     model = fno_cost_model(segment)  # type: ignore[arg-type]
     brokerage = min(rate("brokerage_flat_inr"), rate("brokerage_cap_inr"))
     stt_key = "stt_fut_sell" if segment == "FUT" else "stt_opt_sell_premium"
@@ -18,14 +21,25 @@ def _expected(side: str, turnover: Decimal, segment: str, intrinsic: Decimal | N
     if intrinsic is not None:
         stt_base = intrinsic
         stt_key = "stt_opt_exercise_intrinsic"
-    stt = money(stt_base * rate(stt_key)) if side == "SELL" or intrinsic is not None else Decimal("0")
+    stt = (
+        money(stt_base * rate(stt_key)) if side == "SELL" or intrinsic is not None else Decimal("0")
+    )
     if intrinsic is not None and side == "BUY":
         stt = money(intrinsic * rate("stt_opt_exercise_intrinsic"))
     exchange = money(turnover * rate(exchange_key))
     sebi = money(turnover * rate("sebi"))
-    stamp = money(turnover * rate(stamp_key)) if side == "BUY" and intrinsic is None else Decimal("0")
+    stamp = (
+        money(turnover * rate(stamp_key)) if side == "BUY" and intrinsic is None else Decimal("0")
+    )
     gst = money((brokerage + exchange + sebi) * rate("gst"))
-    return {"brokerage": brokerage, "stt": stt, "exchange": exchange, "stamp": stamp, "gst": gst, "model": model}
+    return {
+        "brokerage": brokerage,
+        "stt": stt,
+        "exchange": exchange,
+        "stamp": stamp,
+        "gst": gst,
+        "model": model,
+    }
 
 
 def test_sell_charges_stt_and_buy_charges_stamp_from_config():

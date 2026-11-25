@@ -3,10 +3,11 @@
 Every charge is computed per order leg, rounded to paise, and itemized. The model id and every rate
 are stored on each backtest run, so a rerun with the same model reproduces the same costs.
 
-The rates are configuration. They approximate the NSE/SEBI/government schedule for intraday equity and
-must be checked against the broker's and exchange's current published charges before any result is
-relied on. Changing a rate means a new model id, never an in-place edit.
+The rates are configuration. They approximate the NSE/SEBI/government schedule for intraday
+equity and must be checked against the broker's and exchange's current published charges before
+any result is relied on. Changing a rate means a new model id, never an in-place edit.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -30,7 +31,14 @@ class CostBreakdown:
 
     @property
     def total(self) -> Decimal:
-        return self.brokerage + self.stt + self.exchange_txn + self.sebi_fee + self.stamp_duty + self.gst
+        return (
+            self.brokerage
+            + self.stt
+            + self.exchange_txn
+            + self.sebi_fee
+            + self.stamp_duty
+            + self.gst
+        )
 
     def to_json(self) -> dict[str, str]:
         return {

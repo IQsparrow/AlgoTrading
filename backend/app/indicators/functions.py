@@ -5,10 +5,11 @@ The value at index ``i`` depends only on inputs at indices ``<= i``. That prefix
 property is what makes indicators safe for bar replay: computing on bars up to a
 cursor gives the same values as computing on the full series.
 """
+
 from __future__ import annotations
 
+from collections.abc import Hashable, Sequence
 from decimal import Decimal
-from typing import Hashable, Sequence
 
 Series = list[Decimal | None]
 
@@ -80,7 +81,9 @@ def rsi(closes: Sequence[Decimal], period: int) -> Series:
     return out
 
 
-def true_range(highs: Sequence[Decimal], lows: Sequence[Decimal], closes: Sequence[Decimal]) -> list[Decimal]:
+def true_range(
+    highs: Sequence[Decimal], lows: Sequence[Decimal], closes: Sequence[Decimal]
+) -> list[Decimal]:
     """True range per bar; the first bar uses high minus low."""
     if not highs:
         return []
@@ -132,7 +135,8 @@ def macd(
     fast_line = ema(closes, fast)
     slow_line = ema(closes, slow)
     line: Series = [
-        f - s if f is not None and s is not None else None for f, s in zip(fast_line, slow_line)
+        f - s if f is not None and s is not None else None
+        for f, s in zip(fast_line, slow_line, strict=False)
     ]
     first = slow - 1  # the MACD line is defined from this index onwards
     defined = [v for v in line[first:] if v is not None]
@@ -141,7 +145,7 @@ def macd(
     for j, value in enumerate(signal_part):
         sig[first + j] = value
     hist: Series = [
-        m - s if m is not None and s is not None else None for m, s in zip(line, sig)
+        m - s if m is not None and s is not None else None for m, s in zip(line, sig, strict=False)
     ]
     return {"macd": line, "signal": sig, "histogram": hist}
 

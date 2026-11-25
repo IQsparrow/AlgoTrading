@@ -1,4 +1,5 @@
 """Universe parsing/upsert and the auto-provisioning + live API routes."""
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -11,7 +12,8 @@ from app.data.universe import index_specs, parse_nse_equity_list, upsert_instrum
 from app.db.models import Candle, Instrument
 
 EQUITY_LIST = (
-    "SYMBOL, NAME OF COMPANY, SERIES, DATE OF LISTING, PAID UP VALUE, MARKET LOT, ISIN NUMBER, FACE VALUE\n"
+    "SYMBOL, NAME OF COMPANY, SERIES, DATE OF LISTING, PAID UP VALUE, MARKET LOT, ISIN NUMBER, "
+    "FACE VALUE\n"
     "RELIANCE, Reliance Industries Limited, EQ, 29-NOV-1995, 10, 1, INE002A01018, 10\n"
     "IFCI, IFCI Limited, BE, 01-JAN-1990, 10, 1, INE039A01010, 10\n"
     "TCS, Tata Consultancy Services Limited, EQ, 25-AUG-2004, 1, 1, INE467B01029, 1\n"
@@ -44,7 +46,9 @@ def test_upsert_updates_changed_fields(db: Session):
     assert row.name == "Reliance Industries Ltd"
 
 
-def test_candles_auto_provision_every_timeframe(client: TestClient, auth_headers, instrument: Instrument):
+def test_candles_auto_provision_every_timeframe(
+    client: TestClient, auth_headers, instrument: Instrument
+):
     for timeframe in ("1m", "5m", "15m", "60m", "1d"):
         r = client.get(
             f"/api/v1/candles?instrument_id={instrument.id}&timeframe={timeframe}&limit=10",
@@ -56,7 +60,9 @@ def test_candles_auto_provision_every_timeframe(client: TestClient, auth_headers
         assert len(rows[0]) == 8
 
 
-def test_provisioning_is_not_repeated(client: TestClient, auth_headers, instrument: Instrument, db: Session):
+def test_provisioning_is_not_repeated(
+    client: TestClient, auth_headers, instrument: Instrument, db: Session
+):
     url = f"/api/v1/candles?instrument_id={instrument.id}&timeframe=1d&limit=5"
     client.get(url, headers=auth_headers)
     first = db.scalar(select(func.count()).select_from(Candle))
@@ -65,7 +71,10 @@ def test_provisioning_is_not_repeated(client: TestClient, auth_headers, instrume
 
 
 def test_live_endpoint_shape(client: TestClient, auth_headers, instrument: Instrument):
-    r = client.get(f"/api/v1/live/candles?instrument_id={instrument.id}&timeframe=1m&limit=20", headers=auth_headers)
+    r = client.get(
+        f"/api/v1/live/candles?instrument_id={instrument.id}&timeframe=1m&limit=20",
+        headers=auth_headers,
+    )
     assert r.status_code == 200
     body = r.json()
     assert set(body) == {"timeframe", "data_sources", "market_open", "as_of", "rows"}
@@ -89,7 +98,9 @@ def test_live_endpoint_unknown_instrument(client: TestClient, auth_headers):
     assert r.status_code == 404
 
 
-def test_synthetic_ingest_source_is_accepted(client: TestClient, auth_headers, instrument: Instrument):
+def test_synthetic_ingest_source_is_accepted(
+    client: TestClient, auth_headers, instrument: Instrument
+):
     body = {
         "source": "synthetic",
         "instrument_id": str(instrument.id),

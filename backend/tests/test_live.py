@@ -1,4 +1,6 @@
-"""Live feed invariants: forming bar, closed-bar stability, higher-timeframe rebuild, session/weekend gating."""
+"""Live feed invariants: forming bar, closed-bar stability, higher-timeframe rebuild,
+session/weekend gating."""
+
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -44,7 +46,9 @@ def test_forming_minute_is_bounded_by_now(db: Session, instrument: Instrument):
     _provisioned(db, instrument)
     advance_live(db, instrument, _ist(2026, 11, 25, 10, 0, 30))
 
-    today = [c for c in _rows(db, instrument, "1m") if to_ist(c.ts_utc).date() == date(2026, 11, 25)]
+    today = [
+        c for c in _rows(db, instrument, "1m") if to_ist(c.ts_utc).date() == date(2026, 11, 25)
+    ]
     assert len(today) == 46  # 09:15 .. 10:00 inclusive
     assert to_ist(today[-1].ts_utc) == _ist(2026, 11, 25, 10, 0)
     assert all(to_ist(c.ts_utc) <= _ist(2026, 11, 25, 10, 0) for c in today)
@@ -62,10 +66,14 @@ def test_same_now_is_idempotent(db: Session, instrument: Instrument):
 def test_closed_minutes_are_stable(db: Session, instrument: Instrument):
     _provisioned(db, instrument)
     advance_live(db, instrument, _ist(2026, 11, 25, 10, 5, 0))
-    closed_before = [r for r in _snapshot(db, instrument) if r[0] <= as_utc(_ist(2026, 11, 25, 10, 4))]
+    closed_before = [
+        r for r in _snapshot(db, instrument) if r[0] <= as_utc(_ist(2026, 11, 25, 10, 4))
+    ]
 
     advance_live(db, instrument, _ist(2026, 11, 25, 10, 6, 30))
-    closed_after = [r for r in _snapshot(db, instrument) if r[0] <= as_utc(_ist(2026, 11, 25, 10, 4))]
+    closed_after = [
+        r for r in _snapshot(db, instrument) if r[0] <= as_utc(_ist(2026, 11, 25, 10, 4))
+    ]
     assert closed_after == closed_before
 
 
@@ -73,14 +81,20 @@ def test_higher_timeframe_rebuilt_from_minutes(db: Session, instrument: Instrume
     _provisioned(db, instrument)
     advance_live(db, instrument, _ist(2026, 11, 25, 10, 0, 30))
 
-    minutes = [c for c in _rows(db, instrument, "1m") if to_ist(c.ts_utc).date() == date(2026, 11, 25)]
-    daily = [c for c in _rows(db, instrument, "1d") if to_ist(c.ts_utc).date() == date(2026, 11, 25)]
+    minutes = [
+        c for c in _rows(db, instrument, "1m") if to_ist(c.ts_utc).date() == date(2026, 11, 25)
+    ]
+    daily = [
+        c for c in _rows(db, instrument, "1d") if to_ist(c.ts_utc).date() == date(2026, 11, 25)
+    ]
     assert len(daily) == 1
     assert daily[0].volume == sum((m.volume for m in minutes), Decimal(0))
     assert daily[0].high == max(m.high for m in minutes)
     assert daily[0].low == min(m.low for m in minutes)
 
-    first_5m = [c for c in _rows(db, instrument, "5m") if to_ist(c.ts_utc) == _ist(2026, 11, 25, 9, 15)]
+    first_5m = [
+        c for c in _rows(db, instrument, "5m") if to_ist(c.ts_utc) == _ist(2026, 11, 25, 9, 15)
+    ]
     first_five_minutes = [m for m in minutes if to_ist(m.ts_utc) < _ist(2026, 11, 25, 9, 20)]
     assert len(first_5m) == 1
     assert first_5m[0].volume == sum((m.volume for m in first_five_minutes), Decimal(0))
@@ -91,11 +105,15 @@ def test_catch_up_after_close_writes_full_session_and_stops(db: Session, instrum
     written = advance_live(db, instrument, _ist(2026, 11, 25, 16, 0))
     assert written == 375
 
-    today = [c for c in _rows(db, instrument, "1m") if to_ist(c.ts_utc).date() == date(2026, 11, 25)]
+    today = [
+        c for c in _rows(db, instrument, "1m") if to_ist(c.ts_utc).date() == date(2026, 11, 25)
+    ]
     assert len(today) == 375
     assert to_ist(today[-1].ts_utc) == _ist(2026, 11, 25, 15, 29)
 
-    daily = [c for c in _rows(db, instrument, "1d") if to_ist(c.ts_utc).date() == date(2026, 11, 25)]
+    daily = [
+        c for c in _rows(db, instrument, "1d") if to_ist(c.ts_utc).date() == date(2026, 11, 25)
+    ]
     assert len(daily) == 1
     assert daily[0].volume == sum((m.volume for m in today), Decimal(0))
 

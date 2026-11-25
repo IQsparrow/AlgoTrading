@@ -1,4 +1,6 @@
-"""Backtest API (docs/05, docs/07 Part A): end-to-end run on ingested data, reproducibility, refusals, ownership."""
+"""Backtest API (docs/05, docs/07 Part A): end-to-end run on ingested data, reproducibility,
+refusals, ownership."""
+
 from __future__ import annotations
 
 import copy
@@ -21,7 +23,8 @@ TO = "2025-12-31T00:00:00+05:30"
 
 
 def _dsl(timeframe: str = "15m", **risk_overrides) -> dict:
-    """Long on every bar, exit never, so trades are driven by stop, target, and the MIS square-off."""
+    """Long on every bar, exit never, so trades are driven by stop, target, and the MIS
+    square-off."""
     risk = {
         "position_sizing": {"method": "fixed_qty", "value": "10"},
         "stop_loss": {"method": "percent", "value": "1.5"},
@@ -34,21 +37,40 @@ def _dsl(timeframe: str = "15m", **risk_overrides) -> dict:
         "meta": {"name": "Always long"},
         "context": {"timeframe": timeframe},
         "indicators": [],
-        "entry": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}]},
-        "exit": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}]},
+        "entry": {
+            "type": "group",
+            "op": "AND",
+            "conditions": [
+                {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}
+            ],
+        },
+        "exit": {
+            "type": "group",
+            "op": "AND",
+            "conditions": [
+                {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}
+            ],
+        },
         "risk": risk,
     }
 
 
 def _version(client: TestClient, headers, dsl: dict) -> str:
     sid = client.post(STRATEGIES, json={"name": "bt"}, headers=headers).json()["id"]
-    r = client.post(f"{STRATEGIES}/{sid}/versions", json={"dsl_json": copy.deepcopy(dsl)}, headers=headers)
+    r = client.post(
+        f"{STRATEGIES}/{sid}/versions", json={"dsl_json": copy.deepcopy(dsl)}, headers=headers
+    )
     assert r.status_code == 200, r.text
     return r.json()["id"]
 
 
-def _ingest(client: TestClient, headers, instrument: Instrument, csv_dir, timeframe: str = "15m") -> None:
-    write_csv(csv_dir / f"TESTSYM_{timeframe}.csv", synthetic_bars("TESTSYM", timeframe, date(2025, 11, 24), 10))
+def _ingest(
+    client: TestClient, headers, instrument: Instrument, csv_dir, timeframe: str = "15m"
+) -> None:
+    write_csv(
+        csv_dir / f"TESTSYM_{timeframe}.csv",
+        synthetic_bars("TESTSYM", timeframe, date(2025, 11, 24), 10),
+    )
     job = client.post(
         f"{API}/data/ingest",
         json={
@@ -85,7 +107,9 @@ def _run(client: TestClient, headers, instrument: Instrument, csv_dir) -> dict:
     return r.json()
 
 
-def test_run_succeeds_and_costs_are_itemized_per_trade(client: TestClient, auth_headers, instrument, csv_dir):
+def test_run_succeeds_and_costs_are_itemized_per_trade(
+    client: TestClient, auth_headers, instrument, csv_dir
+):
     run = _run(client, auth_headers, instrument, csv_dir)
     assert run["status"] == "SUCCEEDED"
     assert len(run["result_sha256"]) == 64
@@ -96,10 +120,14 @@ def test_run_succeeds_and_costs_are_itemized_per_trade(client: TestClient, auth_
     total_costs = sum(Decimal(t["costs"]) for t in trades)
     assert total_costs == Decimal(run["costs_itemized"]["total"])
     for t in trades:
-        assert Decimal(t["costs"]) == Decimal(t["costs_json"]["buy"]["total"]) + Decimal(t["costs_json"]["sell"]["total"])
+        assert Decimal(t["costs"]) == Decimal(t["costs_json"]["buy"]["total"]) + Decimal(
+            t["costs_json"]["sell"]["total"]
+        )
 
 
-def test_equity_reconciles_to_capital_plus_net_pnl(client: TestClient, auth_headers, instrument, csv_dir):
+def test_equity_reconciles_to_capital_plus_net_pnl(
+    client: TestClient, auth_headers, instrument, csv_dir
+):
     run = _run(client, auth_headers, instrument, csv_dir)
     trades = client.get(f"{BACKTESTS}/{run['id']}/trades", headers=auth_headers).json()
     report = client.get(f"{BACKTESTS}/{run['id']}/report", headers=auth_headers).json()
@@ -108,7 +136,9 @@ def test_equity_reconciles_to_capital_plus_net_pnl(client: TestClient, auth_head
     assert Decimal(run["metrics"]["net_pnl"]) == net
 
 
-def test_rerun_with_identical_inputs_reproduces_the_same_hash_and_trades(client, auth_headers, instrument, csv_dir):
+def test_rerun_with_identical_inputs_reproduces_the_same_hash_and_trades(
+    client, auth_headers, instrument, csv_dir
+):
     _ingest(client, auth_headers, instrument, csv_dir)
     version_id = _version(client, auth_headers, _dsl())
     first = client.post(BACKTESTS, json=_body(version_id, instrument), headers=auth_headers).json()
@@ -121,20 +151,28 @@ def test_rerun_with_identical_inputs_reproduces_the_same_hash_and_trades(client,
     assert trades_a == trades_b
 
 
-def test_metrics_and_report_endpoints_expose_the_stored_result(client, auth_headers, instrument, csv_dir):
+def test_metrics_and_report_endpoints_expose_the_stored_result(
+    client, auth_headers, instrument, csv_dir
+):
     run = _run(client, auth_headers, instrument, csv_dir)
     metrics = client.get(f"{BACKTESTS}/{run['id']}/metrics", headers=auth_headers).json()
-    assert {"net_pnl", "total_costs", "number_of_trades", "max_drawdown", "sharpe_like"} <= set(metrics)
+    assert {"net_pnl", "total_costs", "number_of_trades", "max_drawdown", "sharpe_like"} <= set(
+        metrics
+    )
     report = client.get(f"{BACKTESTS}/{run['id']}/report", headers=auth_headers).json()
     assert report["result_sha256"] == run["result_sha256"]
     assert report["data_snapshot"]["quality_gate"] == "PASSED"
     assert report["data_snapshot"]["warmup_bars"] == 0
 
 
-def test_flagged_candle_in_range_is_refused_and_nothing_is_stored(client, auth_headers, instrument, csv_dir, db: Session):
+def test_flagged_candle_in_range_is_refused_and_nothing_is_stored(
+    client, auth_headers, instrument, csv_dir, db: Session
+):
     _ingest(client, auth_headers, instrument, csv_dir)
     candle = db.scalars(
-        select(Candle).where(Candle.instrument_id == instrument.id, Candle.timeframe == "15m").order_by(Candle.ts_utc)
+        select(Candle)
+        .where(Candle.instrument_id == instrument.id, Candle.timeframe == "15m")
+        .order_by(Candle.ts_utc)
     ).first()
     candle.quality_flags = "GAP"
     db.commit()
@@ -182,21 +220,29 @@ def test_runs_are_scoped_to_their_owner(client, auth_headers, instrument, csv_di
 def test_unknown_cost_model_is_rejected(client, auth_headers, instrument, csv_dir):
     _ingest(client, auth_headers, instrument, csv_dir)
     version_id = _version(client, auth_headers, _dsl())
-    r = client.post(BACKTESTS, json=_body(version_id, instrument, cost_model="nope"), headers=auth_headers)
+    r = client.post(
+        BACKTESTS, json=_body(version_id, instrument, cost_model="nope"), headers=auth_headers
+    )
     assert r.status_code == 422
 
 
 def test_money_must_be_a_string_not_a_float(client, auth_headers, instrument, csv_dir):
     _ingest(client, auth_headers, instrument, csv_dir)
     version_id = _version(client, auth_headers, _dsl())
-    r = client.post(BACKTESTS, json=_body(version_id, instrument, initial_capital=100000.0), headers=auth_headers)
+    r = client.post(
+        BACKTESTS,
+        json=_body(version_id, instrument, initial_capital=100000.0),
+        headers=auth_headers,
+    )
     assert r.status_code == 422
 
 
 def test_range_must_be_forward(client, auth_headers, instrument, csv_dir):
     _ingest(client, auth_headers, instrument, csv_dir)
     version_id = _version(client, auth_headers, _dsl())
-    r = client.post(BACKTESTS, json=_body(version_id, instrument, from_ts=TO, to_ts=FROM), headers=auth_headers)
+    r = client.post(
+        BACKTESTS, json=_body(version_id, instrument, from_ts=TO, to_ts=FROM), headers=auth_headers
+    )
     assert r.status_code == 422
 
 

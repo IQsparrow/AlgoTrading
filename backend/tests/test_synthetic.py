@@ -1,4 +1,5 @@
 """Synthetic series, bucket alignment, and session-calendar invariants (pure logic, no DB)."""
+
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -96,7 +97,10 @@ def test_history_spans_requested_trading_days():
 @pytest.mark.parametrize(
     ("now", "expected"),
     [
-        (IST.localize(datetime(2026, 11, 25, 15, 30)), date(2026, 11, 25)),  # after close: today is complete
+        (
+            IST.localize(datetime(2026, 11, 25, 15, 30)),
+            date(2026, 11, 25),
+        ),  # after close: today is complete
         (IST.localize(datetime(2026, 11, 25, 9, 0)), date(2026, 11, 24)),  # before open: yesterday
         (IST.localize(datetime(2026, 11, 28, 12, 0)), date(2026, 11, 27)),  # Saturday: Friday
     ],

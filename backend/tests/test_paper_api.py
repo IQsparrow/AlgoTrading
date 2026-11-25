@@ -1,10 +1,11 @@
-"""Paper API (M6, docs/05, docs/07 Part B): end-to-end on SQLite. Covers lifecycle, idempotency, restart equivalence,
-kill switch, data-quality halt, reconciliation, refusals, and ownership."""
+"""Paper API (M6, docs/05, docs/07 Part B): end-to-end on SQLite. Covers lifecycle, idempotency,
+restart equivalence, kill switch, data-quality halt, reconciliation, refusals, and ownership."""
+
 from __future__ import annotations
 
 import copy
 import random
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
@@ -19,9 +20,9 @@ STRATEGIES = f"{API}/strategies"
 PAPER = f"{API}/paper"
 FROM = "2026-01-05T09:15:00+05:30"
 DAYS = (
-    datetime(2026, 1, 5, 3, 45, tzinfo=timezone.utc),
-    datetime(2026, 1, 6, 3, 45, tzinfo=timezone.utc),
-    datetime(2026, 1, 7, 3, 45, tzinfo=timezone.utc),
+    datetime(2026, 1, 5, 3, 45, tzinfo=UTC),
+    datetime(2026, 1, 6, 3, 45, tzinfo=UTC),
+    datetime(2026, 1, 7, 3, 45, tzinfo=UTC),
 )
 STEP = timedelta(minutes=15)
 PER_DAY = 25
@@ -34,8 +35,20 @@ def _dsl(timeframe: str = "15m") -> dict:
         "meta": {"name": "Always long"},
         "context": {"timeframe": timeframe},
         "indicators": [],
-        "entry": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}]},
-        "exit": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}]},
+        "entry": {
+            "type": "group",
+            "op": "AND",
+            "conditions": [
+                {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}
+            ],
+        },
+        "exit": {
+            "type": "group",
+            "op": "AND",
+            "conditions": [
+                {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}
+            ],
+        },
         "risk": {
             "position_sizing": {"method": "fixed_qty", "value": "10"},
             "stop_loss": {"method": "percent", "value": "1.5"},
@@ -47,7 +60,9 @@ def _dsl(timeframe: str = "15m") -> dict:
 
 def _version(client: TestClient, headers, dsl: dict) -> str:
     sid = client.post(STRATEGIES, json={"name": "paper"}, headers=headers).json()["id"]
-    r = client.post(f"{STRATEGIES}/{sid}/versions", json={"dsl_json": copy.deepcopy(dsl)}, headers=headers)
+    r = client.post(
+        f"{STRATEGIES}/{sid}/versions", json={"dsl_json": copy.deepcopy(dsl)}, headers=headers
+    )
     assert r.status_code == 200, r.text
     return r.json()["id"]
 
@@ -62,12 +77,16 @@ def _market(days: int = 3, seed: int = 7) -> list[Bar]:
             c = max(Decimal("1"), o + Decimal(str(round(rng.uniform(-1.5, 1.5), 2))))
             h = max(o, c) + Decimal(str(round(rng.uniform(0, 0.9), 2)))
             lo = min(o, c) - Decimal(str(round(rng.uniform(0, 0.9), 2)))
-            bars.append(Bar(ts=DAYS[d] + STEP * k, open=o, high=h, low=lo, close=c, volume=Decimal("1000")))
+            bars.append(
+                Bar(ts=DAYS[d] + STEP * k, open=o, high=h, low=lo, close=c, volume=Decimal("1000"))
+            )
             price = c
     return bars
 
 
-def _insert(db: Session, instrument: Instrument, bars: list[Bar], flags: dict[int, str] | None = None) -> None:
+def _insert(
+    db: Session, instrument: Instrument, bars: list[Bar], flags: dict[int, str] | None = None
+) -> None:
     flags = flags or {}
     for i, b in enumerate(bars):
         db.add(
@@ -92,7 +111,9 @@ def _account(client: TestClient, headers, name: str = "Paper A") -> str:
     return r.json()["id"]
 
 
-def _deploy(client: TestClient, headers, account_id: str, version_id: str, instrument: Instrument) -> dict:
+def _deploy(
+    client: TestClient, headers, account_id: str, version_id: str, instrument: Instrument
+) -> dict:
     r = client.post(
         f"{PAPER}/deployments",
         json={
@@ -185,7 +206,9 @@ def test_day_by_day_feed_matches_one_full_step(client, auth_headers, instrument,
     version_id = _version(client, auth_headers, _dsl())
 
     whole_id = _account(client, auth_headers, "Whole")
-    _step(client, auth_headers, _deploy(client, auth_headers, whole_id, version_id, instrument)["id"])
+    _step(
+        client, auth_headers, _deploy(client, auth_headers, whole_id, version_id, instrument)["id"]
+    )
 
     chunked_id = _account(client, auth_headers, "Chunked")
     dep = _deploy(client, auth_headers, chunked_id, version_id, second)
@@ -196,7 +219,9 @@ def test_day_by_day_feed_matches_one_full_step(client, auth_headers, instrument,
     _step(client, auth_headers, dep["id"])
 
     whole_ledger = [r["amount"] for r in _get(client, auth_headers, f"/accounts/{whole_id}/ledger")]
-    chunked_ledger = [r["amount"] for r in _get(client, auth_headers, f"/accounts/{chunked_id}/ledger")]
+    chunked_ledger = [
+        r["amount"] for r in _get(client, auth_headers, f"/accounts/{chunked_id}/ledger")
+    ]
     assert whole_ledger == chunked_ledger
     assert len(whole_ledger) > 1
     assert _get(client, auth_headers, f"/accounts/{chunked_id}/reconciliation")["status"] == "OK"
@@ -206,7 +231,9 @@ def test_kill_switch_blocks_new_entries_and_records_the_rule(client, auth_header
     _insert(db, instrument, _market())
     version_id = _version(client, auth_headers, _dsl())
     account_id = _account(client, auth_headers)
-    r = client.post(f"{PAPER}/accounts/{account_id}/kill-switch", json={"enabled": True}, headers=auth_headers)
+    r = client.post(
+        f"{PAPER}/accounts/{account_id}/kill-switch", json={"enabled": True}, headers=auth_headers
+    )
     assert r.status_code == 200, r.text
     assert r.json()["kill_switch"] is True
 
@@ -230,7 +257,11 @@ def test_blocking_data_flag_halts_once_and_is_recorded_once(client, auth_headers
     assert first["data_halted_at"] is not None
     second = _step(client, auth_headers, dep["id"])
     assert second["data_halted_at"] == first["data_halted_at"]
-    halts = [e for e in _get(client, auth_headers, f"/accounts/{account_id}/risk-events") if e["rule"] == "DATA_QUALITY"]
+    halts = [
+        e
+        for e in _get(client, auth_headers, f"/accounts/{account_id}/risk-events")
+        if e["rule"] == "DATA_QUALITY"
+    ]
     assert len(halts) == 1
     assert halts[0]["decision"] == "HALT"
 
@@ -270,7 +301,9 @@ def test_daily_timeframe_is_refused_for_paper_trading(client, auth_headers, inst
     assert r.status_code == 422
 
 
-def test_another_user_cannot_see_or_change_the_account(client, auth_headers, db: Session, instrument):
+def test_another_user_cannot_see_or_change_the_account(
+    client, auth_headers, db: Session, instrument
+):
     other = User(email="other@local", password_hash="not-used-in-these-tests")
     db.add(other)
     db.commit()
@@ -281,10 +314,20 @@ def test_another_user_cannot_see_or_change_the_account(client, auth_headers, db:
     dep = _deploy(client, auth_headers, account_id, version_id, instrument)
 
     assert client.get(f"{PAPER}/accounts/{account_id}", headers=other_headers).status_code == 404
-    assert client.get(f"{PAPER}/accounts/{account_id}/orders", headers=other_headers).status_code == 404
     assert (
-        client.post(f"{PAPER}/accounts/{account_id}/kill-switch", json={"enabled": True}, headers=other_headers).status_code
+        client.get(f"{PAPER}/accounts/{account_id}/orders", headers=other_headers).status_code
         == 404
     )
-    assert client.post(f"{PAPER}/deployments/{dep['id']}/step", headers=other_headers).status_code == 404
+    assert (
+        client.post(
+            f"{PAPER}/accounts/{account_id}/kill-switch",
+            json={"enabled": True},
+            headers=other_headers,
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(f"{PAPER}/deployments/{dep['id']}/step", headers=other_headers).status_code
+        == 404
+    )
     assert _get(client, auth_headers, f"/accounts/{account_id}")["kill_switch"] is False

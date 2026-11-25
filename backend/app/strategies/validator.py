@@ -3,6 +3,7 @@
 Result shape is `{valid, errors: [{path, message}]}` (docs/05 POST /strategies/validate).
 Invalid documents are never stored or evaluated.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -85,7 +86,9 @@ def _check_indicators(dsl: StrategyDSL, errors: list[ValidationIssue]) -> dict[s
     for i, ind in enumerate(dsl.indicators):
         path = f"indicators[{i}]"
         if ind.id in RESERVED_IDS:
-            errors.append(ValidationIssue(f"{path}.id", f"'{ind.id}' is reserved for a price source"))
+            errors.append(
+                ValidationIssue(f"{path}.id", f"'{ind.id}' is reserved for a price source")
+            )
         elif ind.id in indicators:
             errors.append(ValidationIssue(f"{path}.id", f"duplicate indicator id '{ind.id}'"))
         indicators.setdefault(ind.id, ind)
@@ -104,7 +107,9 @@ def _check_group(
     errors: list[ValidationIssue],
 ) -> None:
     if depth > MAX_GROUP_DEPTH:
-        errors.append(ValidationIssue(path, f"rule groups may nest at most {MAX_GROUP_DEPTH} levels"))
+        errors.append(
+            ValidationIssue(path, f"rule groups may nest at most {MAX_GROUP_DEPTH} levels")
+        )
         return
     for i, cond in enumerate(group.conditions):
         cpath = f"{path}.conditions[{i}]"
@@ -114,7 +119,9 @@ def _check_group(
         if isinstance(cond, (Compare, Crossover)):
             if isinstance(cond.left, Const) and isinstance(cond.right, Const):
                 errors.append(
-                    ValidationIssue(cpath, "at least one side must reference an indicator or price source")
+                    ValidationIssue(
+                        cpath, "at least one side must reference an indicator or price source"
+                    )
                 )
             _check_operand(cond.left, f"{cpath}.left", indicators, errors)
             _check_operand(cond.right, f"{cpath}.right", indicators, errors)
@@ -134,7 +141,11 @@ def _check_operand(
     ind = indicators.get(source)
     if ind is None:
         errors.append(
-            ValidationIssue(path, f"unknown reference '{operand}'; define an indicator with that id or use a price source")
+            ValidationIssue(
+                path,
+                f"unknown reference '{operand}'; define an indicator with that id or use a "
+                "price source",
+            )
         )
         return
     outputs = INDICATOR_OUTPUTS[ind.type]
@@ -184,16 +195,27 @@ def _check_risk(dsl: StrategyDSL, errors: list[ValidationIssue]) -> None:
     risk = dsl.risk
     hundred = 100
     if risk.position_sizing.method == "percent_capital" and risk.position_sizing.value > hundred:
-        errors.append(ValidationIssue("risk.position_sizing.value", "percent_capital must be at most 100"))
+        errors.append(
+            ValidationIssue("risk.position_sizing.value", "percent_capital must be at most 100")
+        )
     if risk.stop_loss.method == "percent" and risk.stop_loss.value > hundred:
         errors.append(ValidationIssue("risk.stop_loss.value", "percent stop must be at most 100"))
     trailing = risk.trailing_stop
-    if trailing.enabled and trailing.method == "percent" and trailing.value is not None and trailing.value > hundred:
-        errors.append(ValidationIssue("risk.trailing_stop.value", "percent trailing stop must be at most 100"))
+    if (
+        trailing.enabled
+        and trailing.method == "percent"
+        and trailing.value is not None
+        and trailing.value > hundred
+    ):
+        errors.append(
+            ValidationIssue("risk.trailing_stop.value", "percent trailing stop must be at most 100")
+        )
     if dsl.option is not None:
         _check_option_stops(dsl, errors)
     if risk.max_risk_per_trade is not None and risk.max_daily_loss is not None:
         if risk.max_risk_per_trade > risk.max_daily_loss:
             errors.append(
-                ValidationIssue("risk.max_risk_per_trade", "max_risk_per_trade cannot exceed max_daily_loss")
+                ValidationIssue(
+                    "risk.max_risk_per_trade", "max_risk_per_trade cannot exceed max_daily_loss"
+                )
             )

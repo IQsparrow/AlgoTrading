@@ -3,6 +3,7 @@
 Rebuilds positions and cash from executions and the cash ledger, then compares them with the stored
 `positions` table and the final ledger balance. Mismatches are reported, never silently corrected.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -63,13 +64,18 @@ def rebuild_positions(execs: Sequence[ExecRow]) -> tuple[dict[str, _Rebuilt], li
         p = out.setdefault(e.instrument_id, _Rebuilt())
         if e.side == BUY and p.net_qty >= 0:
             if p.net_qty != 0:
-                issues.append(f"{e.instrument_id}: buy while a position is open (scaling in is not supported)")
+                issues.append(
+                    f"{e.instrument_id}: buy while a position is open (scaling in is not supported)"
+                )
             p.net_qty += e.qty
             p.basis += e.qty * e.price + e.fee
             p.avg_price = e.price
         elif e.side == SELL and p.net_qty > 0:
             if e.qty != p.net_qty:
-                issues.append(f"{e.instrument_id}: sell of {e.qty} while holding {p.net_qty} (exits must close the position)")
+                issues.append(
+                    f"{e.instrument_id}: sell of {e.qty} while holding {p.net_qty} "
+                    "(exits must close the position)"
+                )
             p.realized += e.qty * e.price - e.fee - p.basis
             p.net_qty -= e.qty
             if p.net_qty == 0:
@@ -81,7 +87,10 @@ def rebuild_positions(execs: Sequence[ExecRow]) -> tuple[dict[str, _Rebuilt], li
             p.avg_price = e.price
         elif e.side == BUY and p.net_qty < 0:
             if e.qty != -p.net_qty:
-                issues.append(f"{e.instrument_id}: cover of {e.qty} while short {-p.net_qty} (exits must close the position)")
+                issues.append(
+                    f"{e.instrument_id}: cover of {e.qty} while short {-p.net_qty} "
+                    "(exits must close the position)"
+                )
             p.realized += p.basis - (e.qty * e.price + e.fee)
             p.net_qty += e.qty
             if p.net_qty == 0:
@@ -93,7 +102,8 @@ def rebuild_positions(execs: Sequence[ExecRow]) -> tuple[dict[str, _Rebuilt], li
 
 
 def expected_cash(capital: Decimal, execs: Sequence[ExecRow]) -> Decimal:
-    """Notional rows use price × qty. Margin rows block and release margin, plus signed P&L on the close."""
+    """Notional rows use price × qty. Margin rows block and release margin, plus signed P&L on the
+    close."""
     cash = capital
     open_margin: dict[str, tuple[int, Decimal, Decimal]] = {}
     for e in sorted(execs, key=lambda x: x.seq):
@@ -124,7 +134,9 @@ def ledger_issues(ledger: Sequence[LedgerRow]) -> list[str]:
     for row in sorted(ledger, key=lambda r: r.seq):
         running += row.amount
         if running != row.balance_after:
-            issues.append(f"ledger seq {row.seq}: balance {row.balance_after} but running sum is {running}")
+            issues.append(
+                f"ledger seq {row.seq}: balance {row.balance_after} but running sum is {running}"
+            )
     return issues
 
 
@@ -146,7 +158,11 @@ def reconcile(
     )
 
     chain = ledger_issues(ledger)
-    checks.append(_check("ledger_chain", not chain, "; ".join(chain) or "balances chain from the seed deposit"))
+    checks.append(
+        _check(
+            "ledger_chain", not chain, "; ".join(chain) or "balances chain from the seed deposit"
+        )
+    )
 
     final_cash = max(ledger, key=lambda r: r.seq).balance_after if ledger else ZERO
     expected = expected_cash(capital, execs)
@@ -167,7 +183,9 @@ def reconcile(
         s_qty = s.net_qty if s else 0
         s_real = s.realized_pnl if s else ZERO
         s_avg = s.avg_price if s else ZERO
-        ok = r.net_qty == s_qty and r.realized == s_real and (r.net_qty == 0 or r.avg_price == s_avg)
+        ok = (
+            r.net_qty == s_qty and r.realized == s_real and (r.net_qty == 0 or r.avg_price == s_avg)
+        )
         if not ok:
             mismatched.append(iid)
         rows.append(
@@ -187,13 +205,17 @@ def reconcile(
             "all positions match" if not mismatched else f"mismatch: {', '.join(mismatched)}",
         )
     )
-    margin_net = sum((r.amount for r in ledger if r.entry_type in ("MARGIN_BLOCK", "MARGIN_RELEASE")), ZERO)
+    margin_net = sum(
+        (r.amount for r in ledger if r.entry_type in ("MARGIN_BLOCK", "MARGIN_RELEASE")), ZERO
+    )
     flat = all(r.net_qty == 0 for r in rebuilt.values())
     checks.append(
         _check(
             "margin_released_when_flat",
             (not flat) or margin_net == ZERO,
-            "no residual margin" if margin_net == ZERO or not flat else f"margin still blocked {margin_net}",
+            "no residual margin"
+            if margin_net == ZERO or not flat
+            else f"margin still blocked {margin_net}",
         )
     )
 

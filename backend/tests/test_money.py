@@ -1,4 +1,5 @@
 """Invariant: Decimal-only money (no float leakage). (docs/10 §3)"""
+
 from decimal import Decimal
 
 import pytest

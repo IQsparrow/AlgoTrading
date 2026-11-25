@@ -3,12 +3,23 @@
 Full ERD is in docs/04_DATABASE_ERD.md. Later milestones add candles, strategies,
 orders, executions, positions, ledger, backtests, etc.
 """
+
 from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -22,7 +33,7 @@ class User(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "users"
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    accounts: Mapped[list["Account"]] = relationship(back_populates="user")
+    accounts: Mapped[list[Account]] = relationship(back_populates="user")
 
 
 class RiskProfile(UUIDMixin, TimestampMixin, Base):
@@ -100,7 +111,8 @@ class IngestionJob(UUIDMixin, TimestampMixin, Base):
 
 
 class Strategy(UUIDMixin, TimestampMixin, Base):
-    """A named strategy owned by a user. Its rules live in immutable `StrategyVersion` rows (docs/04)."""
+    """A named strategy owned by a user. Its rules live in immutable `StrategyVersion` rows
+    (docs/04)."""
 
     __tablename__ = "strategies"
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
@@ -109,7 +121,8 @@ class Strategy(UUIDMixin, TimestampMixin, Base):
 
 
 class StrategyVersion(UUIDMixin, TimestampMixin, Base):
-    """Immutable, validated DSL snapshot. The API never updates a row; a change creates a new version."""
+    """Immutable, validated DSL snapshot. The API never updates a row; a change creates a new
+    version."""
 
     __tablename__ = "strategy_versions"
     __table_args__ = (UniqueConstraint("strategy_id", "version_int", name="uq_strategy_version"),)
@@ -121,10 +134,12 @@ class StrategyVersion(UUIDMixin, TimestampMixin, Base):
 
 
 class BacktestRun(UUIDMixin, TimestampMixin, Base):
-    """One synchronous backtest over a strategy version. Immutable once stored (docs/04 backtest_runs).
+    """One synchronous backtest over a strategy version. Immutable once stored
+    (docs/04 backtest_runs).
 
-    Only successful runs are stored. A refused run (quality gate, unsupported scope) is returned as an
-    error and leaves no row. `result_sha256` hashes `report_json`; equal inputs must give an equal hash.
+    Only successful runs are stored. A refused run (quality gate, unsupported scope) is returned
+    as an error and leaves no row. `result_sha256` hashes `report_json`; equal inputs must give an
+    equal hash.
     """
 
     __tablename__ = "backtest_runs"
@@ -182,7 +197,8 @@ class BacktestTrade(UUIDMixin, Base):
 
 
 # ---------------------------------------------------------------------------
-# Paper trading (M6, docs/04, docs/07 Part B). Append-only where noted; rows are never edited to fix history.
+# Paper trading (M6, docs/04, docs/07 Part B). Append-only where noted; rows are never edited
+# to fix history.
 # ---------------------------------------------------------------------------
 
 
@@ -194,7 +210,11 @@ class PaperDeployment(UUIDMixin, TimestampMixin, Base):
     """
 
     __tablename__ = "paper_deployments"
-    __table_args__ = (UniqueConstraint("account_id", "instrument_id", name="uq_paper_deployment_account_instrument"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id", "instrument_id", name="uq_paper_deployment_account_instrument"
+        ),
+    )
     account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
     strategy_version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"), index=True)
     instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), index=True)
@@ -214,7 +234,9 @@ class Order(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "orders"
     __table_args__ = (UniqueConstraint("idempotency_key", name="uq_orders_idempotency_key"),)
     account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
-    deployment_id: Mapped[str | None] = mapped_column(ForeignKey("paper_deployments.id"), nullable=True, index=True)
+    deployment_id: Mapped[str | None] = mapped_column(
+        ForeignKey("paper_deployments.id"), nullable=True, index=True
+    )
     instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"))
     mode: Mapped[str] = mapped_column(String(20), default="paper")
     side: Mapped[str] = mapped_column(String(4))
@@ -248,7 +270,8 @@ class Execution(Base):
     instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"))
     side: Mapped[str] = mapped_column(String(4))
     qty: Mapped[int] = mapped_column(Integer)
-    # Margin blocked on an opening fill, released on the closing fill. 0 for notional (equity) fills.
+    # Margin blocked on an opening fill, released on the closing fill. 0 for notional (equity)
+    # fills.
     margin: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
     cash_model: Mapped[str] = mapped_column(String(16), default="notional")  # notional | margin
     price: Mapped[Decimal] = mapped_column(MONEY)
@@ -258,7 +281,9 @@ class Execution(Base):
 
 class Position(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "positions"
-    __table_args__ = (UniqueConstraint("account_id", "instrument_id", name="uq_position_account_instrument"),)
+    __table_args__ = (
+        UniqueConstraint("account_id", "instrument_id", name="uq_position_account_instrument"),
+    )
     account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
     instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"))
     net_qty: Mapped[int] = mapped_column(Integer, default=0)
@@ -285,7 +310,9 @@ class RiskEvent(Base):
     __tablename__ = "risk_events"
     seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
-    deployment_id: Mapped[str | None] = mapped_column(ForeignKey("paper_deployments.id"), nullable=True)
+    deployment_id: Mapped[str | None] = mapped_column(
+        ForeignKey("paper_deployments.id"), nullable=True
+    )
     order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.id"), nullable=True)
     rule: Mapped[str] = mapped_column(String(40))
     decision: Mapped[str] = mapped_column(String(16))
@@ -294,11 +321,14 @@ class RiskEvent(Base):
 
 
 class InstrumentLotSize(UUIDMixin, TimestampMixin, Base):
-    """Lot size history. Sizing uses the row effective on the trade date, never a later revision (D55)."""
+    """Lot size history. Sizing uses the row effective on the trade date, never a later revision
+    (D55)."""
 
     __tablename__ = "instrument_lot_sizes"
     __table_args__ = (
-        UniqueConstraint("underlying_symbol", "instrument_id", "effective_from", name="uq_lot_size_as_of"),
+        UniqueConstraint(
+            "underlying_symbol", "instrument_id", "effective_from", name="uq_lot_size_as_of"
+        ),
     )
     underlying_symbol: Mapped[str] = mapped_column(String(50))
     instrument_id: Mapped[str] = mapped_column(String(64), default="")  # "" = underlying-level row

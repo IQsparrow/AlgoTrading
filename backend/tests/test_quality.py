@@ -1,7 +1,8 @@
 """Unit tests for data-quality validation (no database)."""
+
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from app.core.time import IST
@@ -10,7 +11,7 @@ from app.data.types import RawBar
 
 
 def ist(y: int, mo: int, d: int, h: int = 0, mi: int = 0) -> datetime:
-    return IST.localize(datetime(y, mo, d, h, mi)).astimezone(timezone.utc)
+    return IST.localize(datetime(y, mo, d, h, mi)).astimezone(UTC)
 
 
 def mk(

@@ -1,12 +1,12 @@
 """Decimal money helpers (Decision D8). NEVER use float for money."""
+
 from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal, getcontext
-from typing import Union
 
 getcontext().prec = 28
 
-Number = Union[int, str, Decimal]
+Number = int | str | Decimal
 
 MONEY_QUANT = Decimal("0.01")  # 2 dp for currency
 PRICE_QUANT = Decimal("0.000001")  # 6 dp for prices/pips

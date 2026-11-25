@@ -3,12 +3,20 @@
 The contract is chosen from the decision bar. Later bars only reprice that contract.
 On the expiry date the premium is the intrinsic value, so the expiry close is the settlement.
 """
+
 from __future__ import annotations
 
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from app.fno.rates import dividend_yield, expiry_weekday, placeholder_iv, rate, risk_free_rate, strike_step
+from app.fno.rates import (
+    dividend_yield,
+    expiry_weekday,
+    placeholder_iv,
+    rate,
+    risk_free_rate,
+    strike_step,
+)
 from app.options.pricing import bs_price
 from app.options.selection import OptionContract, Selection, select_contract
 
@@ -46,7 +54,13 @@ def _year_fraction(bar_date: date, expiry: date) -> Decimal:
 class OptionPricer:
     """Prices one underlying. `select` sees only the close and date it is given."""
 
-    def __init__(self, underlying: str, *, selector: Selection | None = None, pinned: OptionContract | None = None) -> None:
+    def __init__(
+        self,
+        underlying: str,
+        *,
+        selector: Selection | None = None,
+        pinned: OptionContract | None = None,
+    ) -> None:
         if (selector is None) == (pinned is None):
             raise ValueError("set a selector or a pinned contract, not both")
         self.underlying = underlying

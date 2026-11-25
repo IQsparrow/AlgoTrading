@@ -1,7 +1,8 @@
 """Ingest pipeline + DB constraint tests (SQLite in-memory)."""
+
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -19,7 +20,7 @@ HEADER = "timestamp,open,high,low,close,volume\n"
 
 
 def _utc(y: int, mo: int, d: int, h: int = 0, mi: int = 0) -> datetime:
-    return IST.localize(datetime(y, mo, d, h, mi)).astimezone(timezone.utc)
+    return IST.localize(datetime(y, mo, d, h, mi)).astimezone(UTC)
 
 
 def _count(db: Session) -> int:
@@ -90,7 +91,7 @@ def test_missing_csv_records_failed_job(db, instrument, csv_dir):
 
 
 def test_unique_constraint_blocks_duplicate_bars(db, instrument: Instrument):
-    ts = datetime(2025, 11, 24, 3, 45, tzinfo=timezone.utc)
+    ts = datetime(2025, 11, 24, 3, 45, tzinfo=UTC)
     values = dict(
         instrument_id=instrument.id,
         timeframe="15m",

@@ -1,4 +1,5 @@
 """SQLAlchemy 2.x engine, session, and declarative base."""
+
 from __future__ import annotations
 
 import uuid
@@ -22,9 +23,7 @@ def _init() -> None:
     global _engine, _SessionLocal
     if _engine is None:
         _engine = create_engine(settings.database_url, pool_pre_ping=True, future=True)
-        _SessionLocal = sessionmaker(
-            bind=_engine, autoflush=False, autocommit=False, future=True
-        )
+        _SessionLocal = sessionmaker(bind=_engine, autoflush=False, autocommit=False, future=True)
 
 
 def __getattr__(name: str):
@@ -36,7 +35,6 @@ def __getattr__(name: str):
         _init()
         return _SessionLocal
     raise AttributeError(name)
-
 
 
 class Base(DeclarativeBase):
@@ -65,4 +63,3 @@ def get_engine() -> Engine:
     _init()
     assert _engine is not None
     return _engine
-

@@ -1,21 +1,23 @@
-"""M6 paper trading: deployments, orders, order events, executions, positions, cash ledger, risk events (docs/04).
+"""M6 paper trading: deployments, orders, order events, executions, positions, cash ledger,
+risk events (docs/04).
 
 Revision ID: 0004_paper_m6
 Revises: 0003_backtests_m5
 Create Date: 2026-11-27
 """
+
 from __future__ import annotations
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0004_paper_m6"
-down_revision: Union[str, None] = "0003_backtests_m5"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "0003_backtests_m5"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 MONEY = sa.Numeric(20, 6)
 
@@ -30,7 +32,12 @@ def upgrade() -> None:
         sa.Column("id", sa.String(), primary_key=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("account_id", sa.String(), sa.ForeignKey("accounts.id"), nullable=False),
-        sa.Column("strategy_version_id", sa.String(), sa.ForeignKey("strategy_versions.id"), nullable=False),
+        sa.Column(
+            "strategy_version_id",
+            sa.String(),
+            sa.ForeignKey("strategy_versions.id"),
+            nullable=False,
+        ),
         sa.Column("instrument_id", sa.String(), sa.ForeignKey("instruments.id"), nullable=False),
         sa.Column("mode", sa.String(20), nullable=False),
         sa.Column("timeframe", sa.String(4), nullable=False),
@@ -39,10 +46,14 @@ def upgrade() -> None:
         sa.Column("cost_model_id", sa.String(64), nullable=False),
         sa.Column("enabled", sa.Boolean(), nullable=False),
         sa.Column("engine_state_json", _json(), nullable=False),
-        sa.UniqueConstraint("account_id", "instrument_id", name="uq_paper_deployment_account_instrument"),
+        sa.UniqueConstraint(
+            "account_id", "instrument_id", name="uq_paper_deployment_account_instrument"
+        ),
     )
     op.create_index("ix_paper_deployments_account_id", "paper_deployments", ["account_id"])
-    op.create_index("ix_paper_deployments_strategy_version_id", "paper_deployments", ["strategy_version_id"])
+    op.create_index(
+        "ix_paper_deployments_strategy_version_id", "paper_deployments", ["strategy_version_id"]
+    )
     op.create_index("ix_paper_deployments_instrument_id", "paper_deployments", ["instrument_id"])
 
     op.create_table(
@@ -50,7 +61,9 @@ def upgrade() -> None:
         sa.Column("id", sa.String(), primary_key=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("account_id", sa.String(), sa.ForeignKey("accounts.id"), nullable=False),
-        sa.Column("deployment_id", sa.String(), sa.ForeignKey("paper_deployments.id"), nullable=True),
+        sa.Column(
+            "deployment_id", sa.String(), sa.ForeignKey("paper_deployments.id"), nullable=True
+        ),
         sa.Column("instrument_id", sa.String(), sa.ForeignKey("instruments.id"), nullable=False),
         sa.Column("mode", sa.String(20), nullable=False),
         sa.Column("side", sa.String(4), nullable=False),
@@ -120,7 +133,9 @@ def upgrade() -> None:
         "risk_events",
         sa.Column("seq", sa.Integer(), primary_key=True, autoincrement=True),
         sa.Column("account_id", sa.String(), sa.ForeignKey("accounts.id"), nullable=False),
-        sa.Column("deployment_id", sa.String(), sa.ForeignKey("paper_deployments.id"), nullable=True),
+        sa.Column(
+            "deployment_id", sa.String(), sa.ForeignKey("paper_deployments.id"), nullable=True
+        ),
         sa.Column("order_id", sa.String(), sa.ForeignKey("orders.id"), nullable=True),
         sa.Column("rule", sa.String(40), nullable=False),
         sa.Column("decision", sa.String(16), nullable=False),

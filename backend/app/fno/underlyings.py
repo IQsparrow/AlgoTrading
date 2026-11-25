@@ -1,4 +1,5 @@
 """Underlying key resolution, shared by chain, selectors, series, backtest, and paper."""
+
 from __future__ import annotations
 
 UNDERLYINGS: tuple[str, ...] = ("NIFTY", "BANKNIFTY", "RELIANCE", "TCS", "HDFCBANK")

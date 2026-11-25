@@ -1,7 +1,9 @@
-"""Synthetic option chain. Premiums come from the underlying close at `as_of`, not a second random walk.
+"""Synthetic option chain. Premiums come from the underlying close at `as_of`, not a second
+random walk.
 
 The close is an argument. Callers must not pass a price from a bar after `as_of`.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -97,7 +99,9 @@ def build_chain(
                     strike=strike,
                     premium=premium,
                     iv=vol,
-                    greeks=greeks(spot, strike, t, r, dividend, vol, right, year_basis=year_basis),  # type: ignore[arg-type]
+                    greeks=greeks(  # type: ignore[arg-type]
+                        spot, strike, t, r, dividend, vol, right, year_basis=year_basis
+                    ),
                     time_years=price(t) if t != 0 else Decimal(0),
                 )
             )

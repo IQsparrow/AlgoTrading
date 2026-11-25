@@ -2,6 +2,7 @@
 
 Run: python -m scripts.seed
 """
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -17,7 +18,6 @@ from app.db.models import Account, CashLedger, Instrument, User
 from app.fno.catalog import upsert_synthetic_contracts
 from app.paper.service import create_account as create_paper_account
 
-
 SAMPLE_INSTRUMENTS = [
     ("NIFTY 50", "NSE", "IDX", "Nifty 50 Index"),
     ("BANKNIFTY", "NSE", "IDX", "Nifty Bank Index"),
@@ -29,12 +29,16 @@ SAMPLE_INSTRUMENTS = [
 
 
 def _backfill_opening_ledger(db: Session) -> None:
-    """Accounts seeded before the cash ledger existed have capital but no ADJUST row, so cash reads 0.
+    """Accounts seeded before the cash ledger existed have capital but no ADJUST row, so cash
+    reads 0.
 
-    Post the opening ADJUST for any account whose ledger is empty. Accounts with ledger rows are not touched.
+    Post the opening ADJUST for any account whose ledger is empty. Accounts with ledger rows are
+    not touched.
     """
     for account in db.scalars(select(Account)).all():
-        has_rows = db.scalar(select(CashLedger.seq).where(CashLedger.account_id == account.id).limit(1))
+        has_rows = db.scalar(
+            select(CashLedger.seq).where(CashLedger.account_id == account.id).limit(1)
+        )
         if has_rows is None:
             capital = money(account.capital_allocation)
             db.add(

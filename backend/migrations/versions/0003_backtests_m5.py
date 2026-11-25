@@ -4,18 +4,19 @@ Revision ID: 0003_backtests_m5
 Revises: 0002_strategies_m4
 Create Date: 2026-11-26
 """
+
 from __future__ import annotations
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0003_backtests_m5"
-down_revision: Union[str, None] = "0002_strategies_m4"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "0002_strategies_m4"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 MONEY = sa.Numeric(20, 6)
 
@@ -30,7 +31,12 @@ def upgrade() -> None:
         sa.Column("id", sa.String(), primary_key=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("user_id", sa.String(), sa.ForeignKey("users.id"), nullable=False),
-        sa.Column("strategy_version_id", sa.String(), sa.ForeignKey("strategy_versions.id"), nullable=False),
+        sa.Column(
+            "strategy_version_id",
+            sa.String(),
+            sa.ForeignKey("strategy_versions.id"),
+            nullable=False,
+        ),
         sa.Column("instrument_id", sa.String(), sa.ForeignKey("instruments.id"), nullable=False),
         sa.Column("timeframe", sa.String(4), nullable=False),
         sa.Column("from_ts", sa.DateTime(timezone=True), nullable=False),
@@ -44,7 +50,9 @@ def upgrade() -> None:
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=False),
     )
     op.create_index("ix_backtest_runs_user_id", "backtest_runs", ["user_id"])
-    op.create_index("ix_backtest_runs_strategy_version_id", "backtest_runs", ["strategy_version_id"])
+    op.create_index(
+        "ix_backtest_runs_strategy_version_id", "backtest_runs", ["strategy_version_id"]
+    )
     op.create_index("ix_backtest_runs_instrument_id", "backtest_runs", ["instrument_id"])
 
     metric_cols = [
@@ -64,7 +72,9 @@ def upgrade() -> None:
     op.create_table(
         "backtest_metrics",
         sa.Column("id", sa.String(), primary_key=True),
-        sa.Column("run_id", sa.String(), sa.ForeignKey("backtest_runs.id"), nullable=False, unique=True),
+        sa.Column(
+            "run_id", sa.String(), sa.ForeignKey("backtest_runs.id"), nullable=False, unique=True
+        ),
         *[sa.Column(c, MONEY, nullable=True) for c in metric_cols],
         sa.Column("metrics_json", _json(), nullable=False),
     )

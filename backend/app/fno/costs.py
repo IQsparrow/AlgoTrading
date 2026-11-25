@@ -1,8 +1,10 @@
 """Indian F&O cost model `in_fno_v1` (docs/07, docs/19, D56).
 
-Same `CostBreakdown` shape as the equity model. Every rate is read from `app.fno.rates`. Nothing in this
-file is a remembered exchange rate. `rates_status` is `RATES_TO_REVIEW` until the schedule is checked.
+Same `CostBreakdown` shape as the equity model. Every rate is read from `app.fno.rates`. Nothing
+in this file is a remembered exchange rate. `rates_status` is `RATES_TO_REVIEW` until the schedule
+is checked.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -33,11 +35,14 @@ class FnOCostModel:
     stamp_buy_rate: Decimal
     gst_rate: Decimal
 
-    def leg(self, side: Side, turnover: Decimal, *, intrinsic: Decimal | None = None) -> CostBreakdown:
+    def leg(
+        self, side: Side, turnover: Decimal, *, intrinsic: Decimal | None = None
+    ) -> CostBreakdown:
         """Charges for one order leg.
 
-        `turnover` is contract value for futures and premium for options. `intrinsic` is set only when
-        an in-the-money option is exercised; STT is then on intrinsic value instead of premium.
+        `turnover` is contract value for futures and premium for options. `intrinsic` is set only
+        when an in-the-money option is exercised; STT is then on intrinsic value instead of
+        premium.
         """
         brokerage = money(min(self.brokerage_flat, self.brokerage_cap))
         if side == "SELL" and intrinsic is not None and self.segment == "OPT":

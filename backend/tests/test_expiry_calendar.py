@@ -1,4 +1,6 @@
-"""Expiry calendar (docs/19 1b-a). Weekday is an argument. Holidays shift to the previous trading day."""
+"""Expiry calendar (docs/19 1b-a). Weekday is an argument. Holidays shift to the previous trading
+day."""
+
 from __future__ import annotations
 
 from datetime import date

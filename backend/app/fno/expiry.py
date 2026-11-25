@@ -1,8 +1,10 @@
 """NSE-style expiry calendar (IST dates). Pure.
 
 Expiry that lands on a weekend or an exchange holiday moves to the previous trading day.
-The expiry weekday is an argument: do not hard-code one. Holiday data comes from `app.core.sessions`.
+The expiry weekday is an argument: do not hard-code one. Holiday data comes from
+`app.core.sessions`.
 """
+
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -23,7 +25,8 @@ def resolve_expiry(nominal: date) -> date:
 
 
 def trading_days_between(trade_date: date, expiry: date) -> int:
-    """Trading days strictly after `trade_date` and on or before `expiry`. Zero on the expiry day."""
+    """Trading days strictly after `trade_date` and on or before `expiry`. Zero on the expiry
+    day."""
     if trade_date >= expiry:
         return 0
     count = 0
@@ -47,7 +50,8 @@ def trading_days_before(expiry: date, n: int) -> date:
 
 
 def entry_blocked(trade_date: date, expiry: date | None, no_entry_days: int) -> bool:
-    """True when a new entry in this contract is inside the no-entry window, or the contract is dead.
+    """True when a new entry in this contract is inside the no-entry window, or the contract
+    is dead.
 
     `no_entry_days` of 1 blocks the expiry day and the trading day before it
     (`trading_days_between` <= 1). A missing expiry never blocks (equity).

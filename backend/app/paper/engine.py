@@ -1,15 +1,20 @@
 """Incremental paper engine (M6, docs/07 Part B). Pure: no database access.
 
-Applies the same rules as `backtest.simulator.simulate` (shared fill, sizing, and exit helpers) but is
-driven in steps. Each `advance` call processes the bars after the saved cursor and returns the events
-it produced. The state is JSON-serialisable, so a restart resumes exactly where the previous step stopped.
+Applies the same rules as `backtest.simulator.simulate` (shared fill, sizing, and exit helpers)
+but is driven in steps. Each `advance` call processes the bars after the saved cursor and returns
+the events it produced. The state is JSON-serialisable, so a restart resumes exactly where the
+previous step stopped.
 
-Per bar i, processed only when bar i+1 is available (no decision is taken on the last available bar):
- 1. A pending order decided on bar i-1 fills at the open of bar i. Exits always run; entries pass risk checks.
+Per bar i, processed only when bar i+1 is available (no decision is taken on the last
+available bar):
+ 1. A pending order decided on bar i-1 fills at the open of bar i. Exits always run; entries
+    pass risk checks.
  2. Stop, then target, on bars after the fill bar (stop first on a shared bar).
  3. MIS square-off at the close of the last bar of the IST day.
- 4. A decision for bar i+1 is made from bar i only. Entry signals are dropped by the kill switch and the daily loss limit.
+ 4. A decision for bar i+1 is made from bar i only. Entry signals are dropped by the kill switch
+    and the daily loss limit.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
@@ -49,7 +54,15 @@ from app.paper.risk import (
     check_entry,
 )
 from app.strategies.dsl import StrategyDSL
-from app.strategies.engine import Bar, Values, entry_allowed, exit_met, prepare, short_entry_allowed, short_exit_met
+from app.strategies.engine import (
+    Bar,
+    Values,
+    entry_allowed,
+    exit_met,
+    prepare,
+    short_entry_allowed,
+    short_exit_met,
+)
 
 ZERO = Decimal("0")
 ENTER = "ENTER"
@@ -132,7 +145,9 @@ class OpenPosition:
             min_low=Decimal(data["min_low"]),
             max_high=Decimal(data["max_high"]),
             side=str(data.get("side") or "LONG"),
-            option_leg=None if not data.get("option_leg") else OptionContract.from_json(data["option_leg"]),
+            option_leg=None
+            if not data.get("option_leg")
+            else OptionContract.from_json(data["option_leg"]),
             instrument_id=str(data.get("instrument_id") or ""),
             margin=Decimal(data.get("margin") or "0"),
             entry_costs=None if not entry_costs else _costs_from_json(entry_costs),
@@ -151,9 +166,15 @@ class EngineState:
     cursor_ts: datetime | None = None
     pending: PendingOrder | None = None
     position: OpenPosition | None = None
-    realized_by_day: dict[str, Decimal] = field(default_factory=dict)  # IST date -> net realized P&L
-    blocked_days: list[str] = field(default_factory=list)  # IST dates where the daily loss limit stopped entries
-    data_halt_ts: datetime | None = None  # set by the service when a blocking data flag stops processing
+    realized_by_day: dict[str, Decimal] = field(
+        default_factory=dict
+    )  # IST date -> net realized P&L
+    blocked_days: list[str] = field(
+        default_factory=list
+    )  # IST dates where the daily loss limit stopped entries
+    data_halt_ts: datetime | None = (
+        None  # set by the service when a blocking data flag stops processing
+    )
 
     def to_json(self) -> dict[str, Any]:
         pending = None
@@ -181,7 +202,9 @@ class EngineState:
             else PendingOrder(
                 kind=pending["kind"],
                 signal_ts=_dt(pending["signal_ts"]) or datetime.min,
-                option_leg=None if not pending.get("option_leg") else OptionContract.from_json(pending["option_leg"]),
+                option_leg=None
+                if not pending.get("option_leg")
+                else OptionContract.from_json(pending["option_leg"]),
             ),
             position=None if position is None else OpenPosition.from_json(position),
             realized_by_day={k: Decimal(v) for k, v in data.get("realized_by_day", {}).items()},
@@ -276,29 +299,68 @@ def advance(
                 active_leg = pending_preview.option_leg
         if active_leg is not None:
             raw_open, raw_high, raw_low, raw_close = config.option_pricer.ohlc(
-                und_open, und_high, und_low, und_close, day, active_leg,
+                und_open,
+                und_high,
+                und_low,
+                und_close,
+                day,
+                active_leg,
             )
             expiry = active_leg.expiry
         else:
             raw_open, raw_high, raw_low, raw_close = und_open, und_high, und_low, und_close
-            expiry = quote.expiry if quote is not None and quote.expiry is not None else config.expiry_date
+            expiry = (
+                quote.expiry
+                if quote is not None and quote.expiry is not None
+                else config.expiry_date
+            )
 
         # 1. A pending order fills at this bar's open. An exit beats a roll on the same open.
         pending, state.pending = state.pending, None
         if pending is not None:
             if pending.kind == EXIT and state.position is not None:
                 if state.position.side == "SHORT":
-                    cash = _cover(state, config, bar, buy_fill(raw_open, config), raw_open, EXIT_REASON, events, cash)
+                    cash = _cover(
+                        state,
+                        config,
+                        bar,
+                        buy_fill(raw_open, config),
+                        raw_open,
+                        EXIT_REASON,
+                        events,
+                        cash,
+                    )
                 else:
-                    cash = _close(state, config, bar, sell_fill(raw_open, config), raw_open, EXIT_REASON, events, cash)
+                    cash = _close(
+                        state,
+                        config,
+                        bar,
+                        sell_fill(raw_open, config),
+                        raw_open,
+                        EXIT_REASON,
+                        events,
+                        cash,
+                    )
             elif pending.kind in (ENTER, ENTER_SHORT) and state.position is None:
                 if entry_blocked(day, expiry, config.no_entry_days_before_expiry):
                     events.append(Block(bar.ts, RULE_EXPIRY, "no new entries this close to expiry"))
                 else:
                     cash = _enter(
-                        dsl, values, atr_id, index_of[pending.signal_ts], state, config, limits, bar, cash, events,
-                        "SHORT" if pending.kind == ENTER_SHORT else "LONG", raw_open,
-                        active_leg.symbol if active_leg is not None else (quote.instrument_id if quote is not None else ""),
+                        dsl,
+                        values,
+                        atr_id,
+                        index_of[pending.signal_ts],
+                        state,
+                        config,
+                        limits,
+                        bar,
+                        cash,
+                        events,
+                        "SHORT" if pending.kind == ENTER_SHORT else "LONG",
+                        raw_open,
+                        active_leg.symbol
+                        if active_leg is not None
+                        else (quote.instrument_id if quote is not None else ""),
                         spot=und_open,
                         option_leg=active_leg,
                     )
@@ -319,13 +381,42 @@ def advance(
             pos.max_high = max(pos.max_high, raw_high)
             if pos.side == "SHORT":
                 if raw_high >= pos.stop:
-                    cash = _cover(state, config, bar, max(raw_open, pos.stop), pos.stop, STOP_REASON, events, cash)
+                    cash = _cover(
+                        state,
+                        config,
+                        bar,
+                        max(raw_open, pos.stop),
+                        pos.stop,
+                        STOP_REASON,
+                        events,
+                        cash,
+                    )
                 elif pos.target is not None and raw_low <= pos.target:
-                    cash = _cover(state, config, bar, min(raw_open, pos.target), pos.target, TARGET_REASON, events, cash)
+                    cash = _cover(
+                        state,
+                        config,
+                        bar,
+                        min(raw_open, pos.target),
+                        pos.target,
+                        TARGET_REASON,
+                        events,
+                        cash,
+                    )
             elif raw_low <= pos.stop:
-                cash = _close(state, config, bar, min(raw_open, pos.stop), pos.stop, STOP_REASON, events, cash)
+                cash = _close(
+                    state, config, bar, min(raw_open, pos.stop), pos.stop, STOP_REASON, events, cash
+                )
             elif pos.target is not None and raw_high >= pos.target:
-                cash = _close(state, config, bar, max(raw_open, pos.target), pos.target, TARGET_REASON, events, cash)
+                cash = _close(
+                    state,
+                    config,
+                    bar,
+                    max(raw_open, pos.target),
+                    pos.target,
+                    TARGET_REASON,
+                    events,
+                    cash,
+                )
 
         # 3. Expiry, then MIS square-off. Equity (MIS, no expiry) only takes the second branch.
         if state.position is not None and expiry is not None and day == expiry and last_of_day:
@@ -335,16 +426,44 @@ def advance(
                 exit_px = settlement(active_leg.right, active_leg.strike, und_close)
                 intrinsic = exit_px * state.position.qty
             if state.position.side == "SHORT":
-                cash = _cover(state, config, bar, buy_fill(exit_px, config), exit_px, "EXPIRY", events, cash)
+                cash = _cover(
+                    state, config, bar, buy_fill(exit_px, config), exit_px, "EXPIRY", events, cash
+                )
             else:
                 cash = _close(
-                    state, config, bar, sell_fill(exit_px, config), exit_px, "EXPIRY", events, cash, intrinsic=intrinsic,
+                    state,
+                    config,
+                    bar,
+                    sell_fill(exit_px, config),
+                    exit_px,
+                    "EXPIRY",
+                    events,
+                    cash,
+                    intrinsic=intrinsic,
                 )
         if state.position is not None and last_of_day and config.product == "MIS":
             if state.position.side == "SHORT":
-                cash = _cover(state, config, bar, buy_fill(raw_close, config), raw_close, SQUARE_OFF, events, cash)
+                cash = _cover(
+                    state,
+                    config,
+                    bar,
+                    buy_fill(raw_close, config),
+                    raw_close,
+                    SQUARE_OFF,
+                    events,
+                    cash,
+                )
             else:
-                cash = _close(state, config, bar, sell_fill(raw_close, config), raw_close, SQUARE_OFF, events, cash)
+                cash = _close(
+                    state,
+                    config,
+                    bar,
+                    sell_fill(raw_close, config),
+                    raw_close,
+                    SQUARE_OFF,
+                    events,
+                    cash,
+                )
 
         # 4. Decide for bar i+1 using bar i only.
         if not last_of_day:
@@ -352,22 +471,46 @@ def advance(
                 long_ok = entry_allowed(dsl, bars, values, i)
                 short_ok = short_entry_allowed(dsl, bars, values, i)
                 if long_ok and short_ok:
-                    events.append(Block(bar.ts, RULE_SIZING, "entry and short entry both true; neither taken"))
+                    events.append(
+                        Block(bar.ts, RULE_SIZING, "entry and short entry both true; neither taken")
+                    )
                 elif long_ok or short_ok:
                     if loss_limit_hit(dsl, state.realized_by_day.get(day_key, ZERO)):
                         if day_key not in state.blocked_days:
                             state.blocked_days.append(day_key)
-                            events.append(Block(bar.ts, RULE_MAX_DAILY_LOSS, "max daily loss reached; no new entries today"))
+                            events.append(
+                                Block(
+                                    bar.ts,
+                                    RULE_MAX_DAILY_LOSS,
+                                    "max daily loss reached; no new entries today",
+                                )
+                            )
                     elif limits.kill_switch:
-                        events.append(Block(bar.ts, RULE_KILL_SWITCH, "kill switch is on; entry not placed"))
+                        events.append(
+                            Block(bar.ts, RULE_KILL_SWITCH, "kill switch is on; entry not placed")
+                        )
                     else:
-                        chosen = config.option_pricer.select(und_close, day) if config.option_pricer is not None else None
-                        next_expiry = chosen.expiry if chosen is not None else expiry_on(config, bars[i + 1].ts)
-                        if entry_blocked(days[i + 1], next_expiry, config.no_entry_days_before_expiry):
-                            events.append(Block(bar.ts, RULE_EXPIRY, "no new entries this close to expiry"))
+                        chosen = (
+                            config.option_pricer.select(und_close, day)
+                            if config.option_pricer is not None
+                            else None
+                        )
+                        next_expiry = (
+                            chosen.expiry
+                            if chosen is not None
+                            else expiry_on(config, bars[i + 1].ts)
+                        )
+                        if entry_blocked(
+                            days[i + 1], next_expiry, config.no_entry_days_before_expiry
+                        ):
+                            events.append(
+                                Block(bar.ts, RULE_EXPIRY, "no new entries this close to expiry")
+                            )
                         else:
                             state.pending = PendingOrder(
-                                kind=ENTER_SHORT if short_ok else ENTER, signal_ts=bar.ts, option_leg=chosen,
+                                kind=ENTER_SHORT if short_ok else ENTER,
+                                signal_ts=bar.ts,
+                                option_leg=chosen,
                             )
             elif state.position.side == "SHORT" and short_exit_met(dsl, values, i):
                 state.pending = PendingOrder(kind=EXIT, signal_ts=bar.ts)
@@ -401,7 +544,16 @@ def _enter(
     entry_side = SELL if side == "SHORT" else BUY
     fill = sell_fill(ref, config) if side == "SHORT" else buy_fill(ref, config)
     plan, reason = plan_entry(
-        dsl, values, atr_id, signal_index, fill, cash, config, side=side, trade_date=to_ist(bar.ts).date(), spot=spot,
+        dsl,
+        values,
+        atr_id,
+        signal_index,
+        fill,
+        cash,
+        config,
+        side=side,
+        trade_date=to_ist(bar.ts).date(),
+        spot=spot,
     )
     if plan is None:
         events.append(Block(bar.ts, _rule_for(reason), reason, side=entry_side))
@@ -411,7 +563,12 @@ def _enter(
     if config.margin_model is not None:
         und = None if spot is None else spot * plan.qty
         margin = order_margin(
-            config.margin_model, notional, config.underlying, segment=config.segment, side=side, underlying_notional=und,
+            config.margin_model,
+            notional,
+            config.underlying,
+            segment=config.segment,
+            side=side,
+            underlying_notional=und,
         )
     verdict = check_entry(
         replace(
@@ -424,7 +581,9 @@ def _enter(
         notional,
     )
     if verdict is not None:
-        events.append(Block(bar.ts, verdict.rule, verdict.reason, side=entry_side, qty=plan.qty, price=fill))
+        events.append(
+            Block(bar.ts, verdict.rule, verdict.reason, side=entry_side, qty=plan.qty, price=fill)
+        )
         return cash
     costs = config.cost_model.leg(entry_side, notional)
     state.position = OpenPosition(
@@ -448,13 +607,33 @@ def _enter(
         legs = (("MARGIN_BLOCK", -margin), ("FEE", -costs.total))
         events.append(
             Fill(
-                entry_side, kind, bar.ts, plan.qty, fill, ref, ENTRY_REASON, costs,
-                cash_legs=legs, margin=margin, instrument_id=instrument_id, cash_model="margin",
+                entry_side,
+                kind,
+                bar.ts,
+                plan.qty,
+                fill,
+                ref,
+                ENTRY_REASON,
+                costs,
+                cash_legs=legs,
+                margin=margin,
+                instrument_id=instrument_id,
+                cash_model="margin",
             )
         )
         return cash - margin - costs.total
     events.append(
-        Fill(entry_side, kind, bar.ts, plan.qty, fill, ref, ENTRY_REASON, costs, instrument_id=instrument_id)
+        Fill(
+            entry_side,
+            kind,
+            bar.ts,
+            plan.qty,
+            fill,
+            ref,
+            ENTRY_REASON,
+            costs,
+            instrument_id=instrument_id,
+        )
     )
     if side == "SHORT":
         return cash + notional - costs.total
@@ -485,11 +664,37 @@ def _cover(
         pnl = (pos.entry_price - price) * pos.qty
         legs = (("MARGIN_RELEASE", pos.margin), ("TRADE", pnl), ("FEE", -costs.total))
         events.append(
-            Fill(BUY, EXIT, bar.ts, pos.qty, price, ref_price, reason, costs, trade,
-                 cash_legs=legs, margin=pos.margin, instrument_id=pos.instrument_id, cash_model="margin")
+            Fill(
+                BUY,
+                EXIT,
+                bar.ts,
+                pos.qty,
+                price,
+                ref_price,
+                reason,
+                costs,
+                trade,
+                cash_legs=legs,
+                margin=pos.margin,
+                instrument_id=pos.instrument_id,
+                cash_model="margin",
+            )
         )
         return cash + pos.margin + pnl - costs.total
-    events.append(Fill(BUY, EXIT, bar.ts, pos.qty, price, ref_price, reason, costs, trade, instrument_id=pos.instrument_id))
+    events.append(
+        Fill(
+            BUY,
+            EXIT,
+            bar.ts,
+            pos.qty,
+            price,
+            ref_price,
+            reason,
+            costs,
+            trade,
+            instrument_id=pos.instrument_id,
+        )
+    )
     return cash - value - costs.total
 
 
@@ -510,11 +715,29 @@ def _roll(
         return cash
     side, qty = pos.side, pos.qty
     if side == "SHORT":
-        cash = _cover(state, config, bar, buy_fill(quote.roll_from_open, config), quote.roll_from_open, "ROLLOVER", events, cash)
+        cash = _cover(
+            state,
+            config,
+            bar,
+            buy_fill(quote.roll_from_open, config),
+            quote.roll_from_open,
+            "ROLLOVER",
+            events,
+            cash,
+        )
         fill = sell_fill(quote.roll_to_open, config)
         entry_side = SELL
     else:
-        cash = _close(state, config, bar, sell_fill(quote.roll_from_open, config), quote.roll_from_open, "ROLLOVER", events, cash)
+        cash = _close(
+            state,
+            config,
+            bar,
+            sell_fill(quote.roll_from_open, config),
+            quote.roll_from_open,
+            "ROLLOVER",
+            events,
+            cash,
+        )
         fill = buy_fill(quote.roll_to_open, config)
         entry_side = BUY
     levels = stop_and_target(dsl, values, atr_id, index, fill, config, side)
@@ -528,28 +751,73 @@ def _roll(
         margin = config.margin_model.required(notional, config.underlying)
         costs_total = config.cost_model.leg(entry_side, notional).total
         if cash < margin + costs_total:
-            events.append(Block(bar.ts, RULE_MARGIN, "rollover close filled; reopen skipped, free cash below margin"))
+            events.append(
+                Block(
+                    bar.ts,
+                    RULE_MARGIN,
+                    "rollover close filled; reopen skipped, free cash below margin",
+                )
+            )
             return cash
     costs = config.cost_model.leg(entry_side, notional)
     state.position = OpenPosition(
-        qty=qty, entry_price=fill, entry_ts=bar.ts, entry_value=notional, buy_costs=costs,
-        stop=stop, target=target, min_low=fill, max_high=fill, side=side,
-        instrument_id=quote.instrument_id, margin=margin, entry_costs=costs,
+        qty=qty,
+        entry_price=fill,
+        entry_ts=bar.ts,
+        entry_value=notional,
+        buy_costs=costs,
+        stop=stop,
+        target=target,
+        min_low=fill,
+        max_high=fill,
+        side=side,
+        instrument_id=quote.instrument_id,
+        margin=margin,
+        entry_costs=costs,
     )
     kind = ENTER_SHORT if side == "SHORT" else ENTER
     if margin > 0:
         legs = (("MARGIN_BLOCK", -margin), ("FEE", -costs.total))
         events.append(
-            Fill(entry_side, kind, bar.ts, qty, fill, quote.roll_to_open, "ROLLOVER", costs,
-                 cash_legs=legs, margin=margin, instrument_id=quote.instrument_id, cash_model="margin")
+            Fill(
+                entry_side,
+                kind,
+                bar.ts,
+                qty,
+                fill,
+                quote.roll_to_open,
+                "ROLLOVER",
+                costs,
+                cash_legs=legs,
+                margin=margin,
+                instrument_id=quote.instrument_id,
+                cash_model="margin",
+            )
         )
         return cash - margin - costs.total
-    events.append(Fill(entry_side, kind, bar.ts, qty, fill, quote.roll_to_open, "ROLLOVER", costs, instrument_id=quote.instrument_id))
+    events.append(
+        Fill(
+            entry_side,
+            kind,
+            bar.ts,
+            qty,
+            fill,
+            quote.roll_to_open,
+            "ROLLOVER",
+            costs,
+            instrument_id=quote.instrument_id,
+        )
+    )
     return cash + notional - costs.total if side == "SHORT" else cash - notional - costs.total
 
 
 def _trade_from(
-    pos: OpenPosition, exit_ts: datetime, price: Decimal, reason: str, buy_costs: CostBreakdown, sell_costs: CostBreakdown,
+    pos: OpenPosition,
+    exit_ts: datetime,
+    price: Decimal,
+    reason: str,
+    buy_costs: CostBreakdown,
+    sell_costs: CostBreakdown,
 ) -> TradeRecord:
     qty = Decimal(pos.qty)
     if pos.side == "SHORT":
@@ -557,10 +825,21 @@ def _trade_from(
     else:
         mae, mfe = (pos.min_low - pos.entry_price) * qty, (pos.max_high - pos.entry_price) * qty
     return TradeRecord(
-        qty=pos.qty, entry_ts=pos.entry_ts, entry_price=pos.entry_price, exit_ts=exit_ts, exit_price=price,
-        exit_reason=reason, entry_value=pos.entry_value, exit_value=pos.qty * price,
-        buy_costs=buy_costs, sell_costs=sell_costs, mae=mae, mfe=mfe,
-        side=pos.side, instrument_id=pos.instrument_id, margin=pos.margin,
+        qty=pos.qty,
+        entry_ts=pos.entry_ts,
+        entry_price=pos.entry_price,
+        exit_ts=exit_ts,
+        exit_price=price,
+        exit_reason=reason,
+        entry_value=pos.entry_value,
+        exit_value=pos.qty * price,
+        buy_costs=buy_costs,
+        sell_costs=sell_costs,
+        mae=mae,
+        mfe=mfe,
+        side=pos.side,
+        instrument_id=pos.instrument_id,
+        margin=pos.margin,
     )
 
 
@@ -572,6 +851,7 @@ def _rule_for(reason: str) -> str:
     if reason.startswith("EXPIRY"):
         return RULE_EXPIRY
     return RULE_SIZING
+
 
 def _close(
     state: EngineState,
@@ -601,10 +881,34 @@ def _close(
         legs = (("MARGIN_RELEASE", pos.margin), ("TRADE", pnl), ("FEE", -costs.total))
         events.append(
             Fill(
-                SELL, EXIT, bar.ts, pos.qty, price, ref_price, reason, costs, trade,
-                cash_legs=legs, margin=pos.margin, instrument_id=pos.instrument_id, cash_model="margin",
+                SELL,
+                EXIT,
+                bar.ts,
+                pos.qty,
+                price,
+                ref_price,
+                reason,
+                costs,
+                trade,
+                cash_legs=legs,
+                margin=pos.margin,
+                instrument_id=pos.instrument_id,
+                cash_model="margin",
             )
         )
         return cash + pos.margin + pnl - costs.total
-    events.append(Fill(SELL, EXIT, bar.ts, pos.qty, price, ref_price, reason, costs, trade, instrument_id=pos.instrument_id))
+    events.append(
+        Fill(
+            SELL,
+            EXIT,
+            bar.ts,
+            pos.qty,
+            price,
+            ref_price,
+            reason,
+            costs,
+            trade,
+            instrument_id=pos.instrument_id,
+        )
+    )
     return cash + value - costs.total

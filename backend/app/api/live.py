@@ -1,4 +1,6 @@
-"""Live feed API (docs/16): GET /api/v1/live/candles. Advances the feed to now and returns the latest bars."""
+"""Live feed API (docs/16): GET /api/v1/live/candles. Advances the feed to now and returns
+the latest bars."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
@@ -46,7 +48,8 @@ def live_candles(
     now = now_utc()
     ensure_market_data(db, instrument, now)
     sources = _data_sources(db, instrument_id)
-    # The live walk only extends purely synthetic series; real (CSV) series are never extended with synthetic bars.
+    # The live walk only extends purely synthetic series; real (CSV) series are never extended
+    # with synthetic bars.
     if sources == ["synthetic"]:
         advance_live(db, instrument, now)
 

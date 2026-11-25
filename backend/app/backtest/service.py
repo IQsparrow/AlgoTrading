@@ -1,7 +1,10 @@
-"""Backtest service (M5, docs/07 Part A). Loads bars, applies the quality gate, runs the replay, stores the report.
+"""Backtest service (M5, docs/07 Part A). Loads bars, applies the quality gate, runs the replay,
+stores the report.
 
-Runs are synchronous in M5 (no worker yet; docs/05 "queued" is deferred). Refused runs store nothing.
+Runs are synchronous in M5 (no worker yet; docs/05 "queued" is deferred). Refused runs store
+nothing.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -23,7 +26,16 @@ from app.core.time import as_utc, now_utc
 from app.data.provision import ensure_market_data
 from app.data.quality import FLAG_GAP, FLAG_OFF_SESSION, FLAG_OUTLIER
 from app.data.timeframes import INTERVAL_SECONDS
-from app.db.models import BacktestMetric, BacktestRun, BacktestTrade, Candle, Instrument, Strategy, StrategyVersion, User
+from app.db.models import (
+    BacktestMetric,
+    BacktestRun,
+    BacktestTrade,
+    Candle,
+    Instrument,
+    Strategy,
+    StrategyVersion,
+    User,
+)
 from app.fno.catalog import lot_on
 from app.fno.costs import FnOCostModel, fno_cost_model
 from app.fno.margin import margin_model_from_config
@@ -85,25 +97,34 @@ def _jsonable(value: Any) -> Any:
 
 
 def canonical_sha256(report: dict[str, Any]) -> str:
-    payload = json.dumps(_jsonable(report), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    payload = json.dumps(
+        _jsonable(report), sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _load_owned_version(db: Session, user: User, version_id: str) -> StrategyVersion:
     version = db.get(StrategyVersion, version_id)
     if version is None:
-        raise NotFoundError("strategy version not found", details={"strategy_version_id": version_id})
+        raise NotFoundError(
+            "strategy version not found", details={"strategy_version_id": version_id}
+        )
     strategy = db.get(Strategy, version.strategy_id)
     if strategy is None or strategy.user_id != user.id:
-        raise NotFoundError("strategy version not found", details={"strategy_version_id": version_id})
+        raise NotFoundError(
+            "strategy version not found", details={"strategy_version_id": version_id}
+        )
     return version
 
 
 def _quality_gate(rows: list[Candle], from_ts: datetime) -> dict[str, int]:
-    """Refuse the range if any in-range bar carries a blocking flag. Returns counts of every flag seen."""
+    """Refuse the range if any in-range bar carries a blocking flag. Returns counts of every flag
+    seen."""
     in_range = [r for r in rows if as_utc(r.ts_utc) >= from_ts]
     if not in_range:
-        raise BacktestRefused("no candles in the requested range", details={"from_ts": from_ts.isoformat()})
+        raise BacktestRefused(
+            "no candles in the requested range", details={"from_ts": from_ts.isoformat()}
+        )
     counts = {flag: 0 for flag in BLOCKING_FLAGS}
     for row in in_range:
         for flag in filter(None, row.quality_flags.split(",")):
@@ -200,7 +221,9 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
     dsl = StrategyDSL.model_validate(version.dsl_json)
     timeframe = dsl.context.timeframe
     if timeframe == "1d":
-        raise BacktestRefused("daily timeframe is not supported by the M5 backtest; use an intraday timeframe")
+        raise BacktestRefused(
+            "daily timeframe is not supported by the M5 backtest; use an intraday timeframe"
+        )
 
     instrument = db.get(Instrument, params.instrument_id)
     if instrument is None:
@@ -283,7 +306,10 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
         if cost_model is None:
             raise ValidationError(
                 "unknown cost model",
-                details={"cost_model": params.cost_model_id, "known": sorted([*COST_MODELS, "in_fno_v1"])},
+                details={
+                    "cost_model": params.cost_model_id,
+                    "known": sorted([*COST_MODELS, "in_fno_v1"]),
+                },
             )
         ensure_market_data(db, instrument, now)
         rows = list(
@@ -298,7 +324,14 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
             ).all()
         )
         bars = [
-            Bar(ts=as_utc(r.ts_utc), open=r.open, high=r.high, low=r.low, close=r.close, volume=r.volume)
+            Bar(
+                ts=as_utc(r.ts_utc),
+                open=r.open,
+                high=r.high,
+                low=r.low,
+                close=r.close,
+                volume=r.volume,
+            )
             for r in rows
         ]
         config = SimConfig(
@@ -356,7 +389,11 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
         )
     )
     for seq, t in enumerate(result.trades, start=1):
-        trade_instrument = t.instrument_id if t.instrument_id and db.get(Instrument, t.instrument_id) else instrument.id
+        trade_instrument = (
+            t.instrument_id
+            if t.instrument_id and db.get(Instrument, t.instrument_id)
+            else instrument.id
+        )
         db.add(
             BacktestTrade(
                 run_id=run.id,
@@ -375,7 +412,11 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
                 mae=money(t.mae),
                 mfe=money(t.mfe),
                 costs_json=_jsonable(
-                    {"buy": t.buy_costs.to_json(), "sell": t.sell_costs.to_json(), "margin": str(money(t.margin))}
+                    {
+                        "buy": t.buy_costs.to_json(),
+                        "sell": t.sell_costs.to_json(),
+                        "margin": str(money(t.margin)),
+                    }
                 ),
             )
         )

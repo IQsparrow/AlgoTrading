@@ -1,7 +1,8 @@
 """Strategy DSL v1 (docs/06): strict Pydantic v2 models for a versioned, immutable rule set.
 
 Rules are data, never code: a strategy is a JSON document that is parsed into these models.
-Unknown keys are rejected (`extra="forbid"`). Money and numeric values are `Decimal`; floats are refused.
+Unknown keys are rejected (`extra="forbid"`). Money and numeric values are `Decimal`; floats
+are refused.
 
 Operands are either a reference string or a constant:
   - price source: "open" | "high" | "low" | "close" | "volume"
@@ -9,11 +10,12 @@ Operands are either a reference string or a constant:
     (MACD exposes "macd", "signal", "histogram")
   - constant: {"const": "50"}
 """
+
 from __future__ import annotations
 
 from datetime import time
 from decimal import Decimal
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
@@ -78,13 +80,14 @@ class Meta(StrictModel):
 
 
 class SessionFilter(StrictModel):
-    """Entries are allowed only when the IST bar open time is in [start, end). Exits are not filtered."""
+    """Entries are allowed only when the IST bar open time is in [start, end). Exits are not
+    filtered."""
 
     start: HHMM
     end: HHMM
 
     @model_validator(mode="after")
-    def _start_before_end(self) -> "SessionFilter":
+    def _start_before_end(self) -> SessionFilter:
         if time.fromisoformat(self.start) >= time.fromisoformat(self.end):
             raise ValueError("session start must be earlier than session end (same IST day)")
         return self
@@ -105,7 +108,7 @@ class Const(StrictModel):
     const: DecimalValue
 
 
-Operand = Union[str, Const]
+Operand = str | Const
 CompareOp = Literal[">", ">=", "<", "<=", "=="]
 
 
@@ -128,10 +131,10 @@ class Crossover(StrictModel):
 class Group(StrictModel):
     type: Literal["group"] = "group"
     op: Literal["AND", "OR"]
-    conditions: list["Condition"] = Field(min_length=1, max_length=MAX_CONDITIONS_PER_GROUP)
+    conditions: list[Condition] = Field(min_length=1, max_length=MAX_CONDITIONS_PER_GROUP)
 
 
-Condition = Annotated[Union[Compare, Crossover, Group], Field(discriminator="type")]
+Condition = Annotated[Compare | Crossover | Group, Field(discriminator="type")]
 Group.model_rebuild()
 
 
@@ -156,14 +159,15 @@ class TrailingStop(StrictModel):
     value: PositiveDecimal | None = None
 
     @model_validator(mode="after")
-    def _enabled_needs_settings(self) -> "TrailingStop":
+    def _enabled_needs_settings(self) -> TrailingStop:
         if self.enabled and (self.method is None or self.value is None):
             raise ValueError("an enabled trailing stop needs method and value")
         return self
 
 
 class Risk(StrictModel):
-    """Position sizing and a stop are mandatory; the deterministic risk engine enforces them (docs/08)."""
+    """Position sizing and a stop are mandatory; the deterministic risk engine enforces them
+    (docs/08)."""
 
     position_sizing: PositionSizing
     stop_loss: StopLoss
@@ -181,7 +185,7 @@ class OptionSelector(StrictModel):
     expiry: Literal["CURRENT_WEEK", "NEXT_WEEK", "CURRENT_MONTH"]
 
     @model_validator(mode="after")
-    def _moneyness(self) -> "OptionSelector":
+    def _moneyness(self) -> OptionSelector:
         from app.options.selection import parse_moneyness
 
         parse_moneyness(self.moneyness)
@@ -189,7 +193,8 @@ class OptionSelector(StrictModel):
 
 
 class StrategyDSL(StrictModel):
-    """v1.0 is long-only. v1.1 adds shorts. v1.2 adds an option selector. Older documents stay valid."""
+    """v1.0 is long-only. v1.1 adds shorts. v1.2 adds an option selector. Older documents stay
+    valid."""
 
     dsl_schema_version: Literal["1.0", "1.1", "1.2"]
     meta: Meta
@@ -203,12 +208,17 @@ class StrategyDSL(StrictModel):
     risk: Risk
 
     @model_validator(mode="after")
-    def _version_features(self) -> "StrategyDSL":
+    def _version_features(self) -> StrategyDSL:
         has_short = self.short_entry is not None or self.short_exit is not None
         if self.dsl_schema_version == "1.0" and has_short:
-            raise ValueError("ENTER_SHORT requires dsl_schema_version 1.1; 1.0 strategies stay long-only")
+            raise ValueError(
+                "ENTER_SHORT requires dsl_schema_version 1.1; 1.0 strategies stay long-only"
+            )
         if (self.short_entry is None) != (self.short_exit is None):
             raise ValueError("short_entry and short_exit must both be set")
         if self.option is not None and self.dsl_schema_version != "1.2":
-            raise ValueError("option selector requires dsl_schema_version 1.2; stored 1.0 and 1.1 documents stay unchanged")
+            raise ValueError(
+                "option selector requires dsl_schema_version 1.2; stored 1.0 and 1.1 documents "
+                "stay unchanged"
+            )
         return self

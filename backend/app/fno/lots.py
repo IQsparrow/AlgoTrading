@@ -1,4 +1,5 @@
 """Lot size as of a trade date (D55). Pure. Never uses a row that is not yet effective."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

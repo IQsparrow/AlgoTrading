@@ -1,4 +1,5 @@
 """Instrument master read API (docs/05 Instruments & Market Data)."""
+
 from __future__ import annotations
 
 from datetime import date

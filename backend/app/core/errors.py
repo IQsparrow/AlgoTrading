@@ -1,4 +1,5 @@
 """Error taxonomy + API error model (Decision D16)."""
+
 from __future__ import annotations
 
 from pydantic import BaseModel

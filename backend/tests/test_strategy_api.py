@@ -1,4 +1,6 @@
-"""Strategy API (docs/05): auth, validation, immutable versions, owner scoping, and replay signal cutoff."""
+"""Strategy API (docs/05): auth, validation, immutable versions, owner scoping, and replay signal
+cutoff."""
+
 from __future__ import annotations
 
 import copy
@@ -27,7 +29,9 @@ def _create_strategy(client: TestClient, headers, name: str = "EMA cross") -> st
 
 
 def _save_version(client: TestClient, headers, strategy_id: str, dsl: dict):
-    return client.post(f"{STRATEGIES}/{strategy_id}/versions", json={"dsl_json": dsl}, headers=headers)
+    return client.post(
+        f"{STRATEGIES}/{strategy_id}/versions", json={"dsl_json": dsl}, headers=headers
+    )
 
 
 def test_templates_require_auth(client: TestClient):
@@ -81,7 +85,9 @@ def test_invalid_dsl_is_rejected_and_not_stored(client: TestClient, auth_headers
 def test_versions_are_immutable(client: TestClient, auth_headers):
     sid = _create_strategy(client, auth_headers)
     _save_version(client, auth_headers, sid, _template())
-    r = client.put(f"{STRATEGIES}/{sid}/versions/1", json={"dsl_json": _template()}, headers=auth_headers)
+    r = client.put(
+        f"{STRATEGIES}/{sid}/versions/1", json={"dsl_json": _template()}, headers=auth_headers
+    )
     assert r.status_code == 405
     r = client.delete(f"{STRATEGIES}/{sid}/versions/1", headers=auth_headers)
     assert r.status_code == 405
@@ -108,7 +114,9 @@ def test_unknown_strategy_or_version_is_not_found(client: TestClient, auth_heade
     assert client.get(f"{STRATEGIES}/{sid}/versions/9", headers=auth_headers).status_code == 404
 
 
-def test_signals_are_stable_as_the_replay_cursor_advances(client, auth_headers, instrument, csv_dir):
+def test_signals_are_stable_as_the_replay_cursor_advances(
+    client, auth_headers, instrument, csv_dir
+):
     write_csv(csv_dir / "TESTSYM_15m.csv", synthetic_bars("TESTSYM", "15m", date(2025, 11, 24), 10))
     job = client.post(
         f"{API}/data/ingest",
@@ -135,16 +143,18 @@ def test_signals_are_stable_as_the_replay_cursor_advances(client, auth_headers, 
     assert all_signals, "expected crossover signals in the synthetic series"
     assert full.json()["timeframe"] == "15m"
 
-    cutoffs = [all_signals[0]["ts"], all_signals[len(all_signals) // 2]["ts"], all_signals[-1]["ts"]]
+    cutoffs = [
+        all_signals[0]["ts"],
+        all_signals[len(all_signals) // 2]["ts"],
+        all_signals[-1]["ts"],
+    ]
     for cutoff in cutoffs:
         part = client.get(
             url, params={"instrument_id": instrument.id, "to": cutoff}, headers=auth_headers
         ).json()["signals"]
         cut_dt = datetime.fromisoformat(cutoff)
         expected = [
-            (s["ts"], s["type"])
-            for s in all_signals
-            if datetime.fromisoformat(s["ts"]) <= cut_dt
+            (s["ts"], s["type"]) for s in all_signals if datetime.fromisoformat(s["ts"]) <= cut_dt
         ]
         assert [(s["ts"], s["type"]) for s in part] == expected
 

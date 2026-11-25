@@ -1,4 +1,5 @@
 """Unit tests for indicator math: reference values, Decimal-only outputs, prefix invariance."""
+
 from __future__ import annotations
 
 import random
@@ -18,7 +19,7 @@ def dec(values: list[int | float | str]) -> list[Decimal]:
 
 def approx_equal(actual: list, expected: list, tol: str = "1e-9") -> None:
     assert len(actual) == len(expected)
-    for a, e in zip(actual, expected):
+    for a, e in zip(actual, expected, strict=False):
         if e is None:
             assert a is None
         else:
@@ -79,7 +80,7 @@ def test_macd_is_difference_of_emas_and_histogram_is_line_minus_signal():
             assert out["macd"][i] == fast[i] - slow[i]
     assert out["signal"][:5] == [None] * 5  # line defined from index 5, signal from index 8
     assert out["signal"][8] is not None
-    for m, s, h in zip(out["macd"], out["signal"], out["histogram"]):
+    for m, s, h in zip(out["macd"], out["signal"], out["histogram"], strict=False):
         if m is not None and s is not None:
             assert h == m - s
         else:

@@ -1,4 +1,5 @@
 """Upsert SYNTHETIC futures into the instrument master. Idempotent. Not a scrape of nseindia.com."""
+
 from __future__ import annotations
 
 from datetime import date
@@ -19,7 +20,8 @@ def _as_of(as_of: date | None) -> date:
 
 
 def upsert_synthetic_contracts(db: Session, as_of: date | None = None) -> int:
-    """Insert or refresh synthetic futures, lot-size rows, and one snapshot. Returns contracts touched."""
+    """Insert or refresh synthetic futures, lot-size rows, and one snapshot. Returns contracts
+    touched."""
     day = _as_of(as_of)
     specs = all_synthetic_contracts(day)
     tick = Decimal(str(rate("tick_size")))

@@ -1,8 +1,9 @@
 """Build an option pricer and the underlying bars a backtest or paper step needs.
 
-Premiums use the synthetic underlying keyed by the resolved symbol (the same walk as synthetic futures),
-not a second random walk. The index chart symbol "NIFTY 50" resolves to NIFTY.
+Premiums use the synthetic underlying keyed by the resolved symbol (the same walk as synthetic
+futures), not a second random walk. The index chart symbol "NIFTY 50" resolves to NIFTY.
 """
+
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -53,7 +54,8 @@ def pricer_for(dsl: StrategyDSL, instrument: Instrument, contract_mode: str) -> 
             right=right,
             strike=instrument.strike,
             expiry=instrument.expiry_date,
-            symbol=instrument.symbol or option_symbol(key, instrument.expiry_date, right, instrument.strike),
+            symbol=instrument.symbol
+            or option_symbol(key, instrument.expiry_date, right, instrument.strike),
         ),
     )
 
@@ -69,7 +71,9 @@ def spot_on_or_before(underlying: str, as_of: date, now: datetime | None = None)
     return chosen
 
 
-def underlying_rows(underlying: str, timeframe: str, to_ts: datetime, now: datetime) -> list[Candle]:
+def underlying_rows(
+    underlying: str, timeframe: str, to_ts: datetime, now: datetime
+) -> list[Candle]:
     """Synthetic underlying bars up to `to_ts`. Not inserted. Same walk the chain uses."""
     result = SyntheticAdapter(now).fetch(symbol=underlying, exchange="NSE", timeframe=timeframe)
     rows: list[Candle] = []
@@ -96,6 +100,8 @@ def underlying_rows(underlying: str, timeframe: str, to_ts: datetime, now: datet
 
 def bars_from_rows(rows: list[Candle]) -> list[Bar]:
     return [
-        Bar(ts=as_utc(r.ts_utc), open=r.open, high=r.high, low=r.low, close=r.close, volume=r.volume)
+        Bar(
+            ts=as_utc(r.ts_utc), open=r.open, high=r.high, low=r.low, close=r.close, volume=r.volume
+        )
         for r in rows
     ]

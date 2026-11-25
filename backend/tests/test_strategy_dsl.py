@@ -1,4 +1,6 @@
-"""Strategy DSL v1 validation (docs/06): schema, references, limits, risk rules, and float rejection."""
+"""Strategy DSL v1 validation (docs/06): schema, references, limits, risk rules, and float
+rejection."""
+
 from __future__ import annotations
 
 import copy

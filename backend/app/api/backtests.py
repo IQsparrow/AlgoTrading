@@ -1,4 +1,6 @@
-"""Backtest API (docs/05 Backtesting). Runs are synchronous in M5; reads are scoped to the owner (404 otherwise)."""
+"""Backtest API (docs/05 Backtesting). Runs are synchronous in M5; reads are scoped to the owner
+(404 otherwise)."""
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -85,22 +87,32 @@ def create_backtest(
 
 
 @router.get("/backtests")
-def list_backtests(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def list_backtests(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[dict[str, Any]]:
     rows = db.scalars(
-        select(BacktestRun).where(BacktestRun.user_id == user.id).order_by(BacktestRun.created_at.desc())
+        select(BacktestRun)
+        .where(BacktestRun.user_id == user.id)
+        .order_by(BacktestRun.created_at.desc())
     ).all()
     return [_run_out(r) for r in rows]
 
 
 @router.get("/backtests/{run_id}")
-def get_backtest(run_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_backtest(
+    run_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     return _run_out(_owned_run(db, user, run_id))
 
 
 @router.get("/backtests/{run_id}/trades")
-def get_trades(run_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def get_trades(
+    run_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[dict[str, Any]]:
     run = _owned_run(db, user, run_id)
-    rows = db.scalars(select(BacktestTrade).where(BacktestTrade.run_id == run.id).order_by(BacktestTrade.seq)).all()
+    rows = db.scalars(
+        select(BacktestTrade).where(BacktestTrade.run_id == run.id).order_by(BacktestTrade.seq)
+    ).all()
     return [
         {
             "seq": t.seq,
@@ -124,7 +136,9 @@ def get_trades(run_id: str, user: User = Depends(get_current_user), db: Session 
 
 
 @router.get("/backtests/{run_id}/metrics")
-def get_metrics(run_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_metrics(
+    run_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     run = _owned_run(db, user, run_id)
     metric = db.scalar(select(BacktestMetric).where(BacktestMetric.run_id == run.id))
     if metric is None:
@@ -133,6 +147,8 @@ def get_metrics(run_id: str, user: User = Depends(get_current_user), db: Session
 
 
 @router.get("/backtests/{run_id}/report")
-def get_report(run_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, Any]:
+def get_report(
+    run_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
     run = _owned_run(db, user, run_id)
     return {"run_id": run.id, "result_sha256": run.result_sha256, **run.report_json}

@@ -1,4 +1,5 @@
 """Typed application settings (Decision D14). Single source for config/secrets."""
+
 from __future__ import annotations
 
 from functools import lru_cache

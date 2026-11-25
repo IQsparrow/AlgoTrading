@@ -1,7 +1,9 @@
-"""Rollover closes the old contract and opens the new one. Both legs are costed. Exit wins if both fire."""
+"""Rollover closes the old contract and opens the new one. Both legs are costed. Exit wins if
+both fire."""
+
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from app.backtest.simulator import SimConfig, simulate
@@ -14,7 +16,7 @@ from app.fno.synthetic import ContractSpec, contract_symbol
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 
-UTC = timezone.utc
+UTC = UTC
 
 
 def _session(day, n=4) -> list[datetime]:
@@ -32,8 +34,28 @@ def test_rollover_writes_two_costed_legs_at_the_raw_opens():
     while before.weekday() >= 5:
         before -= timedelta(days=1)
     stamps = _session(before) + _session(roll)
-    old_bars = [Bar(ts=ts, open=Decimal("100"), high=Decimal("101"), low=Decimal("99"), close=Decimal("100"), volume=Decimal("1")) for ts in stamps]
-    new_bars = [Bar(ts=ts, open=Decimal("110"), high=Decimal("111"), low=Decimal("109"), close=Decimal("110"), volume=Decimal("1")) for ts in stamps]
+    old_bars = [
+        Bar(
+            ts=ts,
+            open=Decimal("100"),
+            high=Decimal("101"),
+            low=Decimal("99"),
+            close=Decimal("100"),
+            volume=Decimal("1"),
+        )
+        for ts in stamps
+    ]
+    new_bars = [
+        Bar(
+            ts=ts,
+            open=Decimal("110"),
+            high=Decimal("111"),
+            low=Decimal("109"),
+            close=Decimal("110"),
+            volume=Decimal("1"),
+        )
+        for ts in stamps
+    ]
     series = build_continuous([old, new], {old.symbol: old_bars, new.symbol: new_bars})
     bars, quotes = to_sim_inputs(series)
     dsl = StrategyDSL.model_validate(
@@ -41,12 +63,20 @@ def test_rollover_writes_two_costed_legs_at_the_raw_opens():
             "dsl_schema_version": "1.0",
             "meta": {"name": "roll"},
             "context": {"timeframe": "15m"},
-            "entry": {"type": "group", "op": "AND", "conditions": [
-                {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}},
-            ]},
-            "exit": {"type": "group", "op": "AND", "conditions": [
-                {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}},
-            ]},
+            "entry": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}},
+                ],
+            },
+            "exit": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}},
+                ],
+            },
             "risk": {
                 "position_sizing": {"method": "fixed_qty", "value": "50"},
                 "stop_loss": {"method": "percent", "value": "20"},
@@ -65,7 +95,9 @@ def test_rollover_writes_two_costed_legs_at_the_raw_opens():
             segment="FUT",
             product="NRML",
             underlying="NIFTY",
-            margin_model=MarginModel("m", "2026-11-25", "RATES_TO_REVIEW", "t", Decimal("0.10"), {}),
+            margin_model=MarginModel(
+                "m", "2026-11-25", "RATES_TO_REVIEW", "t", Decimal("0.10"), {}
+            ),
             quotes=quotes,
             lots_override=1,
         ),

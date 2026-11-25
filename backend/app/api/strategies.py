@@ -4,6 +4,7 @@ Versions are immutable: there is no update route. A save always validates the DS
 the normalized, validated document. Signals are computed from the first stored bar up to `to`, so
 markers never change as the replay cursor moves (no look-ahead, stable warm-up).
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -95,8 +96,12 @@ def validate_strategy(body: DslBody, _: User = Depends(get_current_user)) -> dic
 
 
 @router.get("/strategies")
-def list_strategies(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict[str, Any]]:
-    rows = db.scalars(select(Strategy).where(Strategy.user_id == user.id).order_by(Strategy.created_at)).all()
+def list_strategies(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[dict[str, Any]]:
+    rows = db.scalars(
+        select(Strategy).where(Strategy.user_id == user.id).order_by(Strategy.created_at)
+    ).all()
     return [_strategy_out(s) for s in rows]
 
 
@@ -123,8 +128,14 @@ def create_version(
     strategy = _owned_strategy(db, user, strategy_id)
     result = validate_dsl(body.dsl_json)
     if not result.valid or result.dsl is None:
-        raise ValidationError("strategy DSL is invalid", details={"errors": result.to_dict()["errors"]})
-    last = db.scalar(select(func.max(StrategyVersion.version_int)).where(StrategyVersion.strategy_id == strategy.id))
+        raise ValidationError(
+            "strategy DSL is invalid", details={"errors": result.to_dict()["errors"]}
+        )
+    last = db.scalar(
+        select(func.max(StrategyVersion.version_int)).where(
+            StrategyVersion.strategy_id == strategy.id
+        )
+    )
     version = StrategyVersion(
         strategy_id=strategy.id,
         version_int=(last or 0) + 1,
@@ -150,7 +161,9 @@ def list_versions(
 ) -> list[dict[str, Any]]:
     strategy = _owned_strategy(db, user, strategy_id)
     rows = db.scalars(
-        select(StrategyVersion).where(StrategyVersion.strategy_id == strategy.id).order_by(StrategyVersion.version_int)
+        select(StrategyVersion)
+        .where(StrategyVersion.strategy_id == strategy.id)
+        .order_by(StrategyVersion.version_int)
     ).all()
     return [_version_out(v) for v in rows]
 
@@ -184,7 +197,9 @@ def get_signals(
     timeframe = dsl.context.timeframe
     ensure_market_data(db, instrument, now_utc())
 
-    stmt = select(Candle).where(Candle.instrument_id == instrument.id, Candle.timeframe == timeframe)
+    stmt = select(Candle).where(
+        Candle.instrument_id == instrument.id, Candle.timeframe == timeframe
+    )
     if to is not None:
         stmt = stmt.where(Candle.ts_utc <= as_utc(to))
     rows = db.scalars(stmt.order_by(Candle.ts_utc.asc())).all()
@@ -204,8 +219,5 @@ def get_signals(
         "instrument_id": instrument.id,
         "timeframe": timeframe,
         "to": None if to is None else as_utc(to).isoformat(),
-        "signals": [
-            {"ts": s.ts.isoformat(), "type": s.type, "reason": s.reason}
-            for s in signals
-        ],
+        "signals": [{"ts": s.ts.isoformat(), "type": s.type, "reason": s.reason} for s in signals],
     }

@@ -1,9 +1,10 @@
 """NSE/BSE session + holiday helpers (Decision D18). Used by data/backtest/paper/risk."""
+
 from __future__ import annotations
 
 from datetime import date, datetime, time
 
-from .time import IST, to_ist
+from .time import to_ist
 
 # NSE/BSE equity regular session (IST)
 SESSION_OPEN = time(9, 15)

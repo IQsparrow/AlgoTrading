@@ -1,10 +1,11 @@
 """Continuous futures series and rollover (docs/19 1b-a).
 
 The active contract rolls `roll_days` trading days before expiry, at the first bar of that session.
-Indicator prices are shifted only by rolls that have already happened (prefix-consistent). A classic
-back-adjustment anchored on the last contract would change earlier indicator inputs when a later roll
-is added, which is look-ahead. Fills always use the raw contract price. See D57.
+Indicator prices are shifted only by rolls that have already happened (prefix-consistent). A
+classic back-adjustment anchored on the last contract would change earlier indicator inputs when
+a later roll is added, which is look-ahead. Fills always use the raw contract price. See D57.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -87,10 +88,11 @@ def build_continuous(
     *,
     roll_days: int | None = None,
 ) -> list[ContinuousBar]:
-    """Stitch contract bars. `bars_by_contract` values must share timestamps (the synthetic series does).
+    """Stitch contract bars. `bars_by_contract` values must share timestamps (the synthetic
+    series does).
 
-    Indicator prices at index i depend only on rolls at or before i. Extending the input with a later
-    roll does not change earlier indicator prices.
+    Indicator prices at index i depend only on rolls at or before i. Extending the input with a
+    later roll does not change earlier indicator prices.
     """
     n_days = default_roll_days() if roll_days is None else roll_days
     ordered = sorted(contracts, key=lambda c: c.expiry)
@@ -144,7 +146,14 @@ def build_continuous(
 def to_sim_inputs(series: list[ContinuousBar]) -> tuple[list[Bar], dict[datetime, RawQuote]]:
     """Indicator bars for `prepare`, and raw quotes for fills. Keys are bar timestamps."""
     bars = [
-        Bar(ts=b.ts, open=b.ind_open, high=b.ind_high, low=b.ind_low, close=b.ind_close, volume=b.volume)
+        Bar(
+            ts=b.ts,
+            open=b.ind_open,
+            high=b.ind_high,
+            low=b.ind_low,
+            close=b.ind_close,
+            volume=b.volume,
+        )
         for b in series
     ]
     quotes = {
