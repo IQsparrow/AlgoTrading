@@ -1,0 +1,22 @@
+---
+description: Master dev agent rules for the Dual-Market Algo Trading Platform
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# Cursor — read the universal agent
+
+This project's development agent is defined in **`AGENTS.md`** at the repo root.
+Follow it for every task. Summary of the non-negotiables:
+
+- `docs/` is the source of truth. Read the relevant doc before coding. Start at `docs/00_README.md`.
+- Follow roadmap order (`docs/02_ROADMAP.md`): M1→M6, then Phase 1b→5.
+- Decimal/NUMERIC for all money (never float). UTC storage + IST session context.
+- Strategy = versioned, immutable JSON DSL; never execute raw user code in the trading process.
+- Risk engine is authoritative; AI never bypasses it. Paper and live never mixed.
+- Data providers are swappable adapters.
+- Reuse existing patterns; create a reusable helper/module when a pattern repeats.
+- Test per `docs/10_TESTING_STRATEGY.md` (look-ahead, reproducibility, Decimal, risk-authority, idempotency, reconciliation, kill-switch).
+- Keep the repo `docker compose up`-runnable on a fresh machine.
+
+See `AGENTS.md` for the full agent definition.

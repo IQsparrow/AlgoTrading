@@ -1,0 +1,190 @@
+<!doctype html>
+<!-- MOCKUP ONLY — Charts UI. Not app source. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quantis · Charts</title>
+    <link rel="stylesheet" href="shared.css" />
+    <style>
+      .chart-layout { display: grid; grid-template-columns: 260px 1fr; gap: 16px; height: 100%; }
+      .wl { border: 1px solid var(--border); border-radius: 14px; background: var(--panel); display: flex; flex-direction: column; overflow: hidden; }
+      .wl .cats { display: flex; gap: 4px; padding: 10px; border-bottom: 1px solid var(--border-soft); flex-wrap: wrap; }
+      .wl .list { overflow-y: auto; flex: 1; }
+      .wl-item { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--border-soft); }
+      .wl-item:hover { background: var(--panel-2); }
+      .wl-item.sel { background: rgba(94,234,212,0.06); box-shadow: inset 2px 0 0 var(--accent); }
+      .wl-item .s { font-weight: 600; font-size: 13px; }
+      .wl-item .ltp { font-family: var(--mono); font-size: 13px; text-align: right; }
+      .wl-item .seg { grid-column: 1; font-size: 11px; color: var(--muted); background: none; border: none; padding: 0; }
+      .wl-item .ch { font-family: var(--mono); font-size: 11px; text-align: right; }
+      .chart-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+      .chart-toolbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+      .sym-big { font-family: var(--display); font-weight: 700; font-size: 22px; }
+      .tf-group { display: flex; gap: 3px; }
+      .tf { font-family: var(--mono); font-size: 12px; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel); color: var(--muted); cursor: pointer; }
+      .tf.active { color: #04221d; background: var(--accent); border-color: var(--accent); font-weight: 700; }
+      .tool { width: 34px; height: 32px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--muted); cursor: pointer; }
+      .tool:hover { color: var(--text); }
+      .big-chart { flex: 1; min-height: 360px; }
+      .vol-chart { height: 90px; }
+      .replay { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+      .replay .rbtn { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; border: 1px solid var(--border); background: var(--panel-2); cursor: pointer; }
+      .replay .track { flex: 1; height: 5px; border-radius: 3px; background: var(--bg-soft); position: relative; }
+      .replay .track .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 62%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-radius: 3px; }
+      .replay .track .knob { position: absolute; left: 62%; top: 50%; transform: translate(-50%,-50%); width: 13px; height: 13px; border-radius: 50%; background: var(--text); }
+      .indi-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+      .indi-chip { font-family: var(--mono); font-size: 11px; padding: 4px 9px; border-radius: 7px; border: 1px solid var(--border); color: var(--muted); display: flex; align-items: center; gap: 6px; }
+      .indi-chip .dotc { width: 8px; height: 8px; border-radius: 2px; }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <!-- SIDEBAR -->
+      <aside class="side">
+        <div class="logo"><span class="mark"></span> Quantis</div>
+        <div class="nav-group">Trade</div>
+        <a class="nav-item" href="workspace.html"><span class="ic">▣</span> Dashboard</a>
+        <a class="nav-item active" href="charts.html"><span class="ic">∿</span> Charts</a>
+        <a class="nav-item" href="intraday.html"><span class="ic">⚡</span> Intraday Terminal</a>
+        <a class="nav-item" href="options.html"><span class="ic">⛓</span> Options / F&amp;O</a>
+        <div class="nav-group">Global-Sim</div>
+        <a class="nav-item" href="forex.html"><span class="ic">🌐</span> Forex</a>
+        <div class="nav-group">Build &amp; test</div>
+        <a class="nav-item" href="studio.html"><span class="ic">▦</span> Strategy Studio</a>
+        <div class="nav-group">Analyse</div>
+        <a class="nav-item" href="backtest.html"><span class="ic">↻</span> Backtests</a>
+        <a class="nav-item" href="workspace.html"><span class="ic">◎</span> Paper Trading</a>
+        <div class="nav-group">System</div>
+        <a class="nav-item" href="#"><span class="ic">⛉</span> Risk Engine</a>
+        <a class="nav-item" href="#"><span class="ic">⚙</span> Settings</a>
+        <div class="side-foot"><span class="avatar"></span><span class="who">Ragul<small>Paper account</small></span></div>
+      </aside>
+
+      <!-- MAIN -->
+      <main class="main">
+        <header class="topbar">
+          <h1>Charts</h1>
+          <span class="pill pill-paper">PAPER</span>
+          <span class="pill pill-open">MARKET OPEN · 14:22 IST</span>
+          <span class="spacer"></span>
+          <input class="search" placeholder="Search instruments…" />
+        </header>
+
+        <div class="content">
+          <div class="chart-layout">
+            <!-- WATCHLIST -->
+            <aside class="wl">
+              <div class="cats">
+                <span class="tab active">All</span><span class="tab">Index</span><span class="tab">Equity</span><span class="tab">F&amp;O</span>
+              </div>
+              <div class="list">
+                <div class="wl-item sel"><span class="s">NIFTY 50</span><span class="ltp">21,311.00</span><span class="seg">INDEX</span><span class="ch up">+0.62%</span></div>
+                <div class="wl-item"><span class="s">BANKNIFTY</span><span class="ltp">46,820.35</span><span class="seg">INDEX</span><span class="ch up">+0.81%</span></div>
+                <div class="wl-item"><span class="s">RELIANCE</span><span class="ltp">2,925.60</span><span class="seg">NSE</span><span class="ch up">+1.94%</span></div>
+                <div class="wl-item"><span class="s">HDFCBANK</span><span class="ltp">1,635.40</span><span class="seg">NSE</span><span class="ch up">+1.45%</span></div>
+                <div class="wl-item"><span class="s">INFY</span><span class="ltp">1,514.00</span><span class="seg">NSE</span><span class="ch down">−1.22%</span></div>
+                <div class="wl-item"><span class="s">TCS</span><span class="ltp">3,842.10</span><span class="seg">NSE</span><span class="ch up">+0.34%</span></div>
+                <div class="wl-item"><span class="s">NIFTY 25JAN FUT</span><span class="ltp">21,345.00</span><span class="seg">FUT</span><span class="ch up">+0.58%</span></div>
+                <div class="wl-item"><span class="s">NIFTY 21300 CE</span><span class="ltp">142.55</span><span class="seg">OPT</span><span class="ch up">+12.4%</span></div>
+              </div>
+            </aside>
+
+            <!-- CHART AREA -->
+            <section class="chart-main">
+              <div class="chart-toolbar">
+                <span class="sym-big">NIFTY 50</span>
+                <span class="up" style="font-family:var(--mono)">21,311.00 &nbsp;+131.20 (+0.62%)</span>
+                <div class="tf-group" style="margin-left:auto">
+                  <span class="tf">1m</span><span class="tf">5m</span><span class="tf active">15m</span><span class="tf">1h</span><span class="tf">1d</span><span class="tf">1w</span>
+                </div>
+                <div class="tool" title="Crosshair">✛</div>
+                <div class="tool" title="Trendline">╱</div>
+                <div class="tool" title="Indicators">ƒx</div>
+                <div class="tool" title="Go to date">📅</div>
+              </div>
+
+              <div class="indi-chips">
+                <span class="indi-chip"><span class="dotc" style="background:var(--accent)"></span> EMA 20 ×</span>
+                <span class="indi-chip"><span class="dotc" style="background:var(--accent-2)"></span> EMA 50 ×</span>
+                <span class="indi-chip"><span class="dotc" style="background:var(--warn)"></span> VWAP ×</span>
+                <span class="indi-chip" style="color:var(--accent);border-color:rgba(94,234,212,0.3)">+ Add indicator</span>
+              </div>
+
+              <!-- Candles -->
+              <div class="panel big-chart">
+                <div class="panel-body" style="height:100%;padding:0;position:relative">
+                  <div class="chart-fake" style="height:100%;border:none">
+                    <div class="legend"><span class="ac">EMA 20</span><span class="vi">EMA 50</span><span>VWAP</span><span class="up">O 21180 H 21360 L 21140 C 21311</span></div>
+                    <svg viewBox="0 0 900 400" preserveAspectRatio="none">
+                      <!-- candles -->
+                      <g>
+                        <rect x="40"  y="250" width="10" height="70" fill="#34d399"/><line x1="45" y1="235" x2="45" y2="330" stroke="#34d399"/>
+                        <rect x="80"  y="230" width="10" height="50" fill="#34d399"/><line x1="85" y1="215" x2="85" y2="290" stroke="#34d399"/>
+                        <rect x="120" y="245" width="10" height="40" fill="#f87171"/><line x1="125" y1="230" x2="125" y2="300" stroke="#f87171"/>
+                        <rect x="160" y="210" width="10" height="55" fill="#34d399"/><line x1="165" y1="195" x2="165" y2="275" stroke="#34d399"/>
+                        <rect x="200" y="225" width="10" height="35" fill="#f87171"/><line x1="205" y1="210" x2="205" y2="270" stroke="#f87171"/>
+                        <rect x="240" y="180" width="10" height="60" fill="#34d399"/><line x1="245" y1="165" x2="245" y2="250" stroke="#34d399"/>
+                        <rect x="280" y="160" width="10" height="45" fill="#34d399"/><line x1="285" y1="148" x2="285" y2="215" stroke="#34d399"/>
+                        <rect x="320" y="175" width="10" height="40" fill="#f87171"/><line x1="325" y1="160" x2="325" y2="225" stroke="#f87171"/>
+                        <rect x="360" y="140" width="10" height="55" fill="#34d399"/><line x1="365" y1="128" x2="365" y2="205" stroke="#34d399"/>
+                        <rect x="400" y="120" width="10" height="40" fill="#34d399"/><line x1="405" y1="108" x2="405" y2="170" stroke="#34d399"/>
+                        <rect x="440" y="135" width="10" height="35" fill="#f87171"/><line x1="445" y1="122" x2="445" y2="180" stroke="#f87171"/>
+                        <rect x="480" y="110" width="10" height="45" fill="#34d399"/><line x1="485" y1="98" x2="485" y2="165" stroke="#34d399"/>
+                        <rect x="520" y="95"  width="10" height="38" fill="#34d399"/><line x1="525" y1="84" x2="525" y2="143" stroke="#34d399"/>
+                        <rect x="560" y="115" width="10" height="42" fill="#f87171"/><line x1="565" y1="102" x2="565" y2="167" stroke="#f87171"/>
+                        <rect x="600" y="90"  width="10" height="48" fill="#34d399"/><line x1="605" y1="78" x2="605" y2="148" stroke="#34d399"/>
+                        <rect x="640" y="75"  width="10" height="40" fill="#34d399"/><line x1="645" y1="64" x2="645" y2="125" stroke="#34d399"/>
+                        <rect x="680" y="88"  width="10" height="35" fill="#f87171"/><line x1="685" y1="76" x2="685" y2="133" stroke="#f87171"/>
+                        <rect x="720" y="70"  width="10" height="42" fill="#34d399"/><line x1="725" y1="58" x2="725" y2="122" stroke="#34d399"/>
+                        <rect x="760" y="60"  width="10" height="38" fill="#34d399"/><line x1="765" y1="48" x2="765" y2="108" stroke="#34d399"/>
+                        <rect x="800" y="78"  width="10" height="30" fill="#f87171"/><line x1="805" y1="66" x2="805" y2="118" stroke="#f87171"/>
+                      </g>
+                      <!-- EMA lines -->
+                      <path d="M45,290 C160,250 280,200 405,150 C540,110 680,90 805,75" fill="none" stroke="#5eead4" stroke-width="2"/>
+                      <path d="M45,300 C160,275 280,235 405,185 C540,150 680,120 805,105" fill="none" stroke="#a78bfa" stroke-width="1.6" stroke-dasharray="5 4"/>
+                      <!-- buy marker -->
+                      <circle cx="245" cy="250" r="6" fill="#34d399"/><text x="245" y="238" fill="#34d399" font-size="11" text-anchor="middle" font-family="monospace">BUY</text>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Volume -->
+              <div class="panel vol-chart">
+                <div class="panel-body" style="height:100%;padding:8px 0;position:relative">
+                  <div class="chart-fake" style="height:100%;border:none;background:var(--bg-soft)">
+                    <div class="legend"><span>Volume</span></div>
+                    <svg viewBox="0 0 900 90" preserveAspectRatio="none">
+                      <g opacity="0.75">
+                        <rect x="40" y="55" width="10" height="35" fill="#34d399"/><rect x="80" y="45" width="10" height="45" fill="#34d399"/>
+                        <rect x="120" y="60" width="10" height="30" fill="#f87171"/><rect x="160" y="40" width="10" height="50" fill="#34d399"/>
+                        <rect x="200" y="62" width="10" height="28" fill="#f87171"/><rect x="240" y="30" width="10" height="60" fill="#34d399"/>
+                        <rect x="280" y="48" width="10" height="42" fill="#34d399"/><rect x="320" y="58" width="10" height="32" fill="#f87171"/>
+                        <rect x="360" y="38" width="10" height="52" fill="#34d399"/><rect x="400" y="50" width="10" height="40" fill="#34d399"/>
+                        <rect x="440" y="60" width="10" height="30" fill="#f87171"/><rect x="480" y="42" width="10" height="48" fill="#34d399"/>
+                        <rect x="520" y="35" width="10" height="55" fill="#34d399"/><rect x="560" y="55" width="10" height="35" fill="#f87171"/>
+                        <rect x="600" y="40" width="10" height="50" fill="#34d399"/><rect x="640" y="30" width="10" height="60" fill="#34d399"/>
+                        <rect x="680" y="52" width="10" height="38" fill="#f87171"/><rect x="720" y="36" width="10" height="54" fill="#34d399"/>
+                        <rect x="760" y="28" width="10" height="62" fill="#34d399"/><rect x="800" y="50" width="10" height="40" fill="#f87171"/>
+                      </g>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Replay bar -->
+              <div class="replay">
+                <span style="font-family:var(--mono);font-size:11px;color:var(--muted)">REPLAY</span>
+                <div class="rbtn">⏮</div><div class="rbtn">◀</div><div class="rbtn" style="color:var(--accent)">▶</div><div class="rbtn">▶▶</div>
+                <div class="track"><div class="fill"></div><div class="knob"></div></div>
+                <span style="font-family:var(--mono);font-size:12px;color:var(--muted)">bar 186 / 300 · 1×</span>
+              </div>
+            </section>
+          </div>
+          <div class="hint">Mockup · chart UI with watchlist categories, timeframes, indicators, volume &amp; bar replay.</div>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

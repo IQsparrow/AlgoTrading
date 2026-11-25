@@ -1,0 +1,318 @@
+"""Core ORM models for M1 (users, accounts, risk profiles, instruments).
+
+Full ERD is in docs/04_DATABASE_ERD.md. Later milestones add candles, strategies,
+orders, executions, positions, ledger, backtests, etc.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base, TimestampMixin, UUIDMixin
+
+MONEY = Numeric(20, 6)  # Decimal money — never float (D8)
+VOLUME = Numeric(24, 6)  # Traded quantity / open interest
+
+
+class User(UUIDMixin, TimestampMixin, Base):
+    __tablename__ = "users"
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    accounts: Mapped[list["Account"]] = relationship(back_populates="user")
+
+
+class RiskProfile(UUIDMixin, TimestampMixin, Base):
+    __tablename__ = "risk_profiles"
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"))
+    max_order_qty: Mapped[int] = mapped_column(default=1000)
+    max_notional: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("1000000"))
+    max_open_positions: Mapped[int] = mapped_column(default=10)
+    max_trade_loss: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("5000"))
+    max_daily_loss: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("20000"))
+    kill_switch: Mapped[bool] = mapped_column(Boolean, default=False)
+    version: Mapped[int] = mapped_column(default=1)
+
+
+class Account(UUIDMixin, TimestampMixin, Base):
+    __tablename__ = "accounts"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str] = mapped_column(String(120))
+    market: Mapped[str] = mapped_column(String(10), default="IN")
+    mode: Mapped[str] = mapped_column(String(20), default="paper")  # paper only in Phase 1
+    base_currency: Mapped[str] = mapped_column(String(8), default="INR")
+    capital_allocation: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("100000"))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    user: Mapped[User] = relationship(back_populates="accounts")
+
+
+class Instrument(UUIDMixin, TimestampMixin, Base):
+    __tablename__ = "instruments"
+    symbol: Mapped[str] = mapped_column(String(50), index=True)
+    exchange: Mapped[str] = mapped_column(String(10), default="NSE")
+    segment: Mapped[str] = mapped_column(String(10), default="EQ")  # EQ/IDX/FUT/OPT
+    name: Mapped[str] = mapped_column(String(120), default="")
+    isin: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    lot_size: Mapped[int] = mapped_column(default=1)
+    tick_size: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0.05"))
+    instrument_token: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # F&O fields (nullable until Phase 1b)
+    underlying_symbol: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    expiry_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    strike: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    option_type: Mapped[str | None] = mapped_column(String(2), nullable=True)  # CE/PE
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # "" for instruments that predate Phase 1b; "synthetic" for generated F&O contracts (D53).
+    data_source: Mapped[str] = mapped_column(String(16), default="")
+
+
+class Candle(UUIDMixin, Base):
+    __tablename__ = "candles"
+    __table_args__ = (
+        UniqueConstraint("instrument_id", "timeframe", "ts_utc", name="uq_candles_bar"),
+    )
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), index=True)
+    timeframe: Mapped[str] = mapped_column(String(4))  # 1m,3m,5m,15m,30m,60m,1d
+    ts_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # bar open time, UTC
+    open: Mapped[Decimal] = mapped_column(MONEY)
+    high: Mapped[Decimal] = mapped_column(MONEY)
+    low: Mapped[Decimal] = mapped_column(MONEY)
+    close: Mapped[Decimal] = mapped_column(MONEY)
+    volume: Mapped[Decimal] = mapped_column(VOLUME)
+    open_interest: Mapped[Decimal | None] = mapped_column(VOLUME, nullable=True)
+    quality_flags: Mapped[str] = mapped_column(String(64), default="")  # comma-separated, e.g. GAP
+
+
+class IngestionJob(UUIDMixin, TimestampMixin, Base):
+    __tablename__ = "ingestion_jobs"
+    source: Mapped[str] = mapped_column(String(32))  # csv (more adapters later)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"))
+    timeframe: Mapped[str] = mapped_column(String(4))
+    from_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    to_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16))  # SUCCEEDED / FAILED
+    rows_ingested: Mapped[int] = mapped_column(default=0)
+    quality_report_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class Strategy(UUIDMixin, TimestampMixin, Base):
+    """A named strategy owned by a user. Its rules live in immutable `StrategyVersion` rows (docs/04)."""
+
+    __tablename__ = "strategies"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(String(500), default="")
+
+
+class StrategyVersion(UUIDMixin, TimestampMixin, Base):
+    """Immutable, validated DSL snapshot. The API never updates a row; a change creates a new version."""
+
+    __tablename__ = "strategy_versions"
+    __table_args__ = (UniqueConstraint("strategy_id", "version_int", name="uq_strategy_version"),)
+    strategy_id: Mapped[str] = mapped_column(ForeignKey("strategies.id"), index=True)
+    version_int: Mapped[int] = mapped_column()
+    dsl_json: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    dsl_schema_version: Mapped[str] = mapped_column(String(8))
+    validated: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class BacktestRun(UUIDMixin, TimestampMixin, Base):
+    """One synchronous backtest over a strategy version. Immutable once stored (docs/04 backtest_runs).
+
+    Only successful runs are stored. A refused run (quality gate, unsupported scope) is returned as an
+    error and leaves no row. `result_sha256` hashes `report_json`; equal inputs must give an equal hash.
+    """
+
+    __tablename__ = "backtest_runs"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"), index=True)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), index=True)
+    timeframe: Mapped[str] = mapped_column(String(4))
+    from_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    to_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), default="SUCCEEDED")
+    cost_model_json: Mapped[dict] = mapped_column(JSON)
+    config_json: Mapped[dict] = mapped_column(JSON)
+    data_snapshot_json: Mapped[dict] = mapped_column(JSON)
+    report_json: Mapped[dict] = mapped_column(JSON)
+    result_sha256: Mapped[str] = mapped_column(String(64))
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class BacktestMetric(UUIDMixin, Base):
+    __tablename__ = "backtest_metrics"
+    run_id: Mapped[str] = mapped_column(ForeignKey("backtest_runs.id"), unique=True)
+    net_return: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    cagr: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    max_drawdown: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    win_rate: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    profit_factor: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    expectancy: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    avg_win: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    avg_loss: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    payoff_ratio: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    exposure: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    turnover: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    sharpe_like: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    metrics_json: Mapped[dict] = mapped_column(JSON)
+
+
+class BacktestTrade(UUIDMixin, Base):
+    __tablename__ = "backtest_trades"
+    run_id: Mapped[str] = mapped_column(ForeignKey("backtest_runs.id"), index=True)
+    seq: Mapped[int] = mapped_column()
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"))
+    side: Mapped[str] = mapped_column(String(4), default="BUY")  # long-only in M5
+    qty: Mapped[int] = mapped_column()
+    entry_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    entry_price: Mapped[Decimal] = mapped_column(MONEY)
+    exit_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    exit_price: Mapped[Decimal] = mapped_column(MONEY)
+    exit_reason: Mapped[str] = mapped_column(String(64))
+    gross_pnl: Mapped[Decimal] = mapped_column(MONEY)
+    costs: Mapped[Decimal] = mapped_column(MONEY)
+    pnl: Mapped[Decimal] = mapped_column(MONEY)  # net of costs
+    mae: Mapped[Decimal] = mapped_column(MONEY)
+    mfe: Mapped[Decimal] = mapped_column(MONEY)
+    costs_json: Mapped[dict] = mapped_column(JSON)
+
+
+# ---------------------------------------------------------------------------
+# Paper trading (M6, docs/04, docs/07 Part B). Append-only where noted; rows are never edited to fix history.
+# ---------------------------------------------------------------------------
+
+
+class PaperDeployment(UUIDMixin, TimestampMixin, Base):
+    """A strategy version running in paper mode on one instrument of one account.
+
+    `engine_state_json` holds the engine cursor, pending order, open position, and daily P&L, so a
+    restart resumes exactly where the last step stopped.
+    """
+
+    __tablename__ = "paper_deployments"
+    __table_args__ = (UniqueConstraint("account_id", "instrument_id", name="uq_paper_deployment_account_instrument"),)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"), index=True)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), index=True)
+    mode: Mapped[str] = mapped_column(String(20), default="paper")
+    timeframe: Mapped[str] = mapped_column(String(4))
+    from_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    slippage_bps: Mapped[Decimal] = mapped_column(MONEY)
+    cost_model_id: Mapped[str] = mapped_column(String(64))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    engine_state_json: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    # specific = this instrument; continuous = stitch the underlying's futures (1b-a).
+    contract_mode: Mapped[str] = mapped_column(String(16), default="specific")
+    lots_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class Order(UUIDMixin, TimestampMixin, Base):
+    __tablename__ = "orders"
+    __table_args__ = (UniqueConstraint("idempotency_key", name="uq_orders_idempotency_key"),)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    deployment_id: Mapped[str | None] = mapped_column(ForeignKey("paper_deployments.id"), nullable=True, index=True)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"))
+    mode: Mapped[str] = mapped_column(String(20), default="paper")
+    side: Mapped[str] = mapped_column(String(4))
+    order_type: Mapped[str] = mapped_column(String(10), default="MARKET")
+    qty: Mapped[int] = mapped_column(Integer)
+    ref_price: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    status: Mapped[str] = mapped_column(String(16))  # FILLED / REJECTED
+    reason: Mapped[str] = mapped_column(String(255), default="")
+    decided_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    idempotency_key: Mapped[str] = mapped_column(String(160))
+
+
+class OrderEvent(Base):
+    """Append-only order lifecycle log (CREATED, RISK_APPROVED, RISK_REJECTED, FILLED)."""
+
+    __tablename__ = "order_events"
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id"), index=True)
+    event_type: Mapped[str] = mapped_column(String(24))
+    payload_json: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    ts_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Execution(Base):
+    """Append-only fill record. Positions and cash are rebuilt from these rows in reconciliation."""
+
+    __tablename__ = "executions"
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id"), index=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"))
+    side: Mapped[str] = mapped_column(String(4))
+    qty: Mapped[int] = mapped_column(Integer)
+    # Margin blocked on an opening fill, released on the closing fill. 0 for notional (equity) fills.
+    margin: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    cash_model: Mapped[str] = mapped_column(String(16), default="notional")  # notional | margin
+    price: Mapped[Decimal] = mapped_column(MONEY)
+    fee: Mapped[Decimal] = mapped_column(MONEY)
+    ts_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Position(UUIDMixin, TimestampMixin, Base):
+    __tablename__ = "positions"
+    __table_args__ = (UniqueConstraint("account_id", "instrument_id", name="uq_position_account_instrument"),)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"))
+    net_qty: Mapped[int] = mapped_column(Integer, default=0)
+    avg_price: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    realized_pnl: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+
+
+class CashLedger(Base):
+    """Append-only cash movements. Each row carries the running balance after it."""
+
+    __tablename__ = "cash_ledger"
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    entry_type: Mapped[str] = mapped_column(String(16))  # ADJUST / TRADE / FEE
+    amount: Mapped[Decimal] = mapped_column(MONEY)
+    balance_after: Mapped[Decimal] = mapped_column(MONEY)
+    ref_order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.id"), nullable=True)
+    ts_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RiskEvent(Base):
+    """Append-only risk and data-quality decisions (REJECT, HALT, INFO)."""
+
+    __tablename__ = "risk_events"
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), index=True)
+    deployment_id: Mapped[str | None] = mapped_column(ForeignKey("paper_deployments.id"), nullable=True)
+    order_id: Mapped[str | None] = mapped_column(ForeignKey("orders.id"), nullable=True)
+    rule: Mapped[str] = mapped_column(String(40))
+    decision: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str] = mapped_column(String(255))
+    ts_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class InstrumentLotSize(UUIDMixin, TimestampMixin, Base):
+    """Lot size history. Sizing uses the row effective on the trade date, never a later revision (D55)."""
+
+    __tablename__ = "instrument_lot_sizes"
+    __table_args__ = (
+        UniqueConstraint("underlying_symbol", "instrument_id", "effective_from", name="uq_lot_size_as_of"),
+    )
+    underlying_symbol: Mapped[str] = mapped_column(String(50))
+    instrument_id: Mapped[str] = mapped_column(String(64), default="")  # "" = underlying-level row
+    effective_from: Mapped[date] = mapped_column(Date)
+    lot_size: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(32), default="synthetic")
+
+
+class InstrumentMasterSnapshot(UUIDMixin, TimestampMixin, Base):
+    """One captured instrument-master file. Daily self-capture starts here (docs/15, D54)."""
+
+    __tablename__ = "instrument_master_snapshots"
+    __table_args__ = (UniqueConstraint("snapshot_date", "source", name="uq_snapshot_date_source"),)
+    snapshot_date: Mapped[date] = mapped_column(Date)
+    source: Mapped[str] = mapped_column(String(32))
+    sha256: Mapped[str] = mapped_column(String(64))
+    row_count: Mapped[int] = mapped_column(Integer)

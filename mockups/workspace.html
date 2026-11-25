@@ -1,0 +1,249 @@
+<!doctype html>
+<!--
+  MOCKUP ONLY — standalone design preview. NOT part of the app source.
+  In-app "workspace" dashboard — the logged-in experience.
+  Open directly in a browser to verify the look & feel.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quantis · Workspace</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #07090e; --bg-soft: #0b0f17; --panel: #0f1420; --panel-2: #131a28;
+        --border: #1c2535; --border-soft: #161e2c;
+        --text: #e7ecf3; --muted: #8a94a6; --muted-2: #5e6878;
+        --accent: #5eead4; --accent-2: #a78bfa; --accent-glow: rgba(94,234,212,0.18);
+        --up: #34d399; --down: #f87171; --warn: #fbbf24;
+        --display: "Space Grotesk", system-ui, sans-serif;
+        --body: "Inter", system-ui, sans-serif;
+        --mono: "JetBrains Mono", ui-monospace, monospace;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body { background: var(--bg); color: var(--text); font-family: var(--body); -webkit-font-smoothing: antialiased; }
+      a { color: inherit; text-decoration: none; }
+
+      .app { display: grid; grid-template-columns: 240px 1fr; height: 100vh; }
+
+      /* ---------- Sidebar ---------- */
+      .side { border-right: 1px solid var(--border-soft); background: var(--bg-soft); display: flex; flex-direction: column; padding: 16px 12px; }
+      .logo { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 700; font-size: 17px; padding: 6px 8px 18px; }
+      .logo .mark { width: 24px; height: 24px; border-radius: 7px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 0 16px var(--accent-glow); position: relative; }
+      .logo .mark::after { content: ""; position: absolute; inset: 6px; border-radius: 3px; background: var(--bg); }
+      .nav-group { font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; color: var(--muted-2); text-transform: uppercase; padding: 14px 10px 6px; }
+      .nav-item { display: flex; align-items: center; gap: 11px; padding: 9px 10px; border-radius: 9px; color: var(--muted); font-size: 14px; font-weight: 500; cursor: pointer; transition: all .14s; }
+      .nav-item:hover { color: var(--text); background: var(--panel); }
+      .nav-item.active { color: var(--text); background: var(--panel-2); box-shadow: inset 2px 0 0 var(--accent); }
+      .nav-item .ic { width: 18px; text-align: center; opacity: 0.9; }
+      .side-foot { margin-top: auto; padding: 10px; border-top: 1px solid var(--border-soft); display: flex; align-items: center; gap: 10px; }
+      .avatar { width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, var(--accent-2), var(--accent)); }
+      .side-foot .who { font-size: 13px; } .side-foot .who small { display: block; color: var(--muted); font-size: 11px; }
+
+      /* ---------- Main ---------- */
+      .main { display: flex; flex-direction: column; min-width: 0; }
+      .topbar { height: 60px; border-bottom: 1px solid var(--border-soft); display: flex; align-items: center; gap: 16px; padding: 0 22px; background: var(--bg-soft); }
+      .topbar h1 { font-family: var(--display); font-size: 18px; font-weight: 600; }
+      .pill { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; padding: 4px 10px; border-radius: 999px; font-weight: 600; }
+      .pill-paper { color: var(--accent); background: rgba(94,234,212,0.1); border: 1px solid rgba(94,234,212,0.3); }
+      .pill-open { color: var(--up); background: rgba(52,211,153,0.1); border: 1px solid rgba(52,211,153,0.3); }
+      .topbar .spacer { margin-left: auto; }
+      .search { background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; color: var(--text); font: inherit; font-size: 13px; width: 220px; }
+      .btn { font-family: var(--body); font-weight: 600; font-size: 13px; padding: 8px 14px; border-radius: 9px; cursor: pointer; border: 1px solid var(--border); background: var(--panel); color: var(--text); transition: all .14s; }
+      .btn:hover { border-color: #2a3650; background: var(--panel-2); }
+      .btn-danger { color: var(--down); border-color: rgba(248,113,113,0.4); background: rgba(248,113,113,0.08); }
+      .btn-danger:hover { background: rgba(248,113,113,0.16); }
+      .btn-primary { border: none; color: #04221d; font-weight: 700; background: linear-gradient(135deg, var(--accent), #6ee7d8); }
+
+      .content { padding: 22px; overflow-y: auto; }
+
+      /* ---------- KPI row ---------- */
+      .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 18px; }
+      .kpi { border: 1px solid var(--border); border-radius: 14px; padding: 18px; background: linear-gradient(180deg, var(--panel), var(--bg-soft)); }
+      .kpi .label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; color: var(--muted); text-transform: uppercase; }
+      .kpi .num { font-family: var(--display); font-weight: 700; font-size: 28px; margin: 10px 0 4px; letter-spacing: -0.02em; }
+      .kpi .delta { font-family: var(--mono); font-size: 12px; }
+      .kpi .delta.up { color: var(--up); } .kpi .delta.down { color: var(--down); }
+
+      /* ---------- Panel grid ---------- */
+      .panels { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
+      .panel { border: 1px solid var(--border); border-radius: 14px; background: var(--panel); overflow: hidden; }
+      .panel-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border-soft); }
+      .panel-head h3 { font-family: var(--display); font-size: 15px; font-weight: 600; }
+      .panel-head .q { color: var(--muted); font-size: 12px; }
+      .tabs { margin-left: auto; display: flex; gap: 4px; }
+      .tab { font-size: 12px; padding: 5px 11px; border-radius: 7px; color: var(--muted); cursor: pointer; border: 1px solid transparent; }
+      .tab.active { color: var(--text); background: var(--panel-2); border-color: var(--border); }
+      .panel-body { padding: 18px; }
+
+      .chart-fake { height: 280px; border-radius: 10px; position: relative; overflow: hidden; border: 1px solid var(--border-soft); background: linear-gradient(transparent 0, transparent 97%, var(--border-soft) 97%) 0 0/100% 46px, var(--bg-soft); }
+      .chart-fake svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .legend { position: absolute; top: 10px; left: 12px; font-family: var(--mono); font-size: 11px; color: var(--muted); display: flex; gap: 12px; }
+      .legend .up { color: var(--up); } .legend .ac { color: var(--accent); }
+
+      /* ---------- OI-style list ---------- */
+      .lrow { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; font-family: var(--mono); font-size: 13px; padding: 10px 0; border-bottom: 1px dashed var(--border-soft); }
+      .lrow:last-child { border-bottom: none; }
+      .lrow .sym { color: var(--text); font-weight: 600; }
+      .lrow .v.up { color: var(--up); } .lrow .v.down { color: var(--down); }
+      .tag { font-size: 10px; padding: 3px 8px; border-radius: 6px; font-weight: 600; text-align: center; }
+      .tag.up { color: var(--up); background: rgba(52,211,153,0.12); }
+      .tag.down { color: var(--down); background: rgba(248,113,113,0.12); }
+
+      /* ---------- Table ---------- */
+      table { width: 100%; border-collapse: collapse; }
+      th { text-align: left; font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 0 0 12px; font-weight: 600; }
+      td { padding: 11px 0; font-size: 13px; border-top: 1px solid var(--border-soft); font-family: var(--mono); }
+      td.name { font-family: var(--body); color: var(--text); font-weight: 600; }
+      td.up { color: var(--up); } td.down { color: var(--down); }
+      .chip { font-size: 10px; padding: 3px 8px; border-radius: 6px; font-weight: 600; }
+      .chip.long { color: var(--up); background: rgba(52,211,153,0.12); }
+      .chip.short { color: var(--down); background: rgba(248,113,113,0.12); }
+
+      .full { grid-column: 1 / -1; margin-top: 16px; }
+
+      /* ---------- Toast / dialog ---------- */
+      .dialog-wrap { position: fixed; inset: 0; background: rgba(4,6,10,0.6); backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 100; }
+      .dialog { width: 420px; border: 1px solid rgba(248,113,113,0.4); border-radius: 16px; background: var(--panel); padding: 26px; box-shadow: 0 40px 100px -30px rgba(0,0,0,0.9); }
+      .dialog h3 { font-family: var(--display); font-size: 18px; margin-bottom: 8px; }
+      .dialog p { color: var(--muted); font-size: 14px; margin-bottom: 22px; }
+      .dialog .actions { display: flex; gap: 10px; justify-content: flex-end; }
+      .hint { text-align: center; color: var(--muted-2); font-size: 12px; padding: 24px 0 8px; font-family: var(--mono); }
+
+      @media (max-width: 920px) { .app { grid-template-columns: 1fr; } .side { display: none; } .kpis { grid-template-columns: 1fr 1fr; } .panels { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <!-- SIDEBAR -->
+      <aside class="side">
+        <div class="logo"><span class="mark"></span> Quantis</div>
+        <div class="nav-group">Trade</div>
+        <div class="nav-item active"><span class="ic">▣</span> Dashboard</div>
+        <div class="nav-item"><span class="ic">∿</span> Charts</div>
+        <a class="nav-item" href="options.html"><span class="ic">⛓</span> Options / F&amp;O</a>
+        <div class="nav-group">Global-Sim</div>
+        <a class="nav-item" href="forex.html"><span class="ic">🌐</span> Forex</a>
+        <div class="nav-group">Build &amp; test</div>
+        <div class="nav-item"><span class="ic">▦</span> Strategy Studio</div>
+        <div class="nav-group">Analyse</div>
+        <div class="nav-item"><span class="ic">↻</span> Backtests</div>
+        <div class="nav-item"><span class="ic">◎</span> Paper Trading</div>
+        <div class="nav-item"><span class="ic">▤</span> Ledger</div>
+        <div class="nav-group">System</div>
+        <div class="nav-item"><span class="ic">⛉</span> Risk Engine</div>
+        <div class="nav-item"><span class="ic">⚙</span> Settings</div>
+        <div class="side-foot">
+          <span class="avatar"></span>
+          <span class="who">Ragul<small>Paper account</small></span>
+        </div>
+      </aside>
+
+      <!-- MAIN -->
+      <main class="main">
+        <header class="topbar">
+          <h1>Dashboard</h1>
+          <span class="pill pill-paper">PAPER</span>
+          <span class="pill pill-open">MARKET OPEN · 14:22 IST</span>
+          <span class="spacer"></span>
+          <input class="search" placeholder="Search instruments…" />
+          <button class="btn btn-danger" onclick="document.getElementById('kill').style.display='grid'">Kill switch</button>
+          <button class="btn btn-primary">New strategy</button>
+        </header>
+
+        <div class="content">
+          <!-- KPIs -->
+          <div class="kpis">
+            <div class="kpi"><div class="label">Equity</div><div class="num">₹10,24,310</div><div class="delta up">▲ +₹11,690 today</div></div>
+            <div class="kpi"><div class="label">Day P&amp;L</div><div class="num" style="color:var(--up)">+₹11,690</div><div class="delta up">▲ +1.15%</div></div>
+            <div class="kpi"><div class="label">Open positions</div><div class="num">6</div><div class="delta">4 long · 2 short</div></div>
+            <div class="kpi"><div class="label">Win rate (30d)</div><div class="num">58.3%</div><div class="delta up">▲ +2.1% vs prev</div></div>
+          </div>
+
+          <!-- PANELS -->
+          <div class="panels">
+            <!-- Chart -->
+            <div class="panel">
+              <div class="panel-head">
+                <h3>NIFTY 50</h3><span class="q">EMA-cross + RSI · 15m</span>
+                <div class="tabs"><span class="tab">5m</span><span class="tab active">15m</span><span class="tab">1h</span><span class="tab">1d</span></div>
+              </div>
+              <div class="panel-body">
+                <div class="chart-fake">
+                  <div class="legend"><span class="ac">EMA 20</span><span>EMA 50</span><span class="up">Signal: LONG</span></div>
+                  <svg viewBox="0 0 700 280" preserveAspectRatio="none">
+                    <defs>
+                      <linearGradient id="g" x1="0" x2="0" y1="0" y2="1">
+                        <stop offset="0" stop-color="#5eead4" stop-opacity="0.3"/>
+                        <stop offset="1" stop-color="#5eead4" stop-opacity="0"/>
+                      </linearGradient>
+                    </defs>
+                    <path d="M0,220 C90,200 140,240 200,180 C260,120 330,200 400,120 C470,55 540,110 620,60 L700,40 L700,280 L0,280 Z" fill="url(#g)"/>
+                    <path d="M0,220 C90,200 140,240 200,180 C260,120 330,200 400,120 C470,55 540,110 620,60 L700,40" fill="none" stroke="#5eead4" stroke-width="2.5"/>
+                    <path d="M0,235 C90,225 140,230 200,210 C260,190 330,205 400,165 C470,120 540,145 620,110 L700,95" fill="none" stroke="#a78bfa" stroke-width="1.8" stroke-dasharray="5 4" opacity="0.8"/>
+                  </svg>
+                </div>
+              </div>
+            </div>
+
+            <!-- Top movers (OI-style list) -->
+            <div class="panel">
+              <div class="panel-head">
+                <h3>Top movers</h3>
+                <div class="tabs"><span class="tab active">Gainers</span><span class="tab">Losers</span></div>
+              </div>
+              <div class="panel-body">
+                <div class="lrow"><span class="sym">ADANIENT</span><span class="v up">+4.82%</span><span class="tag up">LONG</span></div>
+                <div class="lrow"><span class="sym">TATASTEEL</span><span class="v up">+3.11%</span><span class="tag up">LONG</span></div>
+                <div class="lrow"><span class="sym">RELIANCE</span><span class="v up">+1.94%</span><span class="tag up">LONG</span></div>
+                <div class="lrow"><span class="sym">INFY</span><span class="v down">−1.22%</span><span class="tag down">SHORT</span></div>
+                <div class="lrow"><span class="sym">WIPRO</span><span class="v down">−2.07%</span><span class="tag down">SHORT</span></div>
+                <div class="lrow"><span class="sym">HINDUNILVR</span><span class="v down">−2.64%</span><span class="tag down">SHORT</span></div>
+              </div>
+            </div>
+
+            <!-- Positions table (full width) -->
+            <div class="panel full">
+              <div class="panel-head">
+                <h3>Positions &amp; orders</h3>
+                <div class="tabs"><span class="tab active">Open positions</span><span class="tab">Orders</span><span class="tab">Ledger</span></div>
+              </div>
+              <div class="panel-body">
+                <table>
+                  <thead><tr><th>Instrument</th><th>Side</th><th>Qty</th><th>Avg price</th><th>LTP</th><th>P&amp;L</th><th>Strategy</th></tr></thead>
+                  <tbody>
+                    <tr><td class="name">RELIANCE</td><td><span class="chip long">LONG</span></td><td>50</td><td>2,841.20</td><td>2,925.60</td><td class="up">+₹4,220</td><td>EMA-cross</td></tr>
+                    <tr><td class="name">HDFCBANK</td><td><span class="chip long">LONG</span></td><td>80</td><td>1,612.00</td><td>1,635.40</td><td class="up">+₹1,872</td><td>RSI-pullback</td></tr>
+                    <tr><td class="name">NIFTY 25JAN FUT</td><td><span class="chip long">LONG</span></td><td>50</td><td>21,180.00</td><td>21,311.00</td><td class="up">+₹6,550</td><td>Breakout</td></tr>
+                    <tr><td class="name">INFY</td><td><span class="chip short">SHORT</span></td><td>60</td><td>1,498.50</td><td>1,514.00</td><td class="down">−₹930</td><td>Mean-revert</td></tr>
+                    <tr><td class="name">WIPRO</td><td><span class="chip short">SHORT</span></td><td>120</td><td>452.10</td><td>461.40</td><td class="down">−₹1,116</td><td>Mean-revert</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="hint">Mockup · composable panels — arrange the views you need side by side.</div>
+        </div>
+      </main>
+    </div>
+
+    <!-- KILL SWITCH DIALOG (demo) -->
+    <div class="dialog-wrap" id="kill" style="display:none">
+      <div class="dialog">
+        <h3 style="color:var(--down)">Trigger kill switch?</h3>
+        <p>This immediately halts all strategies and cancels working paper orders. Open positions stay as-is. You can resume manually afterwards.</p>
+        <div class="actions">
+          <button class="btn" onclick="document.getElementById('kill').style.display='none'">Cancel</button>
+          <button class="btn btn-danger" onclick="document.getElementById('kill').style.display='none'">Halt everything</button>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

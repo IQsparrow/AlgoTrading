@@ -1,0 +1,193 @@
+<!doctype html>
+<!-- MOCKUP ONLY — Intraday trade terminal. Not app source. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quantis · Intraday Terminal</title>
+    <link rel="stylesheet" href="shared.css" />
+    <style>
+      .term { display: grid; grid-template-columns: 1fr 320px; gap: 16px; height: 100%; }
+      .term-left { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+      .mdepth { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border-soft); border-radius: 10px; overflow: hidden; }
+      .mdepth > div { background: var(--panel); padding: 10px 14px; }
+      .depth-row { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 12px; padding: 4px 0; position: relative; }
+      .depth-row .bar { position: absolute; top: 0; bottom: 0; opacity: 0.12; }
+      .depth-row.bid .bar { right: 0; background: var(--up); }
+      .depth-row.ask .bar { left: 0; background: var(--down); }
+      .depth-row .px { position: relative; z-index: 1; }
+      .depth-row.bid .px { color: var(--up); } .depth-row.ask .px { color: var(--down); }
+      .depth-head { font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; color: var(--muted); text-transform: uppercase; display: flex; justify-content: space-between; margin-bottom: 6px; }
+
+      /* Order ticket */
+      .ticket { border: 1px solid var(--border); border-radius: 14px; background: var(--panel); padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+      .ticket .sym { font-family: var(--display); font-weight: 700; font-size: 18px; }
+      .field { display: flex; flex-direction: column; gap: 6px; }
+      .field label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+      .field input, .field select { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px; color: var(--text); font-size: 14px; }
+      .f2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .prod-row { display: flex; gap: 8px; }
+      .prod { flex: 1; text-align: center; font-size: 12px; font-weight: 600; padding: 8px; border-radius: 8px; border: 1px solid var(--border); color: var(--muted); cursor: pointer; }
+      .prod.active { color: var(--text); background: var(--panel-2); border-color: var(--accent); box-shadow: inset 0 0 0 1px rgba(94,234,212,0.3); }
+      .summary { font-family: var(--mono); font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; padding: 10px 0; border-top: 1px dashed var(--border-soft); }
+      .summary b { color: var(--text); }
+      .place { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .place .btn { padding: 12px; font-size: 14px; }
+
+      .mini-kpis { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; }
+      .mini-kpi { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--panel); }
+      .mini-kpi .l { font-family: var(--mono); font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+      .mini-kpi .v { font-family: var(--display); font-weight: 700; font-size: 18px; margin-top: 4px; }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="side">
+        <div class="logo"><span class="mark"></span> Quantis</div>
+        <div class="nav-group">Trade</div>
+        <a class="nav-item" href="workspace.html"><span class="ic">▣</span> Dashboard</a>
+        <a class="nav-item" href="charts.html"><span class="ic">∿</span> Charts</a>
+        <a class="nav-item active" href="intraday.html"><span class="ic">⚡</span> Intraday Terminal</a>
+        <a class="nav-item" href="options.html"><span class="ic">⛓</span> Options / F&amp;O</a>
+        <div class="nav-group">Global-Sim</div>
+        <a class="nav-item" href="forex.html"><span class="ic">🌐</span> Forex</a>
+        <div class="nav-group">Build &amp; test</div>
+        <a class="nav-item" href="studio.html"><span class="ic">▦</span> Strategy Studio</a>
+        <div class="nav-group">Analyse</div>
+        <a class="nav-item" href="backtest.html"><span class="ic">↻</span> Backtests</a>
+        <a class="nav-item" href="workspace.html"><span class="ic">◎</span> Paper Trading</a>
+        <div class="nav-group">System</div>
+        <a class="nav-item" href="#"><span class="ic">⛉</span> Risk Engine</a>
+        <a class="nav-item" href="#"><span class="ic">⚙</span> Settings</a>
+        <div class="side-foot"><span class="avatar"></span><span class="who">Ragul<small>Paper account</small></span></div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <h1>Intraday Terminal</h1>
+          <span class="pill pill-paper">PAPER</span>
+          <span class="pill pill-intraday">INTRADAY · MIS</span>
+          <span class="pill pill-open">AUTO SQUARE-OFF 15:15</span>
+          <span class="spacer"></span>
+          <button class="btn btn-danger">Square off all</button>
+        </header>
+
+        <div class="content">
+          <div class="mini-kpis" style="margin-bottom:16px">
+            <div class="mini-kpi"><div class="l">Realised P&amp;L</div><div class="v up">+₹8,120</div></div>
+            <div class="mini-kpi"><div class="l">Unrealised P&amp;L</div><div class="v up">+₹3,570</div></div>
+            <div class="mini-kpi"><div class="l">Margin used</div><div class="v">₹2,14,500</div></div>
+            <div class="mini-kpi"><div class="l">Margin available</div><div class="v">₹5,85,500</div></div>
+          </div>
+
+          <div class="term">
+            <!-- LEFT: chart + depth + positions -->
+            <div class="term-left">
+              <div class="panel">
+                <div class="panel-head"><h3>RELIANCE</h3><span class="q">NSE · 2,925.60 <span class="up">+1.94%</span></span>
+                  <div class="tabs right"><span class="tab">1m</span><span class="tab active">5m</span><span class="tab">15m</span></div>
+                </div>
+                <div class="panel-body" style="padding:0">
+                  <div class="chart-fake" style="height:240px;border:none">
+                    <div class="legend"><span class="ac">VWAP</span><span class="up">LONG 50 @ 2,841.20</span></div>
+                    <svg viewBox="0 0 800 240" preserveAspectRatio="none">
+                      <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5eead4" stop-opacity="0.28"/><stop offset="1" stop-color="#5eead4" stop-opacity="0"/></linearGradient></defs>
+                      <path d="M0,190 C100,170 160,200 240,150 C320,100 400,160 480,90 C560,40 640,80 720,50 L800,35 L800,240 L0,240 Z" fill="url(#g)"/>
+                      <path d="M0,190 C100,170 160,200 240,150 C320,100 400,160 480,90 C560,40 640,80 720,50 L800,35" fill="none" stroke="#5eead4" stroke-width="2.4"/>
+                      <line x1="0" y1="200" x2="800" y2="140" stroke="#fbbf24" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.8"/>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Market depth -->
+              <div class="panel">
+                <div class="panel-head"><h3>Market depth</h3><span class="q">Bid / Ask · 5 levels</span></div>
+                <div class="panel-body">
+                  <div class="mdepth">
+                    <div>
+                      <div class="depth-head"><span>Qty</span><span>Bid</span></div>
+                      <div class="depth-row bid"><span class="bar" style="width:80%"></span><span class="px">450</span><span class="px">2,925.40</span></div>
+                      <div class="depth-row bid"><span class="bar" style="width:60%"></span><span class="px">320</span><span class="px">2,925.20</span></div>
+                      <div class="depth-row bid"><span class="bar" style="width:45%"></span><span class="px">210</span><span class="px">2,925.00</span></div>
+                      <div class="depth-row bid"><span class="bar" style="width:30%"></span><span class="px">140</span><span class="px">2,924.80</span></div>
+                      <div class="depth-row bid"><span class="bar" style="width:20%"></span><span class="px">90</span><span class="px">2,924.60</span></div>
+                    </div>
+                    <div>
+                      <div class="depth-head"><span>Ask</span><span>Qty</span></div>
+                      <div class="depth-row ask"><span class="bar" style="width:70%"></span><span class="px">2,925.60</span><span class="px">380</span></div>
+                      <div class="depth-row ask"><span class="bar" style="width:55%"></span><span class="px">2,925.80</span><span class="px">290</span></div>
+                      <div class="depth-row ask"><span class="bar" style="width:40%"></span><span class="px">2,926.00</span><span class="px">180</span></div>
+                      <div class="depth-row ask"><span class="bar" style="width:28%"></span><span class="px">2,926.20</span><span class="px">120</span></div>
+                      <div class="depth-row ask"><span class="bar" style="width:18%"></span><span class="px">2,926.40</span><span class="px">75</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Positions / orders -->
+              <div class="panel">
+                <div class="panel-head"><h3>Positions &amp; orders</h3>
+                  <div class="tabs right"><span class="tab active">Positions</span><span class="tab">Open orders</span><span class="tab">Executed</span></div>
+                </div>
+                <div class="panel-body">
+                  <table>
+                    <thead><tr><th>Instrument</th><th>Product</th><th>Side</th><th>Qty</th><th>Avg</th><th>LTP</th><th>P&amp;L</th><th></th></tr></thead>
+                    <tbody>
+                      <tr><td class="name">RELIANCE</td><td>MIS</td><td><span class="chip long">BUY</span></td><td>50</td><td>2,841.20</td><td>2,925.60</td><td class="up">+₹4,220</td><td><button class="btn btn-sm">Exit</button></td></tr>
+                      <tr><td class="name">HDFCBANK</td><td>MIS</td><td><span class="chip long">BUY</span></td><td>80</td><td>1,612.00</td><td>1,635.40</td><td class="up">+₹1,872</td><td><button class="btn btn-sm">Exit</button></td></tr>
+                      <tr><td class="name">INFY</td><td>MIS</td><td><span class="chip short">SELL</span></td><td>60</td><td>1,498.50</td><td>1,514.00</td><td class="down">−₹930</td><td><button class="btn btn-sm">Exit</button></td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <!-- RIGHT: order ticket -->
+            <aside>
+              <div class="ticket">
+                <div style="display:flex;align-items:center;justify-content:space-between">
+                  <span class="sym">RELIANCE</span><span class="up" style="font-family:var(--mono)">2,925.60</span>
+                </div>
+                <div class="seg" style="width:100%">
+                  <button class="active buy" style="flex:1">BUY</button>
+                  <button class="sell" style="flex:1">SELL</button>
+                </div>
+                <div class="field"><label>Product</label>
+                  <div class="prod-row">
+                    <div class="prod active">MIS<br><span style="font-size:10px;color:var(--muted)">Intraday</span></div>
+                    <div class="prod">CNC<br><span style="font-size:10px;color:var(--muted)">Delivery</span></div>
+                    <div class="prod">NRML<br><span style="font-size:10px;color:var(--muted)">F&amp;O</span></div>
+                  </div>
+                </div>
+                <div class="f2">
+                  <div class="field"><label>Quantity</label><input value="50" /></div>
+                  <div class="field"><label>Order type</label><select><option>MARKET</option><option selected>LIMIT</option><option>SL</option><option>SL-M</option></select></div>
+                </div>
+                <div class="f2">
+                  <div class="field"><label>Price</label><input value="2,925.60" /></div>
+                  <div class="field"><label>Trigger</label><input placeholder="—" /></div>
+                </div>
+                <div class="f2">
+                  <div class="field"><label>Stop loss</label><input placeholder="2,890.00" /></div>
+                  <div class="field"><label>Target</label><input placeholder="3,010.00" /></div>
+                </div>
+                <div>
+                  <div class="summary"><span>Order value</span><b>₹1,46,280</b></div>
+                  <div class="summary"><span>Margin required</span><b>₹29,256</b></div>
+                  <div class="summary"><span>Est. charges</span><b>₹21.40</b></div>
+                </div>
+                <div class="place">
+                  <button class="btn btn-buy">BUY · 50</button>
+                  <button class="btn">Add to basket</button>
+                </div>
+                <p style="font-family:var(--mono);font-size:10px;color:var(--muted-2);text-align:center">Paper order · routed through the risk engine</p>
+              </div>
+            </aside>
+          </div>
+          <div class="hint">Mockup · intraday terminal with MIS/CNC/NRML, market depth, order ticket (SL/target) &amp; positions.</div>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

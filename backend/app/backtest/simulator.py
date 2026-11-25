@@ -1,0 +1,793 @@
+"""Event-replay backtest for long-only intraday strategies (docs/07 Part A). Pure: no database access.
+
+Replay contract (no look-ahead):
+- A decision at bar i uses only values and prices at bars <= i. Indicator values come from
+  `strategies.engine.prepare`, which is prefix-consistent (tested).
+- An order decided at bar i fills at the OPEN of bar i+1. Nothing fills at the decision bar's close.
+- Stop and target are checked only on bars after the fill bar. If both are touched on one bar, the stop
+  is assumed to fill first (conservative).
+- Intraday (MIS) only: an open position is squared off at the close of the last bar of its IST day.
+  Orders are not decided on a bar that has no later bar on the same IST day.
+- Cash-only sizing: no leverage or margin is modelled. Percent sizing uses current cash (compounding).
+- Slippage moves market fills against the trader by `slippage_bps`; fills are placed on the tick grid
+  (buys round up, sells round down). Stop and target levels round up to the tick (conservative).
+"""
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+
+from app.backtest.costs import CostBreakdown, CostModel
+from app.core.time import to_ist
+from app.fno.continuous import RawQuote
+from app.fno.costs import FnOCostModel
+from app.fno.expiry import entry_blocked
+from app.fno.lots import qty_from_lots
+from app.fno.margin import MarginModel, order_margin
+from app.options.pricer import OptionPricer, settlement
+from app.strategies.dsl import StrategyDSL
+from app.strategies.engine import Bar, Values, entry_allowed, exit_met, prepare, short_entry_allowed, short_exit_met
+
+ZERO = Decimal("0")
+HUNDRED = Decimal("100")
+BPS = Decimal("10000")
+
+
+class SimulationError(ValueError):
+    """The strategy cannot be simulated with these inputs. Reported to the user, never silently ignored."""
+
+
+@dataclass(frozen=True)
+class SimConfig:
+    initial_capital: Decimal
+    slippage_bps: Decimal
+    lot_size: int
+    tick_size: Decimal
+    cost_model: CostModel | FnOCostModel
+    segment: str = "EQ"
+    product: str = "MIS"  # MIS squares off each IST day; NRML holds until exit, roll, or expiry
+    expiry_date: date | None = None
+    underlying: str = ""
+    no_entry_days_before_expiry: int = 1
+    margin_model: MarginModel | None = None
+    quotes: Mapping[datetime, RawQuote] | None = None
+    lot_on: Callable[[date], int] | None = None
+    lots_override: int | None = None
+    option_pricer: OptionPricer | None = None
+
+
+@dataclass
+class _Open:
+    qty: int
+    entry_price: Decimal
+    entry_ts: datetime
+    entry_index: int
+    entry_value: Decimal
+    buy_costs: CostBreakdown
+    stop: Decimal
+    target: Decimal | None
+    min_low: Decimal
+    max_high: Decimal
+    side: str = "LONG"
+    instrument_id: str = ""
+    margin: Decimal = ZERO
+    option_leg: object | None = None
+    entry_costs: CostBreakdown | None = None
+
+
+@dataclass(frozen=True)
+class TradeRecord:
+    qty: int
+    entry_ts: datetime
+    entry_price: Decimal
+    exit_ts: datetime
+    exit_price: Decimal
+    exit_reason: str
+    entry_value: Decimal
+    exit_value: Decimal
+    buy_costs: CostBreakdown
+    sell_costs: CostBreakdown
+    mae: Decimal  # most adverse excursion in money (<= 0)
+    mfe: Decimal  # most favourable excursion in money (>= 0)
+    side: str = "LONG"
+    instrument_id: str = ""
+    margin: Decimal = ZERO
+
+    @property
+    def gross_pnl(self) -> Decimal:
+        if self.side == "SHORT":
+            return self.entry_value - self.exit_value
+        return self.exit_value - self.entry_value
+
+    @property
+    def costs(self) -> Decimal:
+        return self.buy_costs.total + self.sell_costs.total
+
+    @property
+    def net_pnl(self) -> Decimal:
+        return self.gross_pnl - self.costs
+
+
+@dataclass(frozen=True)
+class Skip:
+    ts: datetime
+    reason: str
+
+
+@dataclass
+class SimResult:
+    trades: list[TradeRecord] = field(default_factory=list)
+    equity: list[tuple[datetime, Decimal]] = field(default_factory=list)
+    bars_in_position: int = 0
+    turnover: Decimal = ZERO  # total traded value, both legs
+    skipped: list[Skip] = field(default_factory=list)
+
+    @property
+    def final_equity(self) -> Decimal:
+        return self.equity[-1][1]
+
+
+@dataclass(frozen=True)
+class Plan:
+    qty: int
+    stop: Decimal
+    target: Decimal | None
+
+
+class _Book:
+    """Cash, the single open position, closed trades, and realized P&L per IST day."""
+
+    def __init__(self, capital: Decimal, cost_model: CostModel | FnOCostModel) -> None:
+        self.cash = capital
+        self.cm = cost_model
+        self.pos: _Open | None = None
+        self.trades: list[TradeRecord] = []
+        self.turnover = ZERO
+        self.realized: dict[date, Decimal] = {}
+
+    def equity(self, price: Decimal) -> Decimal:
+        pos = self.pos
+        if pos is None:
+            return self.cash
+        if pos.margin > 0:
+            move = (pos.entry_price - price) if pos.side == "SHORT" else (price - pos.entry_price)
+            return self.cash + move * pos.qty
+        if pos.side == "SHORT":
+            return self.cash - pos.qty * price
+        return self.cash + pos.qty * price
+
+    def buy(self, bar: Bar, index: int, qty: int, fill: Decimal, stop: Decimal, target: Decimal | None) -> None:
+        value = qty * fill
+        costs = self.cm.leg("BUY", value)
+        self.cash -= value + costs.total
+        self.turnover += value
+        self.pos = _Open(
+            qty=qty,
+            entry_price=fill,
+            entry_ts=bar.ts,
+            entry_index=index,
+            entry_value=value,
+            buy_costs=costs,
+            stop=stop,
+            target=target,
+            min_low=fill,
+            max_high=fill,
+        )
+
+    def sell(self, bar: Bar, price: Decimal, reason: str, *, intrinsic: Decimal | None = None) -> TradeRecord:
+        pos = self.pos
+        if pos is None:
+            raise RuntimeError("sell called without an open position")
+        value = pos.qty * price
+        costs = _sell_costs(self.cm, value, intrinsic)
+        trade = _closed(pos, bar.ts, price, reason, pos.buy_costs, costs)
+        if pos.margin > 0:
+            self.cash += pos.margin + (price - pos.entry_price) * pos.qty - costs.total
+        else:
+            self.cash += value - costs.total
+        self.turnover += value
+        day = to_ist(bar.ts).date()
+        self.realized[day] = self.realized.get(day, ZERO) + trade.net_pnl
+        self.trades.append(trade)
+        self.pos = None
+        return trade
+
+    def open_margin(
+        self, bar: Bar, index: int, qty: int, fill: Decimal, stop: Decimal, target: Decimal | None,
+        *, margin: Decimal, instrument_id: str,
+    ) -> None:
+        value = qty * fill
+        costs = self.cm.leg("BUY", value)
+        self.cash -= margin + costs.total
+        self.turnover += value
+        self.pos = _Open(
+            qty=qty, entry_price=fill, entry_ts=bar.ts, entry_index=index, entry_value=value,
+            buy_costs=costs, stop=stop, target=target, min_low=fill, max_high=fill,
+            instrument_id=instrument_id, margin=margin, entry_costs=costs,
+        )
+
+    def open_short(
+        self, bar: Bar, index: int, qty: int, fill: Decimal, stop: Decimal, target: Decimal | None,
+        *, margin: Decimal, instrument_id: str,
+    ) -> None:
+        value = qty * fill
+        costs = self.cm.leg("SELL", value)
+        if margin > 0:
+            self.cash -= margin + costs.total
+        else:
+            self.cash += value - costs.total
+        self.turnover += value
+        self.pos = _Open(
+            qty=qty, entry_price=fill, entry_ts=bar.ts, entry_index=index, entry_value=value,
+            buy_costs=costs, stop=stop, target=target, min_low=fill, max_high=fill,
+            side="SHORT", instrument_id=instrument_id, margin=margin, entry_costs=costs,
+        )
+
+    def cover(self, bar: Bar, price: Decimal, reason: str) -> TradeRecord:
+        pos = self.pos
+        if pos is None:
+            raise RuntimeError("cover called without an open position")
+        value = pos.qty * price
+        costs = self.cm.leg("BUY", value)
+        entry_costs = pos.entry_costs or pos.buy_costs
+        trade = _closed(pos, bar.ts, price, reason, costs, entry_costs)
+        if pos.margin > 0:
+            self.cash += pos.margin + (pos.entry_price - price) * pos.qty - costs.total
+        else:
+            self.cash -= value + costs.total
+        self.turnover += value
+        day = to_ist(bar.ts).date()
+        self.realized[day] = self.realized.get(day, ZERO) + trade.net_pnl
+        self.trades.append(trade)
+        self.pos = None
+        return trade
+
+
+def _floor(value: Decimal) -> int:
+    return int(value.to_integral_value(rounding=ROUND_FLOOR))
+
+
+def _tick_up(value: Decimal, tick: Decimal) -> Decimal:
+    return (value / tick).to_integral_value(rounding=ROUND_CEILING) * tick
+
+
+def _tick_down(value: Decimal, tick: Decimal) -> Decimal:
+    return (value / tick).to_integral_value(rounding=ROUND_FLOOR) * tick
+
+
+def buy_fill(open_price: Decimal, cfg: SimConfig) -> Decimal:
+    return _tick_up(open_price * (1 + cfg.slippage_bps / BPS), cfg.tick_size)
+
+
+def sell_fill(price: Decimal, cfg: SimConfig) -> Decimal:
+    return _tick_down(price * (1 - cfg.slippage_bps / BPS), cfg.tick_size)
+
+
+def _sell_costs(cost_model: CostModel | FnOCostModel, value: Decimal, intrinsic: Decimal | None) -> CostBreakdown:
+    if intrinsic is not None and isinstance(cost_model, FnOCostModel):
+        return cost_model.leg("SELL", value, intrinsic=intrinsic)
+    return cost_model.leg("SELL", value)
+
+
+def raw_ohlc(bar: Bar, cfg: SimConfig) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    """Fills use the raw contract price. Indicator bars may be a continuous series (D57)."""
+    quote = cfg.quotes.get(bar.ts) if cfg.quotes is not None else None
+    if quote is None:
+        return bar.open, bar.high, bar.low, bar.close
+    return quote.open, quote.high, quote.low, quote.close
+
+
+def expiry_on(cfg: SimConfig, ts: datetime) -> date | None:
+    quote = cfg.quotes.get(ts) if cfg.quotes is not None else None
+    if quote is not None and quote.expiry is not None:
+        return quote.expiry
+    return cfg.expiry_date
+
+
+def _excursions(pos: _Open) -> tuple[Decimal, Decimal]:
+    qty = Decimal(pos.qty)
+    if pos.side == "SHORT":
+        return (pos.entry_price - pos.max_high) * qty, (pos.entry_price - pos.min_low) * qty
+    return (pos.min_low - pos.entry_price) * qty, (pos.max_high - pos.entry_price) * qty
+
+
+def _closed(
+    pos: _Open, exit_ts: datetime, price: Decimal, reason: str, buy_costs: CostBreakdown, sell_costs: CostBreakdown,
+) -> TradeRecord:
+    mae, mfe = _excursions(pos)
+    return TradeRecord(
+        qty=pos.qty,
+        entry_ts=pos.entry_ts,
+        entry_price=pos.entry_price,
+        exit_ts=exit_ts,
+        exit_price=price,
+        exit_reason=reason,
+        entry_value=pos.entry_value,
+        exit_value=pos.qty * price,
+        buy_costs=buy_costs,
+        sell_costs=sell_costs,
+        mae=mae,
+        mfe=mfe,
+        side=pos.side,
+        instrument_id=pos.instrument_id,
+        margin=pos.margin,
+    )
+
+
+def atr_indicator_id(dsl: StrategyDSL) -> str | None:
+    return next((ind.id for ind in dsl.indicators if ind.type == "ATR"), None)
+
+
+def _distance(method: str, value: Decimal, fill: Decimal, atr: Decimal | None) -> Decimal:
+    if method == "percent":
+        return fill * value / HUNDRED
+    if method == "points":
+        return value
+    if atr is None:  # callers check ATR availability first
+        raise RuntimeError("ATR distance needs an ATR value")
+    return value * atr
+
+
+def _margin_for(cfg: SimConfig, fill: Decimal, qty: int, side: str, spot: Decimal | None) -> Decimal:
+    if cfg.margin_model is None:
+        return ZERO
+    und = None if spot is None else spot * qty
+    return order_margin(
+        cfg.margin_model, fill * qty, cfg.underlying, segment=cfg.segment, side=side, underlying_notional=und,
+    )
+
+
+def plan_entry(
+    dsl: StrategyDSL,
+    values: Values,
+    atr_id: str | None,
+    signal_index: int,
+    fill: Decimal,
+    cash: Decimal,
+    cfg: SimConfig,
+    *,
+    side: str = "LONG",
+    trade_date: date | None = None,
+    spot: Decimal | None = None,
+) -> tuple[Plan | None, str]:
+    """Stop, target, and quantity for an entry filled at `fill`. Returns (plan, "") or (None, reason)."""
+    if side != "LONG" or cfg.margin_model is not None or cfg.lots_override is not None or cfg.lot_on is not None:
+        return _plan_extended(
+            dsl, values, atr_id, signal_index, fill, cash, cfg, side=side, trade_date=trade_date, spot=spot,
+        )
+    risk = dsl.risk
+    methods = {risk.stop_loss.method}
+    if risk.target is not None:
+        methods.add(risk.target.method)
+    atr: Decimal | None = None
+    if "atr" in methods:
+        if atr_id is None:
+            raise SimulationError("an ATR stop or target needs an ATR indicator in the strategy")
+        atr = values[atr_id]["value"][signal_index]
+        if atr is None:
+            return None, "ATR warm-up: not enough bars for the ATR stop"
+
+    tick = cfg.tick_size
+    stop = _tick_up(fill - _distance(risk.stop_loss.method, risk.stop_loss.value, fill, atr), tick)
+    per_unit = fill - stop
+    if per_unit <= 0:
+        return None, "invalid stop distance"
+
+    target: Decimal | None = None
+    if risk.target is not None:
+        if risk.target.method == "rr":
+            target_dist = risk.target.value * per_unit
+        else:
+            target_dist = _distance(risk.target.method, risk.target.value, fill, atr)
+        target = _tick_up(fill + target_dist, tick)
+
+    sizing = risk.position_sizing
+    if sizing.method == "fixed_qty":
+        qty = _floor(sizing.value)
+    elif sizing.method == "percent_capital":
+        qty = _floor(cash * sizing.value / HUNDRED / fill)
+    else:  # risk_per_trade: percent of cash risked between fill and stop
+        qty = _floor(cash * sizing.value / HUNDRED / per_unit)
+    if risk.max_risk_per_trade is not None:
+        qty = min(qty, _floor(risk.max_risk_per_trade / per_unit))
+    qty = min(qty, _floor(cash / fill))  # cash-only: no leverage
+    lot = cfg.lot_size
+    qty -= qty % lot
+    while qty > 0 and qty * fill + cfg.cost_model.leg("BUY", qty * fill).total > cash:
+        qty -= lot  # leave room for the buy-side costs
+    if qty <= 0:
+        return None, "size below one lot or insufficient cash"
+    return Plan(qty=qty, stop=stop, target=target), ""
+
+
+def _plan_extended(
+    dsl: StrategyDSL,
+    values: Values,
+    atr_id: str | None,
+    signal_index: int,
+    fill: Decimal,
+    cash: Decimal,
+    cfg: SimConfig,
+    *,
+    side: str,
+    trade_date: date | None,
+    spot: Decimal | None = None,
+) -> tuple[Plan | None, str]:
+    """Sizing for shorts, margin, a lot-size history, or an explicit lot count. Equity longs do not use this."""
+    risk = dsl.risk
+    methods = {risk.stop_loss.method}
+    if risk.target is not None:
+        methods.add(risk.target.method)
+    atr: Decimal | None = None
+    if "atr" in methods:
+        if atr_id is None:
+            raise SimulationError("an ATR stop or target needs an ATR indicator in the strategy")
+        atr = values[atr_id]["value"][signal_index]
+        if atr is None:
+            return None, "ATR warm-up: not enough bars for the ATR stop"
+    tick = cfg.tick_size
+    distance = _distance(risk.stop_loss.method, risk.stop_loss.value, fill, atr)
+    if side == "SHORT":
+        stop = _tick_down(fill + distance, tick)
+        per_unit = stop - fill
+        entry_side = "SELL"
+    else:
+        stop = _tick_up(fill - distance, tick)
+        per_unit = fill - stop
+        entry_side = "BUY"
+    if per_unit <= 0:
+        return None, "invalid stop distance"
+    target: Decimal | None = None
+    if risk.target is not None:
+        if risk.target.method == "rr":
+            target_dist = risk.target.value * per_unit
+        else:
+            target_dist = _distance(risk.target.method, risk.target.value, fill, atr)
+        target = _tick_down(fill - target_dist, tick) if side == "SHORT" else _tick_up(fill + target_dist, tick)
+    lot = cfg.lot_size if cfg.lot_on is None or trade_date is None else cfg.lot_on(trade_date)
+    if lot <= 0:
+        return None, "LOT_SIZE: lot size is not known"
+    sizing = risk.position_sizing
+    if cfg.lots_override is not None:
+        try:
+            qty = qty_from_lots(cfg.lots_override, lot)
+        except ValueError as exc:
+            return None, f"LOT_SIZE: {exc}"
+    elif sizing.method == "fixed_qty":
+        qty = _floor(sizing.value)
+        if qty <= 0 or qty % lot != 0:
+            return None, "LOT_SIZE: quantity is not a multiple of the lot size"
+    elif sizing.method == "percent_capital" and cfg.margin_model is not None:
+        try:
+            per_lot = _margin_for(cfg, fill, lot, side, spot)
+        except ValueError as exc:
+            return None, f"MARGIN: {exc}"
+        if per_lot <= 0:
+            return None, "MARGIN: margin percent is zero"
+        qty = _floor(cash * sizing.value / HUNDRED / per_lot) * lot
+    elif sizing.method == "percent_capital":
+        qty = _floor(cash * sizing.value / HUNDRED / fill)
+        qty -= qty % lot
+    else:
+        qty = _floor(cash * sizing.value / HUNDRED / per_unit)
+        qty -= qty % lot
+    if risk.max_risk_per_trade is not None and cfg.lots_override is None:
+        capped = _floor(risk.max_risk_per_trade / per_unit)
+        qty = min(qty, capped - capped % lot)
+    if cfg.margin_model is not None:
+        if qty <= 0:
+            return None, "size below one lot or insufficient cash"
+        try:
+            required = _margin_for(cfg, fill, qty, side, spot)
+        except ValueError as exc:
+            return None, f"MARGIN: {exc}"
+        if cash < required + cfg.cost_model.leg(entry_side, qty * fill).total:
+            return None, "MARGIN: free cash is below required margin"
+    else:
+        qty = min(qty, _floor(cash / fill))
+        qty -= qty % lot
+        while qty > 0 and qty * fill + cfg.cost_model.leg(entry_side, qty * fill).total > cash:
+            qty -= lot
+        if qty <= 0:
+            return None, "size below one lot or insufficient cash"
+    return Plan(qty=qty, stop=stop, target=target), ""
+
+
+def loss_limit_hit(dsl: StrategyDSL, realized_today: Decimal) -> bool:
+    limit = dsl.risk.max_daily_loss
+    return limit is not None and realized_today <= -limit
+
+
+def simulate(
+    dsl: StrategyDSL,
+    bars: Sequence[Bar],
+    config: SimConfig,
+    start_ts: datetime | None = None,
+) -> SimResult:
+    """Replay `bars` bar by bar and return trades, equity, costs, and skipped entries. Deterministic.
+
+    Bars before `start_ts` only warm up indicators: no order is filled and no equity point is recorded
+    before the first bar at or after `start_ts`. An MIS position is squared off on the last bar of each
+    IST day. An NRML position (futures) is held until a signal exit, a roll, or expiry.
+    """
+    if not bars:
+        raise SimulationError("no bars to simulate")
+    if dsl.risk.trailing_stop.enabled:
+        raise SimulationError("trailing stops are not supported by the M5 backtest")
+
+    values = prepare(dsl, bars)
+    atr_id = atr_indicator_id(dsl)
+    n = len(bars)
+    first = next((i for i, b in enumerate(bars) if start_ts is None or b.ts >= start_ts), n)
+    if first == n:
+        raise SimulationError("no bars in the requested range")
+    days = [to_ist(b.ts).date() for b in bars]
+    book = _Book(config.initial_capital, config.cost_model)
+    result = SimResult()
+    pending: str | None = None  # "ENTER", "ENTER_SHORT", or "EXIT", decided on the previous bar
+    pending_signal = -1
+    pending_leg = None
+    blocked_days: set[date] = set()
+
+    for i, bar in enumerate(bars):
+        day = days[i]
+        last_of_day = i + 1 == n or days[i + 1] != day
+        und_open, und_high, und_low, und_close = raw_ohlc(bar, config)
+        quote = config.quotes.get(bar.ts) if config.quotes is not None else None
+        active_leg = None
+        if config.option_pricer is not None:
+            if book.pos is not None and book.pos.option_leg is not None:
+                active_leg = book.pos.option_leg
+            elif pending in ("ENTER", "ENTER_SHORT"):
+                active_leg = pending_leg
+        if active_leg is not None:
+            raw_open, raw_high, raw_low, raw_close = config.option_pricer.ohlc(
+                und_open, und_high, und_low, und_close, day, active_leg,
+            )
+            expiry = active_leg.expiry
+        else:
+            raw_open, raw_high, raw_low, raw_close = und_open, und_high, und_low, und_close
+            expiry = quote.expiry if quote is not None and quote.expiry is not None else config.expiry_date
+
+        # 1. Orders decided on bar i-1 fill at the open of bar i. An exit beats a roll on the same open.
+        if pending == "EXIT" and book.pos is not None:
+            _close_open(book, bar, raw_open, config, "exit rules satisfied")
+        elif pending in ("ENTER", "ENTER_SHORT") and book.pos is None:
+            if entry_blocked(day, expiry, config.no_entry_days_before_expiry):
+                result.skipped.append(Skip(bar.ts, "EXPIRY: no new entries this close to expiry"))
+            else:
+                _try_open(
+                    book, result, dsl, values, atr_id, bar, i, pending_signal, raw_open, config,
+                    "SHORT" if pending == "ENTER_SHORT" else "LONG", day,
+                    active_leg.symbol if active_leg is not None else (quote.instrument_id if quote is not None else ""),
+                    spot=und_open,
+                    option_leg=active_leg,
+                )
+        elif (
+            book.pos is not None
+            and book.pos.entry_index < i
+            and quote is not None
+            and quote.roll_from_id
+            and quote.roll_from_open is not None
+            and quote.roll_to_open is not None
+        ):
+            _roll(book, result, dsl, values, atr_id, bar, i, quote, config)
+        pending = None
+        pending_leg = None
+        # Held during bar i: filled at this bar's open (entry) or carried in from earlier bars.
+        held = book.pos is not None
+
+        # 2. Stop and target on bars after the fill bar (conservative: stop first on a shared bar).
+        pos = book.pos
+        if pos is not None and pos.entry_index < i:
+            pos.min_low = min(pos.min_low, raw_low)
+            pos.max_high = max(pos.max_high, raw_high)
+            if pos.side == "SHORT":
+                if raw_high >= pos.stop:
+                    book.cover(bar, max(raw_open, pos.stop), "stop loss hit")
+                elif pos.target is not None and raw_low <= pos.target:
+                    book.cover(bar, min(raw_open, pos.target), "target hit")
+            elif raw_low <= pos.stop:
+                book.sell(bar, min(raw_open, pos.stop), "stop loss hit")
+            elif pos.target is not None and raw_high >= pos.target:
+                book.sell(bar, max(raw_open, pos.target), "target hit")
+
+        # 3. Expiry, then MIS square-off. Equity (MIS, no expiry) only takes the second branch.
+        if book.pos is not None and expiry is not None and day == expiry and last_of_day:
+            if active_leg is not None:
+                settle = settlement(active_leg.right, active_leg.strike, und_close)
+                _close_open(book, bar, settle, config, "EXPIRY", intrinsic=settle * book.pos.qty)
+            else:
+                _close_open(book, bar, raw_close, config, "EXPIRY")
+        if book.pos is not None and last_of_day and config.product == "MIS":
+            if book.pos.side == "SHORT":
+                book.cover(bar, buy_fill(raw_close, config), "MIS square-off at session end")
+            else:
+                book.sell(bar, sell_fill(raw_close, config), "MIS square-off at session end")
+
+        # 4. Mark to market at the bar close (inside the requested range only).
+        if i >= first:
+            if held or book.pos is not None:
+                result.bars_in_position += 1
+            result.equity.append((bar.ts, book.equity(raw_close)))
+
+        # 5. Decide for bar i+1 using bar i only.
+        if not last_of_day and i + 1 >= first:
+            if book.pos is None:
+                long_ok = entry_allowed(dsl, bars, values, i)
+                short_ok = short_entry_allowed(dsl, bars, values, i)
+                if long_ok and short_ok:
+                    result.skipped.append(Skip(bar.ts, "entry and short entry both true; neither taken"))
+                elif long_ok or short_ok:
+                    if loss_limit_hit(dsl, book.realized.get(day, ZERO)):
+                        if day not in blocked_days:
+                            blocked_days.add(day)
+                            result.skipped.append(Skip(bar.ts, "max daily loss reached; no new entries today"))
+                    else:
+                        chosen = config.option_pricer.select(und_close, day) if config.option_pricer is not None else None
+                        next_expiry = chosen.expiry if chosen is not None else expiry_on(config, bars[i + 1].ts)
+                        if entry_blocked(days[i + 1], next_expiry, config.no_entry_days_before_expiry):
+                            result.skipped.append(Skip(bar.ts, "EXPIRY: no new entries this close to expiry"))
+                        else:
+                            pending, pending_signal = ("ENTER_SHORT" if short_ok else "ENTER"), i
+                            pending_leg = chosen
+            elif book.pos.side == "SHORT" and short_exit_met(dsl, values, i):
+                pending = "EXIT"
+            elif book.pos.side != "SHORT" and exit_met(dsl, values, i):
+                pending = "EXIT"
+
+    if book.pos is not None and config.product == "MIS":
+        raise RuntimeError("simulation ended with an open position")
+    result.trades = book.trades
+    result.turnover = book.turnover
+    return result
+
+
+def _close_open(
+    book: _Book, bar: Bar, raw_price: Decimal, config: SimConfig, reason: str, *, intrinsic: Decimal | None = None,
+) -> None:
+    pos = book.pos
+    if pos is None:
+        return
+    if pos.side == "SHORT":
+        book.cover(bar, buy_fill(raw_price, config), reason)
+    else:
+        book.sell(bar, sell_fill(raw_price, config), reason, intrinsic=intrinsic)
+
+
+def _try_open(
+    book: _Book,
+    result: SimResult,
+    dsl: StrategyDSL,
+    values: Values,
+    atr_id: str | None,
+    bar: Bar,
+    index: int,
+    signal_index: int,
+    raw_open: Decimal,
+    config: SimConfig,
+    side: str,
+    day: date,
+    instrument_id: str,
+    spot: Decimal | None = None,
+    option_leg: object | None = None,
+) -> None:
+    fill = sell_fill(raw_open, config) if side == "SHORT" else buy_fill(raw_open, config)
+    plan, reason = plan_entry(
+        dsl, values, atr_id, signal_index, fill, book.cash, config, side=side, trade_date=day, spot=spot,
+    )
+    if plan is None:
+        result.skipped.append(Skip(bar.ts, reason))
+        return
+    margin = ZERO
+    if config.margin_model is not None:
+        try:
+            margin = _margin_for(config, fill, plan.qty, side, spot)
+        except ValueError as exc:
+            result.skipped.append(Skip(bar.ts, f"MARGIN: {exc}"))
+            return
+        entry_side = "SELL" if side == "SHORT" else "BUY"
+        if book.cash < margin + config.cost_model.leg(entry_side, plan.qty * fill).total:
+            result.skipped.append(Skip(bar.ts, "MARGIN: free cash is below required margin"))
+            return
+    if side == "SHORT":
+        book.open_short(
+            bar, index, plan.qty, fill, plan.stop, plan.target, margin=margin, instrument_id=instrument_id,
+        )
+    elif margin > 0:
+        book.open_margin(
+            bar, index, plan.qty, fill, plan.stop, plan.target, margin=margin, instrument_id=instrument_id,
+        )
+    else:
+        book.buy(bar, index, plan.qty, fill, plan.stop, plan.target)
+    if book.pos is not None:
+        book.pos.option_leg = option_leg
+
+
+def _roll(
+    book: _Book,
+    result: SimResult,
+    dsl: StrategyDSL,
+    values: Values,
+    atr_id: str | None,
+    bar: Bar,
+    index: int,
+    quote: RawQuote,
+    config: SimConfig,
+) -> None:
+    """Close the old contract and open the new one at the same open. Both legs are costed."""
+    pos = book.pos
+    if pos is None or quote.roll_from_open is None or quote.roll_to_open is None:
+        return
+    side, qty = pos.side, pos.qty
+    if side == "SHORT":
+        book.cover(bar, buy_fill(quote.roll_from_open, config), "ROLLOVER")
+        fill = sell_fill(quote.roll_to_open, config)
+    else:
+        book.sell(bar, sell_fill(quote.roll_from_open, config), "ROLLOVER")
+        fill = buy_fill(quote.roll_to_open, config)
+    levels = stop_and_target(dsl, values, atr_id, index, fill, config, side)
+    if isinstance(levels, str):
+        result.skipped.append(Skip(bar.ts, levels))
+        return
+    stop, target = levels
+    margin = ZERO
+    entry_side = "SELL" if side == "SHORT" else "BUY"
+    if config.margin_model is not None:
+        margin = config.margin_model.required(qty * fill, config.underlying)
+        if book.cash < margin + config.cost_model.leg(entry_side, qty * fill).total:
+            result.skipped.append(Skip(bar.ts, "MARGIN: rollover close filled; reopen skipped, free cash below margin"))
+            return
+    if side == "SHORT":
+        book.open_short(
+            bar, index, qty, fill, stop, target, margin=margin, instrument_id=quote.instrument_id,
+        )
+    elif margin > 0:
+        book.open_margin(
+            bar, index, qty, fill, stop, target, margin=margin, instrument_id=quote.instrument_id,
+        )
+    else:
+        book.buy(bar, index, qty, fill, stop, target)
+
+
+def stop_and_target(
+    dsl: StrategyDSL,
+    values: Values,
+    atr_id: str | None,
+    signal_index: int,
+    fill: Decimal,
+    cfg: SimConfig,
+    side: str,
+) -> tuple[Decimal, Decimal | None] | str:
+    """Stop and target only. A roll reopens the same quantity, so sizing is not repeated."""
+    risk = dsl.risk
+    methods = {risk.stop_loss.method}
+    if risk.target is not None:
+        methods.add(risk.target.method)
+    atr: Decimal | None = None
+    if "atr" in methods:
+        if atr_id is None:
+            raise SimulationError("an ATR stop or target needs an ATR indicator in the strategy")
+        atr = values[atr_id]["value"][signal_index]
+        if atr is None:
+            return "ATR warm-up: not enough bars for the ATR stop"
+    tick = cfg.tick_size
+    distance = _distance(risk.stop_loss.method, risk.stop_loss.value, fill, atr)
+    if side == "SHORT":
+        stop = _tick_down(fill + distance, tick)
+        per_unit = stop - fill
+    else:
+        stop = _tick_up(fill - distance, tick)
+        per_unit = fill - stop
+    if per_unit <= 0:
+        return "invalid stop distance"
+    target: Decimal | None = None
+    if risk.target is not None:
+        if risk.target.method == "rr":
+            target_dist = risk.target.value * per_unit
+        else:
+            target_dist = _distance(risk.target.method, risk.target.value, fill, atr)
+        target = _tick_down(fill - target_dist, tick) if side == "SHORT" else _tick_up(fill + target_dist, tick)
+    return stop, target

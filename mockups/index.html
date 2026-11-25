@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- MOCKUP HUB — links to every sample page. Not app source. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quantis · Mockup Hub</title>
+    <link rel="stylesheet" href="shared.css" />
+    <style>
+      body { display: grid; place-items: center; min-height: 100vh; padding: 40px 20px;
+        background: radial-gradient(900px 500px at 80% -10%, rgba(167,139,250,0.10), transparent 60%),
+                    radial-gradient(1000px 600px at 0% 0%, rgba(94,234,212,0.08), transparent 55%), var(--bg); }
+      .hub { max-width: 980px; width: 100%; }
+      .hub .logo { font-size: 24px; justify-content: center; margin-bottom: 8px; }
+      .hub h1 { font-family: var(--display); font-weight: 700; font-size: 34px; text-align: center; letter-spacing: -0.02em; }
+      .hub p.sub { text-align: center; color: var(--muted); margin: 10px 0 36px; }
+      .cards { display: grid; grid-template-columns: repeat(3,1fr); gap: 18px; }
+      .mc { border: 1px solid var(--border); border-radius: 16px; padding: 22px; background: linear-gradient(180deg, var(--panel), var(--bg-soft)); transition: transform .16s, border-color .16s; }
+      .mc:hover { transform: translateY(-4px); border-color: var(--accent); }
+      .mc .ico { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; font-size: 20px; background: rgba(94,234,212,0.08); border: 1px solid rgba(94,234,212,0.2); color: var(--accent); margin-bottom: 16px; }
+      .mc h3 { font-family: var(--display); font-size: 17px; margin-bottom: 6px; }
+      .mc p { color: var(--muted); font-size: 13px; }
+      .mc .tagr { display: inline-block; margin-top: 12px; font-family: var(--mono); font-size: 11px; color: var(--accent); }
+      .note { text-align: center; margin-top: 30px; font-family: var(--mono); font-size: 12px; color: var(--muted-2); }
+      @media (max-width: 760px) { .cards { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <div class="hub">
+      <div class="logo"><span class="mark"></span> Quantis</div>
+      <h1>Design mockups</h1>
+      <p class="sub">Standalone preview pages to verify look &amp; feel before building the real React UI. Click any card.</p>
+      <div class="cards">
+        <a class="mc" href="landing.html"><div class="ico">◆</div><h3>Landing page</h3><p>Public marketing page — hero, feature grid, how-it-works, CTA.</p><span class="tagr">Open →</span></a>
+        <a class="mc" href="workspace.html"><div class="ico">▣</div><h3>Dashboard</h3><p>Logged-in home — KPIs, chart, movers, positions table, kill switch.</p><span class="tagr">Open →</span></a>
+        <a class="mc" href="charts.html"><div class="ico">∿</div><h3>Charts</h3><p>Watchlist by category, timeframes, indicators, volume, bar replay.</p><span class="tagr">Open →</span></a>
+        <a class="mc" href="intraday.html"><div class="ico">⚡</div><h3>Intraday Terminal</h3><p>MIS/CNC/NRML, market depth, order ticket (SL/target), positions.</p><span class="tagr">Open →</span></a>
+        <a class="mc" href="options.html"><div class="ico">⛓</div><h3>Options / F&amp;O</h3><p>Option chain (CE/PE, OI, IV), Greeks, PCR, max pain, payoff.</p><span class="tagr">Open →</span></a>
+        <a class="mc" href="forex.html"><div class="ico">🌐</div><h3>Forex · Global-Sim</h3><p>Pairs with bid/ask, FX sessions, pip/lot math, spread-aware ticket.</p><span class="tagr">Open →</span></a>
+        <a class="mc" href="studio.html"><div class="ico">▦</div><h3>Strategy Studio</h3><p>Node canvas — palette, flow, inspector, versioned DSL.</p><span class="tagr">Open →</span></a>
+        <a class="mc" href="backtest.html"><div class="ico">↻</div><h3>Backtest Report</h3><p>Equity/drawdown, metrics, itemised Indian costs, trade log.</p><span class="tagr">Open →</span></a>
+      </div>
+      <p class="note">Mockups only · not wired into the app · delete the /mockups folder anytime.</p>
+    </div>
+  </body>
+</html>

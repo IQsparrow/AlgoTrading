@@ -1,0 +1,122 @@
+"""Upsert SYNTHETIC futures into the instrument master. Idempotent. Not a scrape of nseindia.com."""
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.time import now_utc, to_ist
+from app.db.models import Instrument, InstrumentLotSize, InstrumentMasterSnapshot
+from app.fno.lots import LotRow, lot_size_as_of
+from app.fno.rates import configured_lot_size, rate
+from app.fno.synthetic import SOURCE, ContractSpec, all_synthetic_contracts, snapshot_digest
+
+
+def _as_of(as_of: date | None) -> date:
+    return as_of if as_of is not None else to_ist(now_utc()).date()
+
+
+def upsert_synthetic_contracts(db: Session, as_of: date | None = None) -> int:
+    """Insert or refresh synthetic futures, lot-size rows, and one snapshot. Returns contracts touched."""
+    day = _as_of(as_of)
+    specs = all_synthetic_contracts(day)
+    tick = Decimal(str(rate("tick_size")))
+    lots_written: set[str] = set()
+    for spec in specs:
+        row = db.scalar(
+            select(Instrument).where(Instrument.symbol == spec.symbol, Instrument.exchange == "NSE")
+        )
+        if row is None:
+            row = Instrument(
+                symbol=spec.symbol,
+                exchange="NSE",
+                segment="FUT",
+                name=f"{spec.symbol} SYNTHETIC",
+                lot_size=spec.lot_size,
+                tick_size=tick,
+                underlying_symbol=spec.underlying,
+                expiry_date=spec.expiry,
+                data_source=SOURCE,
+                active=True,
+            )
+            db.add(row)
+        else:
+            row.segment = "FUT"
+            row.name = f"{spec.symbol} SYNTHETIC"
+            row.lot_size = spec.lot_size
+            row.tick_size = tick
+            row.underlying_symbol = spec.underlying
+            row.expiry_date = spec.expiry
+            row.data_source = SOURCE
+            row.active = True
+        # One underlying-level row per date. Pending inserts are invisible to the next select.
+        if spec.underlying not in lots_written:
+            _upsert_lot(db, spec, day)
+            lots_written.add(spec.underlying)
+    digest = snapshot_digest(specs)
+    snap = db.scalar(
+        select(InstrumentMasterSnapshot).where(
+            InstrumentMasterSnapshot.snapshot_date == day,
+            InstrumentMasterSnapshot.source == SOURCE,
+        )
+    )
+    if snap is None:
+        db.add(
+            InstrumentMasterSnapshot(
+                snapshot_date=day,
+                source=SOURCE,
+                sha256=digest,
+                row_count=len(specs),
+            )
+        )
+    else:
+        snap.sha256 = digest
+        snap.row_count = len(specs)
+    db.flush()
+    return len(specs)
+
+
+def _upsert_lot(db: Session, spec: ContractSpec, effective_from: date) -> None:
+    existing = db.scalar(
+        select(InstrumentLotSize).where(
+            InstrumentLotSize.underlying_symbol == spec.underlying,
+            InstrumentLotSize.instrument_id == "",
+            InstrumentLotSize.effective_from == effective_from,
+        )
+    )
+    if existing is None:
+        db.add(
+            InstrumentLotSize(
+                underlying_symbol=spec.underlying,
+                instrument_id="",
+                effective_from=effective_from,
+                lot_size=spec.lot_size,
+                source=SOURCE,
+            )
+        )
+    else:
+        existing.lot_size = spec.lot_size
+
+
+def lot_rows(db: Session, underlying: str) -> list[LotRow]:
+    rows = db.scalars(
+        select(InstrumentLotSize).where(InstrumentLotSize.underlying_symbol == underlying)
+    ).all()
+    return [
+        LotRow(
+            effective_from=r.effective_from,
+            lot_size=r.lot_size,
+            instrument_id=r.instrument_id,
+            underlying_symbol=r.underlying_symbol,
+        )
+        for r in rows
+    ]
+
+
+def lot_on(db: Session, underlying: str, as_of: date, instrument_id: str = "") -> int:
+    rows = lot_rows(db, underlying)
+    if not rows:
+        return configured_lot_size(underlying)
+    return lot_size_as_of(rows, as_of, instrument_id=instrument_id, underlying_symbol=underlying)

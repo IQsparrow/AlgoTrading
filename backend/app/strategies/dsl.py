@@ -1,0 +1,214 @@
+"""Strategy DSL v1 (docs/06): strict Pydantic v2 models for a versioned, immutable rule set.
+
+Rules are data, never code: a strategy is a JSON document that is parsed into these models.
+Unknown keys are rejected (`extra="forbid"`). Money and numeric values are `Decimal`; floats are refused.
+
+Operands are either a reference string or a constant:
+  - price source: "open" | "high" | "low" | "close" | "volume"
+  - indicator output: "<indicator id>" (single-output indicators) or "<indicator id>.<column>"
+    (MACD exposes "macd", "signal", "histogram")
+  - constant: {"const": "50"}
+"""
+from __future__ import annotations
+
+from datetime import time
+from decimal import Decimal
+from typing import Annotated, Literal, Union
+
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
+
+from app.data.timeframes import Timeframe
+
+DSL_SCHEMA_VERSION = "1.0"
+DSL_SCHEMA_VERSION_SHORTS = "1.1"
+DSL_SCHEMA_VERSION_OPTIONS = "1.2"
+MAX_GROUP_DEPTH = 4
+MAX_CONDITIONS_PER_GROUP = 20
+MAX_INDICATORS = 12
+
+PRICE_SOURCES: tuple[str, ...] = ("open", "high", "low", "close", "volume")
+RESERVED_IDS: frozenset[str] = frozenset(PRICE_SOURCES)
+
+# Output columns each indicator type exposes. The first entry is the default column.
+INDICATOR_OUTPUTS: dict[str, tuple[str, ...]] = {
+    "EMA": ("value",),
+    "SMA": ("value",),
+    "RSI": ("value",),
+    "ATR": ("value",),
+    "VWAP": ("value",),
+    "MACD": ("macd", "signal", "histogram"),
+}
+
+
+def split_reference(ref: str) -> tuple[str, str]:
+    """Return (source, column). Price sources map to ("price", name)."""
+    if ref in PRICE_SOURCES:
+        return "price", ref
+    if "." in ref:
+        source, column = ref.split(".", 1)
+        return source, column
+    return ref, "value"
+
+
+def _reject_float(value: object) -> object:
+    if isinstance(value, float):
+        raise ValueError("float is not allowed; pass a string or integer (Decimal money rule)")
+    return value
+
+
+DecimalValue = Annotated[Decimal, BeforeValidator(_reject_float)]
+PositiveDecimal = Annotated[Decimal, BeforeValidator(_reject_float), Field(gt=0)]
+HHMM = Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Meta(StrictModel):
+    name: Annotated[str, StringConstraints(min_length=1, max_length=120)]
+    description: Annotated[str, StringConstraints(max_length=500)] = ""
+
+
+class SessionFilter(StrictModel):
+    """Entries are allowed only when the IST bar open time is in [start, end). Exits are not filtered."""
+
+    start: HHMM
+    end: HHMM
+
+    @model_validator(mode="after")
+    def _start_before_end(self) -> "SessionFilter":
+        if time.fromisoformat(self.start) >= time.fromisoformat(self.end):
+            raise ValueError("session start must be earlier than session end (same IST day)")
+        return self
+
+
+class Context(StrictModel):
+    timeframe: Timeframe
+    session_filter: SessionFilter | None = None
+
+
+class IndicatorSpec(StrictModel):
+    id: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,31}$")]
+    type: Literal["EMA", "SMA", "RSI", "ATR", "MACD", "VWAP"]
+    params: dict[str, Annotated[int, Field(strict=True)]] = Field(default_factory=dict)
+
+
+class Const(StrictModel):
+    const: DecimalValue
+
+
+Operand = Union[str, Const]
+CompareOp = Literal[">", ">=", "<", "<=", "=="]
+
+
+class Compare(StrictModel):
+    type: Literal["compare"]
+    left: Operand
+    op: CompareOp
+    right: Operand
+
+
+class Crossover(StrictModel):
+    """True on the bar where `left` crosses `right` in `direction` (compares bar t with bar t-1)."""
+
+    type: Literal["crossover"]
+    left: Operand
+    right: Operand
+    direction: Literal["above", "below"]
+
+
+class Group(StrictModel):
+    type: Literal["group"] = "group"
+    op: Literal["AND", "OR"]
+    conditions: list["Condition"] = Field(min_length=1, max_length=MAX_CONDITIONS_PER_GROUP)
+
+
+Condition = Annotated[Union[Compare, Crossover, Group], Field(discriminator="type")]
+Group.model_rebuild()
+
+
+class PositionSizing(StrictModel):
+    method: Literal["fixed_qty", "percent_capital", "risk_per_trade"]
+    value: PositiveDecimal
+
+
+class StopLoss(StrictModel):
+    method: Literal["percent", "atr", "points"]
+    value: PositiveDecimal
+
+
+class Target(StrictModel):
+    method: Literal["percent", "atr", "points", "rr"]
+    value: PositiveDecimal
+
+
+class TrailingStop(StrictModel):
+    enabled: bool = False
+    method: Literal["percent", "atr"] | None = None
+    value: PositiveDecimal | None = None
+
+    @model_validator(mode="after")
+    def _enabled_needs_settings(self) -> "TrailingStop":
+        if self.enabled and (self.method is None or self.value is None):
+            raise ValueError("an enabled trailing stop needs method and value")
+        return self
+
+
+class Risk(StrictModel):
+    """Position sizing and a stop are mandatory; the deterministic risk engine enforces them (docs/08)."""
+
+    position_sizing: PositionSizing
+    stop_loss: StopLoss
+    target: Target | None = None
+    trailing_stop: TrailingStop = Field(default_factory=TrailingStop)
+    max_risk_per_trade: PositiveDecimal | None = None
+    max_daily_loss: PositiveDecimal | None = None
+
+
+class OptionSelector(StrictModel):
+    """Strike and expiry are resolved from the decision bar, not stored as a contract id."""
+
+    right: Literal["CE", "PE"]
+    moneyness: str
+    expiry: Literal["CURRENT_WEEK", "NEXT_WEEK", "CURRENT_MONTH"]
+
+    @model_validator(mode="after")
+    def _moneyness(self) -> "OptionSelector":
+        from app.options.selection import parse_moneyness
+
+        parse_moneyness(self.moneyness)
+        return self
+
+
+class StrategyDSL(StrictModel):
+    """v1.0 is long-only. v1.1 adds shorts. v1.2 adds an option selector. Older documents stay valid."""
+
+    dsl_schema_version: Literal["1.0", "1.1", "1.2"]
+    meta: Meta
+    context: Context
+    indicators: list[IndicatorSpec] = Field(default_factory=list, max_length=MAX_INDICATORS)
+    entry: Group
+    exit: Group
+    short_entry: Group | None = None
+    short_exit: Group | None = None
+    option: OptionSelector | None = None
+    risk: Risk
+
+    @model_validator(mode="after")
+    def _version_features(self) -> "StrategyDSL":
+        has_short = self.short_entry is not None or self.short_exit is not None
+        if self.dsl_schema_version == "1.0" and has_short:
+            raise ValueError("ENTER_SHORT requires dsl_schema_version 1.1; 1.0 strategies stay long-only")
+        if (self.short_entry is None) != (self.short_exit is None):
+            raise ValueError("short_entry and short_exit must both be set")
+        if self.option is not None and self.dsl_schema_version != "1.2":
+            raise ValueError("option selector requires dsl_schema_version 1.2; stored 1.0 and 1.1 documents stay unchanged")
+        return self

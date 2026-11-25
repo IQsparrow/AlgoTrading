@@ -1,0 +1,386 @@
+/** API shapes (docs/05). Money fields arrive as strings; never parse them with floats for arithmetic. */
+
+export const TIMEFRAMES = ["1m", "3m", "5m", "15m", "30m", "60m", "1d"] as const;
+export type Timeframe = (typeof TIMEFRAMES)[number];
+
+export interface Instrument {
+  id: string;
+  symbol: string;
+  exchange: string;
+  segment: string;
+  name: string;
+  lot_size: number;
+  tick_size: string;
+  active: boolean;
+  underlying_symbol?: string | null;
+  expiry_date?: string | null;
+  strike?: string | null;
+  option_type?: string | null;
+  data_source?: string;
+}
+
+/** [ts_utc_iso, open, high, low, close, volume, open_interest|null, quality_flags] */
+export type CandleRow = [
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+  string | null,
+  string[],
+];
+
+export interface IngestJob {
+  id: string;
+  source: string;
+  instrument_id: string;
+  timeframe: string;
+  from: string;
+  to: string;
+  status: "SUCCEEDED" | "FAILED" | string;
+  rows_ingested: number;
+  quality_report: Record<string, unknown> | null;
+  error: string | null;
+  created_at: string | null;
+}
+
+/** [ts_utc_iso, value|null]; null marks warm-up bars. */
+export type IndicatorRow = [string, string | null];
+
+/** GET /api/v1/indicators response. Values are decimal strings. */
+export interface IndicatorResponse {
+  name: string;
+  timeframe: Timeframe;
+  params: Record<string, number>;
+  series: Record<string, IndicatorRow[]>;
+}
+
+/** GET /api/v1/live/candles response. */
+export interface LiveResponse {
+  timeframe: Timeframe;
+  data_sources: string[];
+  market_open: boolean;
+  as_of: string;
+  rows: CandleRow[];
+}
+
+/* ---- Strategies (M4, docs/06 DSL v1) ---- */
+
+export type RuleOperand = string | { const: string };
+
+export interface CompareCondition {
+  type: "compare";
+  left: RuleOperand;
+  op: ">" | ">=" | "<" | "<=" | "==";
+  right: RuleOperand;
+}
+
+export interface CrossoverCondition {
+  type: "crossover";
+  left: RuleOperand;
+  right: RuleOperand;
+  direction: "above" | "below";
+}
+
+export interface RuleGroup {
+  type: "group";
+  op: "AND" | "OR";
+  conditions: RuleCondition[];
+}
+
+export type RuleCondition = CompareCondition | CrossoverCondition | RuleGroup;
+
+export interface StrategyIndicator {
+  id: string;
+  type: string;
+  params: Record<string, number>;
+}
+
+export interface StrategyRisk {
+  position_sizing: { method: string; value: string };
+  stop_loss: { method: string; value: string };
+  target?: { method: string; value: string } | null;
+  trailing_stop?: { enabled: boolean; method?: string | null; value?: string | null };
+  max_risk_per_trade?: string | null;
+  max_daily_loss?: string | null;
+}
+
+export interface StrategyDsl {
+  dsl_schema_version: string;
+  meta: { name: string; description?: string };
+  context: {
+    timeframe: Timeframe;
+    session_filter: { start: string; end: string } | null;
+  };
+  indicators: StrategyIndicator[];
+  entry: RuleGroup;
+  exit: RuleGroup;
+  short_entry?: RuleGroup;
+  short_exit?: RuleGroup;
+  option?: { right: "CE" | "PE"; moneyness: string; expiry: "CURRENT_WEEK" | "NEXT_WEEK" | "CURRENT_MONTH" };
+  risk: StrategyRisk;
+}
+
+export interface StrategyTemplate {
+  id: string;
+  name: string;
+  description: string;
+  dsl_json: StrategyDsl;
+}
+
+export interface StrategySummary {
+  id: string;
+  name: string;
+  description: string;
+  created_at: string;
+}
+
+export interface StrategyVersion {
+  id: string;
+  strategy_id: string;
+  version_int: number;
+  dsl_schema_version: string;
+  validated: boolean;
+  created_at: string;
+  dsl_json: StrategyDsl;
+}
+
+export interface ValidationIssue {
+  path: string;
+  message: string;
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  errors: ValidationIssue[];
+}
+
+export interface StrategySignal {
+  ts: string;
+  type: "ENTER_LONG" | "EXIT" | "ENTER_SHORT" | "EXIT_SHORT";
+  reason: string;
+}
+
+/** GET /api/v1/strategies/{id}/versions/{n}/signals response. */
+export interface SignalsResponse {
+  instrument_id: string;
+  timeframe: Timeframe;
+  to: string | null;
+  signals: StrategySignal[];
+}
+
+/* ---- Backtests (M5, docs/07 Part A) ---- */
+
+/** Cost leg or total: every value is a 2dp decimal string. */
+export type CostBreakdown = Record<string, string>;
+
+/** Metric values are decimal strings, integers, or null when a ratio has no denominator. */
+export type BacktestMetrics = Record<string, string | number | null>;
+
+/** POST /api/v1/backtests and GET /api/v1/backtests/{id} response. */
+export interface BacktestRun {
+  id: string;
+  strategy_version_id: string;
+  instrument_id: string;
+  timeframe: Timeframe;
+  from_ts: string;
+  to_ts: string;
+  status: string;
+  cost_model: Record<string, string>;
+  config: Record<string, unknown>;
+  data_snapshot: Record<string, unknown>;
+  result_sha256: string;
+  metrics: BacktestMetrics;
+  costs_itemized: CostBreakdown;
+  created_at: string;
+  finished_at: string;
+}
+
+/** GET /api/v1/backtests/{id}/trades item. */
+export interface BacktestTrade {
+  seq: number;
+  side: string;
+  qty: number;
+  entry_ts: string;
+  entry_price: string;
+  exit_ts: string;
+  exit_price: string;
+  exit_reason: string;
+  gross_pnl: string;
+  costs: string;
+  pnl: string;
+  mae: string;
+  mfe: string;
+  margin?: string | null;
+  costs_json: { buy: CostBreakdown; sell: CostBreakdown };
+}
+
+/** GET /api/v1/backtests/{id}/report response. */
+export interface BacktestReport {
+  run_id: string;
+  result_sha256: string;
+  config: Record<string, unknown>;
+  cost_model: Record<string, string>;
+  costs_itemized: CostBreakdown;
+  metrics: BacktestMetrics;
+  skipped: { ts: string; reason: string }[];
+  equity_curve: { ts: string; equity: string }[];
+  data_snapshot: Record<string, unknown>;
+}
+
+/* ---- Paper trading (M6, docs/05, docs/07 Part B). Money fields are decimal strings. ---- */
+
+export interface PaperAccount {
+  id: string;
+  name: string;
+  mode: string;
+  base_currency: string;
+  capital: string;
+  created_at: string;
+}
+
+export interface PaperPosition {
+  instrument_id: string;
+  net_qty: number;
+  avg_price: string;
+  mark_price: string;
+  market_value: string;
+  realized_pnl: string;
+}
+
+/** GET /api/v1/paper/accounts/{id} response. */
+export interface PaperAccountView {
+  id: string;
+  name: string;
+  mode: string;
+  base_currency: string;
+  capital: string;
+  cash: string;
+  equity: string;
+  realized_pnl: string;
+  kill_switch: boolean;
+  risk_profile: {
+    max_order_qty: number;
+    max_notional: string;
+    max_open_positions: number;
+    max_daily_loss: string;
+    version: number;
+  };
+  positions: PaperPosition[];
+  created_at: string;
+}
+
+export interface PaperDeployment {
+  id: string;
+  account_id: string;
+  strategy_version_id: string;
+  instrument_id: string;
+  mode: string;
+  timeframe: Timeframe;
+  from_ts: string;
+  slippage_bps: string;
+  cost_model_id: string;
+  enabled: boolean;
+  cursor_ts: string | null;
+  pending: string | null;
+  has_position: boolean;
+  data_halt_ts: string | null;
+  blocked_days: string[];
+  realized_by_day: Record<string, string>;
+  created_at: string;
+}
+
+/** POST /api/v1/paper/deployments/{id}/step response. */
+export interface PaperStepResult {
+  deployment_id: string;
+  bars_available: number;
+  bars_used: number;
+  processed: number;
+  cursor_ts: string | null;
+  filled: number;
+  rejected: number;
+  blocked: number;
+  order_ids: string[];
+  data_halted_at: string | null;
+  cash: string;
+}
+
+export interface PaperOrder {
+  id: string;
+  account_id: string;
+  deployment_id: string | null;
+  instrument_id: string;
+  mode: string;
+  side: "BUY" | "SELL" | string;
+  order_type: string;
+  qty: number;
+  ref_price: string | null;
+  status: string;
+  reason: string;
+  decided_ts: string | null;
+}
+
+export interface PaperOrderEvent {
+  seq: number;
+  event_type: string;
+  payload: Record<string, unknown> | null;
+  ts_utc: string | null;
+}
+
+export interface PaperExecution {
+  seq: number;
+  side: string;
+  qty: number;
+  price: string;
+  fee: string;
+  ts_utc: string | null;
+}
+
+/** GET /api/v1/paper/orders/{id} response. */
+export interface PaperOrderDetail extends PaperOrder {
+  events: PaperOrderEvent[];
+  executions: PaperExecution[];
+}
+
+export interface PaperLedgerRow {
+  seq: number;
+  entry_type: string;
+  amount: string;
+  balance_after: string;
+  ref_order_id: string | null;
+  ts_utc: string | null;
+}
+
+export interface PaperRiskEvent {
+  seq: number;
+  deployment_id: string | null;
+  order_id: string | null;
+  rule: string;
+  decision: "REJECT" | "HALT" | "INFO" | string;
+  reason: string;
+  ts_utc: string | null;
+}
+
+export interface ReconcileCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface ReconcilePosition {
+  instrument_id: string;
+  rebuilt_qty: number;
+  stored_qty: number;
+  rebuilt_realized: string;
+  stored_realized: string;
+  ok: boolean;
+}
+
+/** GET /api/v1/paper/accounts/{id}/reconciliation response. Reports only; never corrects. */
+export interface ReconcileReport {
+  status: "OK" | "MISMATCH" | string;
+  checks: ReconcileCheck[];
+  positions: ReconcilePosition[];
+  cash: { ledger: string; expected: string };
+}

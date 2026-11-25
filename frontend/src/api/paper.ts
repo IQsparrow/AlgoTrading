@@ -1,0 +1,89 @@
+import { apiRequest } from "./client";
+import type {
+  PaperAccount,
+  PaperAccountView,
+  PaperDeployment,
+  PaperLedgerRow,
+  PaperOrder,
+  PaperOrderDetail,
+  PaperRiskEvent,
+  PaperStepResult,
+  ReconcileReport,
+} from "./types";
+
+const BASE = "/api/v1/paper";
+
+export interface DeploymentRequest {
+  account_id: string;
+  strategy_version_id: string;
+  instrument_id: string;
+  from_ts: string;
+  slippage_bps: string;
+  contract_mode?: string;
+  lots?: number;
+}
+
+export function listAccounts(): Promise<PaperAccount[]> {
+  return apiRequest<PaperAccount[]>(`${BASE}/accounts`);
+}
+
+export function createAccount(name: string, capital: string): Promise<PaperAccount> {
+  return apiRequest<PaperAccount>(`${BASE}/accounts`, {
+    method: "POST",
+    body: JSON.stringify({ name, capital }),
+  });
+}
+
+export function getAccount(accountId: string): Promise<PaperAccountView> {
+  return apiRequest<PaperAccountView>(`${BASE}/accounts/${accountId}`);
+}
+
+export function setKillSwitch(accountId: string, enabled: boolean): Promise<{ kill_switch: boolean }> {
+  return apiRequest<{ kill_switch: boolean }>(`${BASE}/accounts/${accountId}/kill-switch`, {
+    method: "POST",
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+export function getReconciliation(accountId: string): Promise<ReconcileReport> {
+  return apiRequest<ReconcileReport>(`${BASE}/accounts/${accountId}/reconciliation`);
+}
+
+export function getLedger(accountId: string): Promise<PaperLedgerRow[]> {
+  return apiRequest<PaperLedgerRow[]>(`${BASE}/accounts/${accountId}/ledger`);
+}
+
+export function getOrders(accountId: string): Promise<PaperOrder[]> {
+  return apiRequest<PaperOrder[]>(`${BASE}/accounts/${accountId}/orders`);
+}
+
+export function getRiskEvents(accountId: string): Promise<PaperRiskEvent[]> {
+  return apiRequest<PaperRiskEvent[]>(`${BASE}/accounts/${accountId}/risk-events`);
+}
+
+export function listDeployments(accountId: string): Promise<PaperDeployment[]> {
+  return apiRequest<PaperDeployment[]>(`${BASE}/accounts/${accountId}/deployments`);
+}
+
+export function createDeployment(body: DeploymentRequest): Promise<PaperDeployment> {
+  return apiRequest<PaperDeployment>(`${BASE}/deployments`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function setDeploymentEnabled(deploymentId: string, enabled: boolean): Promise<PaperDeployment> {
+  return apiRequest<PaperDeployment>(`${BASE}/deployments/${deploymentId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+/** Processes the bars that are now available after the saved cursor. Manual trigger; no background worker yet. */
+export function stepDeployment(deploymentId: string): Promise<PaperStepResult> {
+  return apiRequest<PaperStepResult>(`${BASE}/deployments/${deploymentId}/step`, { method: "POST" });
+}
+
+export function getOrderDetail(orderId: string): Promise<PaperOrderDetail> {
+  return apiRequest<PaperOrderDetail>(`${BASE}/orders/${orderId}`);
+}

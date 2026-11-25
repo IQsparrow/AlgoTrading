@@ -1,0 +1,71 @@
+"""Instrument master read API (docs/05 Instruments & Market Data)."""
+from __future__ import annotations
+
+from datetime import date
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user
+from app.core.errors import NotFoundError
+from app.db.base import get_db
+from app.db.models import Instrument, User
+
+router = APIRouter(prefix="/instruments", tags=["market-data"])
+
+
+def serialize_instrument(i: Instrument) -> dict:
+    return {
+        "id": i.id,
+        "symbol": i.symbol,
+        "exchange": i.exchange,
+        "segment": i.segment,
+        "name": i.name,
+        "lot_size": i.lot_size,
+        "tick_size": str(i.tick_size),
+        "active": i.active,
+        "underlying_symbol": i.underlying_symbol,
+        "expiry_date": i.expiry_date.isoformat() if i.expiry_date else None,
+        "strike": str(i.strike) if i.strike is not None else None,
+        "option_type": i.option_type,
+        "data_source": i.data_source,
+    }
+
+
+@router.get("")
+def list_instruments(
+    segment: str | None = None,
+    exchange: str | None = None,
+    q: str | None = None,
+    underlying: str | None = None,
+    expiry: date | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    stmt = select(Instrument).where(Instrument.active.is_(True))
+    if segment:
+        stmt = stmt.where(Instrument.segment == segment.strip().upper())
+    if exchange:
+        stmt = stmt.where(Instrument.exchange == exchange.strip().upper())
+    if underlying and underlying.strip():
+        stmt = stmt.where(Instrument.underlying_symbol == underlying.strip().upper())
+    if expiry is not None:
+        stmt = stmt.where(Instrument.expiry_date == expiry)
+    if q and q.strip():
+        stmt = stmt.where(Instrument.symbol.icontains(q.strip(), autoescape=True))
+    rows = db.scalars(stmt.order_by(Instrument.symbol).limit(limit)).all()
+    return [serialize_instrument(r) for r in rows]
+
+
+@router.get("/{instrument_id}")
+def get_instrument(
+    instrument_id: str,
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    instrument = db.get(Instrument, instrument_id)
+    if instrument is None:
+        raise NotFoundError("instrument not found", details={"instrument_id": instrument_id})
+    return serialize_instrument(instrument)

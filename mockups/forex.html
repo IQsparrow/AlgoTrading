@@ -1,0 +1,226 @@
+<!doctype html>
+<!-- MOCKUP ONLY — Forex (global-sim) workspace. Not app source. Simulation only. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quantis · Forex (Global-Sim)</title>
+    <link rel="stylesheet" href="shared.css" />
+    <style>
+      .fx { display: grid; grid-template-columns: 250px 1fr 300px; gap: 16px; height: 100%; }
+      .fx-left, .fx-right { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+      /* Pair list */
+      .pairlist { border: 1px solid var(--border); border-radius: 14px; background: var(--panel); overflow: hidden; display: flex; flex-direction: column; }
+      .pairlist .cats { display: flex; gap: 4px; padding: 10px; border-bottom: 1px solid var(--border-soft); flex-wrap: wrap; }
+      .pair-row { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 10px; padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--border-soft); align-items: center; }
+      .pair-row:hover { background: var(--panel-2); }
+      .pair-row.sel { background: rgba(251,191,36,0.06); box-shadow: inset 2px 0 0 var(--warn); }
+      .pair-row .p { font-weight: 700; font-size: 13px; font-family: var(--display); }
+      .pair-row .bidask { grid-column: 1; font-family: var(--mono); font-size: 11px; }
+      .pair-row .bidask .b { color: var(--up); } .pair-row .bidask .a { color: var(--down); }
+      .pair-row .ch { font-family: var(--mono); font-size: 12px; text-align: right; }
+      .pair-row .spr { font-family: var(--mono); font-size: 10px; color: var(--muted); text-align: right; }
+
+      /* Sessions bar */
+      .sessions { display: flex; gap: 10px; }
+      .sess { flex: 1; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--panel); }
+      .sess.open { border-color: rgba(52,211,153,0.4); background: rgba(52,211,153,0.06); }
+      .sess .n { font-family: var(--display); font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 7px; }
+      .sess .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-2); }
+      .sess.open .dot { background: var(--up); box-shadow: 0 0 8px var(--up); }
+      .sess .t { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+      /* FX order ticket */
+      .ticket { border: 1px solid var(--border); border-radius: 14px; background: var(--panel); padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+      .ticket .sym { font-family: var(--display); font-weight: 700; font-size: 20px; }
+      .bidask-big { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .bidask-big > div { border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; background: var(--bg-soft); }
+      .bidask-big .lbl { font-family: var(--mono); font-size: 10px; color: var(--muted); text-transform: uppercase; }
+      .bidask-big .px { font-family: var(--display); font-weight: 700; font-size: 20px; margin-top: 4px; }
+      .bidask-big .sell { color: var(--down); } .bidask-big .buy { color: var(--up); }
+      .field { display: flex; flex-direction: column; gap: 6px; }
+      .field label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+      .field input, .field select { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px; color: var(--text); font-size: 14px; }
+      .f2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .summary { font-family: var(--mono); font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; padding: 9px 0; border-top: 1px dashed var(--border-soft); }
+      .summary b { color: var(--text); }
+      .place { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .place .btn { padding: 12px; font-size: 14px; }
+
+      .mini-kpis { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; }
+      .mini-kpi { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--panel); }
+      .mini-kpi .l { font-family: var(--mono); font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+      .mini-kpi .v { font-family: var(--display); font-weight: 700; font-size: 18px; margin-top: 4px; }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="side">
+        <div class="logo"><span class="mark"></span> Quantis</div>
+        <div class="nav-group">Indian market</div>
+        <a class="nav-item" href="workspace.html"><span class="ic">▣</span> Dashboard</a>
+        <a class="nav-item" href="charts.html"><span class="ic">∿</span> Charts</a>
+        <a class="nav-item" href="intraday.html"><span class="ic">⚡</span> Intraday Terminal</a>
+        <a class="nav-item" href="options.html"><span class="ic">⛓</span> Options / F&amp;O</a>
+        <div class="nav-group">Global-Sim</div>
+        <a class="nav-item active" href="forex.html"><span class="ic">🌐</span> Forex</a>
+        <div class="nav-group">Build &amp; test</div>
+        <a class="nav-item" href="studio.html"><span class="ic">▦</span> Strategy Studio</a>
+        <a class="nav-item" href="backtest.html"><span class="ic">↻</span> Backtests</a>
+        <div class="nav-group">System</div>
+        <a class="nav-item" href="#"><span class="ic">⛉</span> Risk Engine</a>
+        <a class="nav-item" href="#"><span class="ic">⚙</span> Settings</a>
+        <div class="side-foot"><span class="avatar"></span><span class="who">Ragul<small>Paper account</small></span></div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <h1>Forex</h1>
+          <span class="pill pill-sim">GLOBAL-SIM</span>
+          <span class="pill pill-fx">FX · 24×5</span>
+          <span class="spacer"></span>
+          <span style="font-family:var(--mono);font-size:12px;color:var(--muted)">Account base: <b style="color:var(--text)">INR</b></span>
+          <button class="btn btn-danger">Close all</button>
+        </header>
+
+        <div class="content">
+          <!-- Simulation disclaimer -->
+          <div style="display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11px;color:#7dd3fc;border:1px solid rgba(125,211,252,0.3);background:rgba(125,211,252,0.06);padding:8px 12px;border-radius:10px;margin-bottom:16px">
+            ⓘ Simulation only — no real-money Forex. Fills use bid for sell / ask for buy, spread &amp; slippage modelled.
+          </div>
+
+          <!-- Sessions -->
+          <div class="sessions" style="margin-bottom:16px">
+            <div class="sess"><div class="n"><span class="dot"></span> Sydney</div><div class="t">closed · opens 03:30 IST</div></div>
+            <div class="sess open"><div class="n"><span class="dot"></span> Tokyo</div><div class="t">OPEN · 05:30–14:30 IST</div></div>
+            <div class="sess open"><div class="n"><span class="dot"></span> London</div><div class="t">OPEN · 13:30–22:30 IST</div></div>
+            <div class="sess"><div class="n"><span class="dot"></span> New York</div><div class="t">closed · opens 18:30 IST</div></div>
+          </div>
+
+          <div class="mini-kpis" style="margin-bottom:16px">
+            <div class="mini-kpi"><div class="l">Equity (INR)</div><div class="v">₹8,42,100</div></div>
+            <div class="mini-kpi"><div class="l">Floating P&amp;L</div><div class="v up">+₹12,340</div></div>
+            <div class="mini-kpi"><div class="l">Open lots</div><div class="v">2.3</div></div>
+            <div class="mini-kpi"><div class="l">Used margin</div><div class="v">₹1,20,000</div></div>
+          </div>
+
+          <div class="fx">
+            <!-- PAIRS -->
+            <aside class="fx-left">
+              <div class="pairlist">
+                <div class="cats"><span class="tab active">Majors</span><span class="tab">Minors</span><span class="tab">INR</span></div>
+                <div class="pair-row sel">
+                  <span class="p">EUR/USD</span><span class="ch up">+0.18%</span><span class="spr">spr 0.6</span>
+                  <span class="bidask"><span class="b">1.08412</span> / <span class="a">1.08418</span></span>
+                </div>
+                <div class="pair-row">
+                  <span class="p">GBP/USD</span><span class="ch up">+0.24%</span><span class="spr">spr 0.9</span>
+                  <span class="bidask"><span class="b">1.26730</span> / <span class="a">1.26739</span></span>
+                </div>
+                <div class="pair-row">
+                  <span class="p">USD/JPY</span><span class="ch down">−0.11%</span><span class="spr">spr 0.7</span>
+                  <span class="bidask"><span class="b">157.842</span> / <span class="a">157.849</span></span>
+                </div>
+                <div class="pair-row">
+                  <span class="p">AUD/USD</span><span class="ch up">+0.31%</span><span class="spr">spr 0.8</span>
+                  <span class="bidask"><span class="b">0.66120</span> / <span class="a">0.66128</span></span>
+                </div>
+                <div class="pair-row">
+                  <span class="p">USD/INR</span><span class="ch down">−0.05%</span><span class="spr">spr 1.5</span>
+                  <span class="bidask"><span class="b">83.2410</span> / <span class="a">83.2425</span></span>
+                </div>
+                <div class="pair-row">
+                  <span class="p">EUR/INR</span><span class="ch up">+0.12%</span><span class="spr">spr 2.1</span>
+                  <span class="bidask"><span class="b">90.1120</span> / <span class="a">90.1141</span></span>
+                </div>
+              </div>
+            </aside>
+
+            <!-- CHART (bid/ask aware) -->
+            <section style="display:flex;flex-direction:column;gap:16px;min-width:0">
+              <div class="panel" style="flex:1;display:flex;flex-direction:column">
+                <div class="panel-head"><h3>EUR/USD</h3><span class="q">bid/ask · pip 0.0001</span>
+                  <div class="tabs right"><span class="tab">M5</span><span class="tab active">M15</span><span class="tab">H1</span><span class="tab">H4</span><span class="tab">D1</span></div>
+                </div>
+                <div class="panel-body" style="padding:0;flex:1">
+                  <div class="chart-fake" style="height:100%;min-height:300px;border:none">
+                    <div class="legend"><span class="up">bid</span><span class="down">ask</span><span class="ac">EMA 20</span><span>spread 0.6 pips</span></div>
+                    <svg viewBox="0 0 800 340" preserveAspectRatio="none">
+                      <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5eead4" stop-opacity="0.22"/><stop offset="1" stop-color="#5eead4" stop-opacity="0"/></linearGradient></defs>
+                      <!-- bid line -->
+                      <path d="M0,240 C100,230 160,255 240,210 C320,160 400,200 480,150 C560,100 640,135 720,95 L800,80 L800,340 L0,340 Z" fill="url(#g)"/>
+                      <path d="M0,240 C100,230 160,255 240,210 C320,160 400,200 480,150 C560,100 640,135 720,95 L800,80" fill="none" stroke="#34d399" stroke-width="1.8"/>
+                      <!-- ask line (slightly above) -->
+                      <path d="M0,232 C100,222 160,247 240,202 C320,152 400,192 480,142 C560,92 640,127 720,87 L800,72" fill="none" stroke="#f87171" stroke-width="1.4" opacity="0.7"/>
+                      <!-- EMA -->
+                      <path d="M0,260 C160,235 320,200 480,165 C640,130 720,110 800,100" fill="none" stroke="#5eead4" stroke-width="2" stroke-dasharray="5 4"/>
+                      <!-- weekend gap -->
+                      <rect x="360" y="0" width="20" height="340" fill="#161e2c" opacity="0.6"/><text x="370" y="20" fill="#8a94a6" font-size="9" text-anchor="middle" font-family="monospace">gap</text>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Open positions -->
+              <div class="panel">
+                <div class="panel-head"><h3>Open positions</h3>
+                  <div class="tabs right"><span class="tab active">Positions</span><span class="tab">Orders</span><span class="tab">History</span></div>
+                </div>
+                <div class="panel-body">
+                  <table>
+                    <thead><tr><th>Pair</th><th>Side</th><th>Lots</th><th>Entry</th><th>Current</th><th>Pips</th><th>P&amp;L (INR)</th><th>Swap</th></tr></thead>
+                    <tbody>
+                      <tr><td class="name">EUR/USD</td><td><span class="chip long">BUY</span></td><td>1.0</td><td>1.08210</td><td>1.08412</td><td class="up">+20.2</td><td class="up">+₹1,682</td><td class="down">−₹18</td></tr>
+                      <tr><td class="name">USD/JPY</td><td><span class="chip short">SELL</span></td><td>0.5</td><td>158.120</td><td>157.849</td><td class="up">+27.1</td><td class="up">+₹1,131</td><td class="up">+₹9</td></tr>
+                      <tr><td class="name">GBP/USD</td><td><span class="chip long">BUY</span></td><td>0.8</td><td>1.26910</td><td>1.26730</td><td class="down">−18.0</td><td class="down">−₹1,200</td><td class="down">−₹14</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <!-- FX ORDER TICKET -->
+            <aside class="fx-right">
+              <div class="ticket">
+                <div class="sym">EUR/USD</div>
+                <div class="bidask-big">
+                  <div><div class="lbl">Sell (bid)</div><div class="px sell">1.08412</div></div>
+                  <div><div class="lbl">Buy (ask)</div><div class="px buy">1.08418</div></div>
+                </div>
+                <div class="seg" style="width:100%">
+                  <button class="active buy" style="flex:1">BUY</button>
+                  <button class="sell" style="flex:1">SELL</button>
+                </div>
+                <div class="f2">
+                  <div class="field"><label>Volume (lots)</label><input value="1.00" /></div>
+                  <div class="field"><label>Lot type</label><select><option>Standard · 100k</option><option>Mini · 10k</option><option>Micro · 1k</option></select></div>
+                </div>
+                <div class="f2">
+                  <div class="field"><label>Order type</label><select><option>MARKET</option><option>LIMIT</option><option>STOP</option></select></div>
+                  <div class="field"><label>Price</label><input value="1.08418" /></div>
+                </div>
+                <div class="f2">
+                  <div class="field"><label>Stop loss</label><input placeholder="1.08100" /></div>
+                  <div class="field"><label>Take profit</label><input placeholder="1.08900" /></div>
+                </div>
+                <div>
+                  <div class="summary"><span>Pip value</span><b>₹83.24 / pip</b></div>
+                  <div class="summary"><span>Contract size</span><b>100,000 EUR</b></div>
+                  <div class="summary"><span>Margin req (1:30)</span><b>₹3,01,200</b></div>
+                  <div class="summary"><span>Spread cost</span><b>₹49.94</b></div>
+                </div>
+                <div class="place">
+                  <button class="btn btn-buy">BUY 1.00</button>
+                  <button class="btn">Add to basket</button>
+                </div>
+                <p style="font-family:var(--mono);font-size:10px;color:var(--muted-2);text-align:center">Global-sim · routed through the risk engine</p>
+              </div>
+            </aside>
+          </div>
+          <div class="hint">Mockup · Forex (global-sim) — pairs with bid/ask, FX sessions, weekend gaps, pip/lot math &amp; spread-aware order ticket.</div>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

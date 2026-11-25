@@ -1,0 +1,152 @@
+<!doctype html>
+<!-- MOCKUP ONLY — Strategy Studio. Not app source. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quantis · Strategy Studio</title>
+    <link rel="stylesheet" href="shared.css" />
+    <style>
+      .studio { display: grid; grid-template-columns: 210px 1fr 300px; gap: 16px; height: 100%; }
+      .palette, .inspector { border: 1px solid var(--border); border-radius: 14px; background: var(--panel); overflow-y: auto; }
+      .palette h4, .inspector h4 { font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 14px 14px 8px; }
+      .node-chip { margin: 0 10px 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; cursor: grab; display: flex; align-items: center; gap: 9px; background: var(--bg-soft); }
+      .node-chip:hover { border-color: var(--accent); }
+      .node-chip .d { width: 9px; height: 9px; border-radius: 3px; }
+
+      /* canvas */
+      .canvas { border: 1px solid var(--border); border-radius: 14px; background:
+        radial-gradient(circle, var(--border-soft) 1px, transparent 1px) 0 0/22px 22px, var(--bg-soft); position: relative; overflow: hidden; }
+      .flow-node { position: absolute; width: 170px; border: 1px solid var(--border); border-radius: 11px; background: var(--panel); box-shadow: 0 10px 30px -14px rgba(0,0,0,0.8); }
+      .flow-node .fh { padding: 8px 12px; font-size: 12px; font-weight: 700; font-family: var(--display); border-bottom: 1px solid var(--border-soft); display: flex; align-items: center; gap: 8px; }
+      .flow-node .fh .d { width: 9px; height: 9px; border-radius: 3px; }
+      .flow-node .fb { padding: 9px 12px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+      .flow-node.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 10px 30px -14px rgba(0,0,0,0.8); }
+      .port { position: absolute; width: 11px; height: 11px; border-radius: 50%; background: var(--panel-2); border: 2px solid var(--accent); }
+      svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+      .inspector .field { padding: 0 14px 12px; }
+      .inspector label { font-family: var(--mono); font-size: 10px; text-transform: uppercase; color: var(--muted); display: block; margin-bottom: 5px; }
+      .inspector input, .inspector select { width: 100%; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; color: var(--text); font-size: 13px; }
+      .studio-topbar { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; }
+      .ver { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1px solid var(--border); padding: 4px 9px; border-radius: 7px; }
+      .valid { font-family: var(--mono); font-size: 11px; color: var(--up); display: flex; align-items: center; gap: 6px; }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="side">
+        <div class="logo"><span class="mark"></span> Quantis</div>
+        <div class="nav-group">Trade</div>
+        <a class="nav-item" href="workspace.html"><span class="ic">▣</span> Dashboard</a>
+        <a class="nav-item" href="charts.html"><span class="ic">∿</span> Charts</a>
+        <a class="nav-item" href="intraday.html"><span class="ic">⚡</span> Intraday Terminal</a>
+        <a class="nav-item" href="options.html"><span class="ic">⛓</span> Options / F&amp;O</a>
+        <div class="nav-group">Global-Sim</div>
+        <a class="nav-item" href="forex.html"><span class="ic">🌐</span> Forex</a>
+        <div class="nav-group">Build &amp; test</div>
+        <a class="nav-item active" href="studio.html"><span class="ic">▦</span> Strategy Studio</a>
+        <div class="nav-group">Analyse</div>
+        <a class="nav-item" href="backtest.html"><span class="ic">↻</span> Backtests</a>
+        <a class="nav-item" href="workspace.html"><span class="ic">◎</span> Paper Trading</a>
+        <div class="nav-group">System</div>
+        <a class="nav-item" href="#"><span class="ic">⛉</span> Risk Engine</a>
+        <a class="nav-item" href="#"><span class="ic">⚙</span> Settings</a>
+        <div class="side-foot"><span class="avatar"></span><span class="who">Ragul<small>Paper account</small></span></div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <h1>Strategy Studio</h1>
+          <span class="pill pill-paper">PAPER</span>
+          <span class="spacer"></span>
+          <span class="valid">● Valid DSL</span>
+          <span class="ver">EMA-cross+RSI · v3</span>
+          <button class="btn">Run backtest</button>
+          <button class="btn btn-primary">Save version</button>
+        </header>
+
+        <div class="content">
+          <div class="studio-topbar">
+            <input class="search" style="width:280px" value="EMA cross + RSI confirmation" />
+            <span class="muted" style="font-size:12px">Immutable JSON DSL · versioned · validated before deploy</span>
+          </div>
+
+          <div class="studio" style="height:calc(100% - 60px)">
+            <!-- PALETTE -->
+            <aside class="palette">
+              <h4>Data</h4>
+              <div class="node-chip"><span class="d" style="background:var(--accent)"></span> Price source</div>
+              <div class="node-chip"><span class="d" style="background:var(--accent)"></span> Timeframe</div>
+              <h4>Indicators</h4>
+              <div class="node-chip"><span class="d" style="background:var(--accent-2)"></span> EMA</div>
+              <div class="node-chip"><span class="d" style="background:var(--accent-2)"></span> RSI</div>
+              <div class="node-chip"><span class="d" style="background:var(--accent-2)"></span> MACD</div>
+              <div class="node-chip"><span class="d" style="background:var(--accent-2)"></span> ATR / VWAP</div>
+              <h4>Logic</h4>
+              <div class="node-chip"><span class="d" style="background:var(--warn)"></span> Crossover</div>
+              <div class="node-chip"><span class="d" style="background:var(--warn)"></span> Compare</div>
+              <div class="node-chip"><span class="d" style="background:var(--warn)"></span> AND / OR</div>
+              <h4>Orders</h4>
+              <div class="node-chip"><span class="d" style="background:var(--up)"></span> Enter long</div>
+              <div class="node-chip"><span class="d" style="background:var(--down)"></span> Exit / SL / TP</div>
+            </aside>
+
+            <!-- CANVAS -->
+            <section class="canvas">
+              <svg class="wires">
+                <path d="M190,90 C250,90 250,150 310,150" fill="none" stroke="#5eead4" stroke-width="2"/>
+                <path d="M190,230 C250,230 250,170 310,170" fill="none" stroke="#a78bfa" stroke-width="2"/>
+                <path d="M490,160 C560,160 560,160 620,160" fill="none" stroke="#fbbf24" stroke-width="2"/>
+              </svg>
+
+              <div class="flow-node" style="left:20px;top:55px">
+                <div class="fh"><span class="d" style="background:var(--accent-2)"></span> EMA 20</div>
+                <div class="fb">source: close · tf: 15m</div>
+                <span class="port" style="right:-6px;top:38px"></span>
+              </div>
+              <div class="flow-node" style="left:20px;top:195px">
+                <div class="fh"><span class="d" style="background:var(--accent-2)"></span> EMA 50</div>
+                <div class="fb">source: close · tf: 15m</div>
+                <span class="port" style="right:-6px;top:38px"></span>
+              </div>
+              <div class="flow-node sel" style="left:320px;top:120px">
+                <div class="fh"><span class="d" style="background:var(--warn)"></span> Crossover</div>
+                <div class="fb">EMA20 crosses ↑ EMA50</div>
+                <span class="port" style="left:-6px;top:30px"></span>
+                <span class="port" style="left:-6px;top:50px"></span>
+                <span class="port" style="right:-6px;top:40px"></span>
+              </div>
+              <div class="flow-node" style="left:320px;top:255px">
+                <div class="fh"><span class="d" style="background:var(--accent-2)"></span> RSI 14</div>
+                <div class="fb">&gt; 50 (confirm)</div>
+                <span class="port" style="right:-6px;top:38px"></span>
+              </div>
+              <div class="flow-node" style="left:630px;top:120px">
+                <div class="fh"><span class="d" style="background:var(--up)"></span> Enter LONG</div>
+                <div class="fb">qty: risk 1% · SL ATR×2</div>
+                <span class="port" style="left:-6px;top:40px"></span>
+              </div>
+            </section>
+
+            <!-- INSPECTOR -->
+            <aside class="inspector">
+              <h4>Node · Crossover</h4>
+              <div class="field"><label>Fast input</label><select><option>EMA 20</option></select></div>
+              <div class="field"><label>Slow input</label><select><option>EMA 50</option></select></div>
+              <div class="field"><label>Direction</label><select><option>Cross above (↑)</option><option>Cross below (↓)</option></select></div>
+              <h4>Strategy settings</h4>
+              <div class="field"><label>Instruments</label><select><option>NIFTY 50 · equities</option></select></div>
+              <div class="field"><label>Timeframe</label><select><option>15m</option></select></div>
+              <div class="field"><label>Risk per trade</label><input value="1%" /></div>
+              <div class="field"><label>Max positions</label><input value="5" /></div>
+              <div class="field"><label>Session</label><select><option>09:15 – 15:30 IST</option></select></div>
+              <div style="padding:0 14px 16px"><button class="btn btn-primary" style="width:100%">Validate &amp; save v4</button></div>
+            </aside>
+          </div>
+          <div class="hint">Mockup · node-based strategy builder (palette · canvas · inspector) with versioned, validated DSL.</div>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

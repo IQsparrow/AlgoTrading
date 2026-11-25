@@ -1,0 +1,128 @@
+"""F&O read API (docs/19 1b-a). Synthetic until a bhavcopy file is supplied. No scrape of nseindia.com."""
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user
+from app.core.errors import ValidationError
+from app.core.sessions import is_trading_day
+from app.core.time import as_utc, now_utc, to_ist
+from app.db.base import get_db
+from app.db.models import Instrument, User
+from app.fno.catalog import upsert_synthetic_contracts
+from app.fno.rates import RATES_AS_OF, RATES_CAVEAT, RATES_STATUS, strike_step
+from app.fno.underlyings import resolve_underlying
+from app.options.chain import build_chain, chain_meta
+from app.options.run import spot_on_or_before
+from app.fno.series import load_continuous
+from app.fno.synthetic import SOURCE, contracts_between, synthetic_window
+
+router = APIRouter(prefix="/fno", tags=["fno"])
+
+
+def _underlying_or_400(symbol: str) -> str:
+    resolved = resolve_underlying(symbol)
+    if resolved is None:
+        raise ValidationError("unknown underlying", details={"underlying": symbol})
+    return resolved
+
+
+@router.get("/expiries")
+def list_expiries(
+    underlying: str,
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    name = _underlying_or_400(underlying)
+    upsert_synthetic_contracts(db, to_ist(now_utc()).date())
+    db.commit()
+    start, end = synthetic_window(to_ist(now_utc()).date())
+    specs = contracts_between(name, start, end, series="both")
+    return {
+        "underlying": name,
+        "data_source": SOURCE,
+        "rates_as_of": RATES_AS_OF.isoformat(),
+        "rates_status": RATES_STATUS,
+        "caveat": RATES_CAVEAT,
+        "expiries": [
+            {"expiry": spec.expiry.isoformat(), "series": spec.series, "symbol": spec.symbol, "lot_size": spec.lot_size}
+            for spec in specs
+        ],
+    }
+
+
+@router.get("/continuous")
+def continuous(
+    underlying: str,
+    timeframe: str = "15m",
+    from_ts: datetime | None = None,
+    to_ts: datetime | None = None,
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    name = _underlying_or_400(underlying)
+    instrument = db.scalar(select(Instrument).where(Instrument.symbol == name))
+    if instrument is None:
+        instrument = db.scalar(
+            select(Instrument).where(Instrument.underlying_symbol == name, Instrument.segment == "IDX")
+        )
+    if instrument is None:
+        instrument = Instrument(symbol=name, exchange="NSE", segment="IDX", name=name, data_source=SOURCE)
+        db.add(instrument)
+        db.flush()
+    now = now_utc()
+    end = as_utc(to_ts) if to_ts is not None else now
+    loaded = load_continuous(db, instrument, timeframe, end, now)
+    start = as_utc(from_ts) if from_ts is not None else None
+    bars = [b for b in loaded.bars if start is None or b.ts >= start]
+    return {
+        "underlying": name,
+        "timeframe": timeframe,
+        "data_source": SOURCE,
+        "adjustment": "prefix_consistent",
+        "rates_status": RATES_STATUS,
+        "caveat": RATES_CAVEAT,
+        "bars": [
+            {
+                "ts": b.ts.isoformat(),
+                "open": str(b.open),
+                "high": str(b.high),
+                "low": str(b.low),
+                "close": str(b.close),
+            }
+            for b in bars
+        ],
+    }
+
+
+@router.get("/chain")
+def option_chain(
+    underlying: str,
+    expiry: date,
+    as_of: date,
+    _: User = Depends(get_current_user),
+) -> dict:
+    """Strike chain priced from the underlying close on `as_of`. Later bars are not used."""
+    name = _underlying_or_400(underlying)
+    if as_of > expiry:
+        raise ValidationError("as_of is after expiry", details={"as_of": as_of.isoformat(), "expiry": expiry.isoformat()})
+    if not is_trading_day(expiry):
+        raise ValidationError("expiry is not a trading day", details={"expiry": expiry.isoformat()})
+    spot = spot_on_or_before(name, as_of)
+    if spot is None:
+        raise ValidationError("no underlying close on or before as_of", details={"as_of": as_of.isoformat()})
+    rows = build_chain(name, expiry, as_of, spot)
+    return {
+        "underlying": name,
+        "expiry": expiry.isoformat(),
+        "as_of": as_of.isoformat(),
+        "spot": str(spot),
+        "strike_step": str(strike_step(name)),
+        "data_source": SOURCE,
+        **chain_meta(),
+        "rows": [row.to_json() for row in rows],
+    }

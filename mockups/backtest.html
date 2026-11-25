@@ -1,0 +1,151 @@
+<!doctype html>
+<!-- MOCKUP ONLY — Backtest report. Not app source. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quantis · Backtest Report</title>
+    <link rel="stylesheet" href="shared.css" />
+    <style>
+      .bt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      .cost-row { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 13px; padding: 9px 0; border-bottom: 1px dashed var(--border-soft); }
+      .cost-row:last-child { border-bottom: none; }
+      .cost-row b { color: var(--text); }
+      .metric-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 1px; background: var(--border-soft); border-radius: 10px; overflow: hidden; }
+      .metric-grid > div { background: var(--panel); padding: 14px; }
+      .metric-grid .l { font-family: var(--mono); font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+      .metric-grid .v { font-family: var(--display); font-weight: 700; font-size: 20px; margin-top: 5px; }
+      .repro { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; color: var(--up); border: 1px solid rgba(52,211,153,0.3); background: rgba(52,211,153,0.07); padding: 5px 10px; border-radius: 8px; }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="side">
+        <div class="logo"><span class="mark"></span> Quantis</div>
+        <div class="nav-group">Trade</div>
+        <a class="nav-item" href="workspace.html"><span class="ic">▣</span> Dashboard</a>
+        <a class="nav-item" href="charts.html"><span class="ic">∿</span> Charts</a>
+        <a class="nav-item" href="intraday.html"><span class="ic">⚡</span> Intraday Terminal</a>
+        <a class="nav-item" href="options.html"><span class="ic">⛓</span> Options / F&amp;O</a>
+        <div class="nav-group">Global-Sim</div>
+        <a class="nav-item" href="forex.html"><span class="ic">🌐</span> Forex</a>
+        <div class="nav-group">Build &amp; test</div>
+        <a class="nav-item" href="studio.html"><span class="ic">▦</span> Strategy Studio</a>
+        <div class="nav-group">Analyse</div>
+        <a class="nav-item active" href="backtest.html"><span class="ic">↻</span> Backtests</a>
+        <a class="nav-item" href="workspace.html"><span class="ic">◎</span> Paper Trading</a>
+        <div class="nav-group">System</div>
+        <a class="nav-item" href="#"><span class="ic">⛉</span> Risk Engine</a>
+        <a class="nav-item" href="#"><span class="ic">⚙</span> Settings</a>
+        <div class="side-foot"><span class="avatar"></span><span class="who">Ragul<small>Paper account</small></span></div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <h1>Backtest Report</h1>
+          <span class="pill pill-paper">PAPER</span>
+          <span class="spacer"></span>
+          <span class="repro">✓ Reproducible · seed 42 · identical rerun</span>
+          <button class="btn">Export</button>
+          <button class="btn btn-primary">Deploy to paper</button>
+        </header>
+
+        <div class="content">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap">
+            <span style="font-family:var(--display);font-weight:600;font-size:16px">EMA-cross + RSI · v3</span>
+            <span class="muted" style="font-family:var(--mono);font-size:12px">NIFTY 50 · 15m · 01 Jan 2023 → 31 Dec 2025 · no look-ahead</span>
+          </div>
+
+          <!-- KPIs -->
+          <div class="kpis">
+            <div class="kpi"><div class="label">Net return</div><div class="num up">+42.6%</div><div class="delta up">CAGR 12.8%</div></div>
+            <div class="kpi"><div class="label">Max drawdown</div><div class="num down">−11.3%</div><div class="delta">52 days to recover</div></div>
+            <div class="kpi"><div class="label">Sharpe</div><div class="num">1.74</div><div class="delta">Sortino 2.31</div></div>
+            <div class="kpi"><div class="label">Win rate</div><div class="num">58.3%</div><div class="delta">217 trades</div></div>
+          </div>
+
+          <div class="bt-grid">
+            <!-- Equity curve -->
+            <div class="panel">
+              <div class="panel-head"><h3>Equity curve</h3><span class="q">vs NIFTY buy & hold</span></div>
+              <div class="panel-body" style="padding:0">
+                <div class="chart-fake" style="height:260px;border:none">
+                  <div class="legend"><span class="ac">Strategy</span><span class="muted">Benchmark</span></div>
+                  <svg viewBox="0 0 600 260" preserveAspectRatio="none">
+                    <defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5eead4" stop-opacity="0.25"/><stop offset="1" stop-color="#5eead4" stop-opacity="0"/></linearGradient></defs>
+                    <path d="M0,220 C80,210 140,180 200,185 C260,190 320,120 380,130 C440,140 500,70 600,40 L600,260 L0,260 Z" fill="url(#g)"/>
+                    <path d="M0,220 C80,210 140,180 200,185 C260,190 320,120 380,130 C440,140 500,70 600,40" fill="none" stroke="#5eead4" stroke-width="2.5"/>
+                    <path d="M0,225 C80,218 140,205 200,200 C260,196 320,180 380,175 C440,170 500,150 600,130" fill="none" stroke="#8a94a6" stroke-width="1.6" stroke-dasharray="5 4"/>
+                  </svg>
+                </div>
+              </div>
+            </div>
+
+            <!-- Drawdown -->
+            <div class="panel">
+              <div class="panel-head"><h3>Drawdown</h3><span class="q">underwater curve</span></div>
+              <div class="panel-body" style="padding:0">
+                <div class="chart-fake" style="height:260px;border:none">
+                  <svg viewBox="0 0 600 260" preserveAspectRatio="none">
+                    <line x1="0" y1="20" x2="600" y2="20" stroke="#1c2535"/>
+                    <path d="M0,20 C60,20 80,90 140,100 C200,110 240,40 300,30 C360,22 400,140 460,150 C520,160 560,60 600,40 L600,20 Z" fill="#f87171" opacity="0.14"/>
+                    <path d="M0,20 C60,20 80,90 140,100 C200,110 240,40 300,30 C360,22 400,140 460,150 C520,160 560,60 600,40" fill="none" stroke="#f87171" stroke-width="2"/>
+                  </svg>
+                </div>
+              </div>
+            </div>
+
+            <!-- Metrics -->
+            <div class="panel">
+              <div class="panel-head"><h3>Performance metrics</h3></div>
+              <div class="panel-body">
+                <div class="metric-grid">
+                  <div><div class="l">Profit factor</div><div class="v">1.86</div></div>
+                  <div><div class="l">Avg win</div><div class="v up">+₹3,240</div></div>
+                  <div><div class="l">Avg loss</div><div class="v down">−₹1,870</div></div>
+                  <div><div class="l">Expectancy</div><div class="v up">+₹610</div></div>
+                  <div><div class="l">Max streak</div><div class="v">7 wins</div></div>
+                  <div><div class="l">Exposure</div><div class="v">34%</div></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Cost breakdown -->
+            <div class="panel">
+              <div class="panel-head"><h3>Cost breakdown</h3><span class="q">Indian cost model · itemised</span></div>
+              <div class="panel-body">
+                <div class="cost-row"><span class="muted">Brokerage</span><b>₹4,340</b></div>
+                <div class="cost-row"><span class="muted">STT / CTT</span><b>₹6,120</b></div>
+                <div class="cost-row"><span class="muted">Exchange txn charges</span><b>₹980</b></div>
+                <div class="cost-row"><span class="muted">GST</span><b>₹1,140</b></div>
+                <div class="cost-row"><span class="muted">SEBI + stamp duty</span><b>₹410</b></div>
+                <div class="cost-row"><span class="muted">Slippage (modelled)</span><b>₹3,560</b></div>
+                <div class="cost-row"><span>Total costs</span><b class="down">−₹16,550</b></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Trades table -->
+          <div class="panel" style="margin-top:16px">
+            <div class="panel-head"><h3>Trade log</h3><span class="q">217 trades · first 5 shown</span>
+              <div class="tabs right"><span class="tab active">All</span><span class="tab">Wins</span><span class="tab">Losses</span></div>
+            </div>
+            <div class="panel-body">
+              <table>
+                <thead><tr><th>#</th><th>Entry</th><th>Exit</th><th>Side</th><th>Qty</th><th>Entry px</th><th>Exit px</th><th>Net P&amp;L</th><th>R</th></tr></thead>
+                <tbody>
+                  <tr><td>1</td><td>03 Jan 09:45</td><td>03 Jan 14:15</td><td><span class="chip long">LONG</span></td><td>50</td><td>18,120</td><td>18,310</td><td class="up">+₹9,120</td><td class="up">+2.1R</td></tr>
+                  <tr><td>2</td><td>05 Jan 10:30</td><td>05 Jan 11:45</td><td><span class="chip short">SHORT</span></td><td>50</td><td>18,290</td><td>18,350</td><td class="down">−₹3,180</td><td class="down">−0.9R</td></tr>
+                  <tr><td>3</td><td>09 Jan 09:30</td><td>10 Jan 12:00</td><td><span class="chip long">LONG</span></td><td>50</td><td>18,050</td><td>18,420</td><td class="up">+₹17,840</td><td class="up">+3.4R</td></tr>
+                  <tr><td>4</td><td>12 Jan 13:15</td><td>12 Jan 15:10</td><td><span class="chip long">LONG</span></td><td>50</td><td>18,480</td><td>18,440</td><td class="down">−₹2,210</td><td class="down">−0.6R</td></tr>
+                  <tr><td>5</td><td>16 Jan 09:45</td><td>17 Jan 10:30</td><td><span class="chip long">LONG</span></td><td>50</td><td>18,390</td><td>18,610</td><td class="up">+₹10,560</td><td class="up">+2.4R</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="hint">Mockup · backtest report — equity/drawdown, metrics, itemised Indian costs, reproducible, trade log.</div>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>
