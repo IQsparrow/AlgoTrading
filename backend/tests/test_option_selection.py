@@ -1,6 +1,7 @@
 """ATM comes from the decision bar only. A later close does not move that strike."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -175,10 +176,69 @@ def test_option_fill_uses_the_decision_bar_strike_and_settles_at_intrinsic():
     assert trade.entry_price == fill_premium
     assert trade.exit_reason == "EXPIRY"
     assert trade.exit_price == settlement("CE", decision.strike, Decimal("24320"))
-    shifted = list(bars)
-    shifted[-1] = _bar(date(2026, 1, 15), 15, Decimal("30000"))
-    again = pricer.select(Decimal("24000"), monday)
-    assert again.strike == decision.strike
+
+
+def _atm_ce_bars() -> list[Bar]:
+    monday = date(2026, 1, 12)
+    return [
+        _bar(monday, 0, Decimal("24000")),
+        _bar(monday, 15, Decimal("24110")),
+        _bar(date(2026, 1, 13), 0, Decimal("24200")),
+        _bar(date(2026, 1, 14), 0, Decimal("24250")),
+        _bar(date(2026, 1, 15), 0, Decimal("24300")),
+        _bar(date(2026, 1, 15), 15, Decimal("24320")),
+    ]
+
+
+def _run_atm_ce(bars: list[Bar]):
+    from app.backtest.simulator import SimConfig, simulate
+    from app.fno.costs import fno_cost_model
+
+    dsl = StrategyDSL.model_validate(
+        {
+            "dsl_schema_version": "1.2",
+            "meta": {"name": "atm"},
+            "context": {"timeframe": "15m"},
+            "entry": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "0"}}]},
+            "exit": {"type": "group", "op": "AND", "conditions": [{"type": "compare", "left": "close", "op": ">", "right": {"const": "1000000"}}]},
+            "option": {"right": "CE", "moneyness": "ATM", "expiry": "CURRENT_WEEK"},
+            "risk": {"position_sizing": {"method": "fixed_qty", "value": "50"}, "stop_loss": {"method": "percent", "value": "90"}},
+        }
+    )
+    pricer = OptionPricer("NIFTY", selector=Selection("CE", "ATM", "CURRENT_WEEK"))
+    return simulate(
+        dsl,
+        bars,
+        SimConfig(
+            initial_capital=Decimal("1000000"),
+            slippage_bps=Decimal(0),
+            lot_size=50,
+            tick_size=Decimal("0.05"),
+            cost_model=fno_cost_model("OPT"),
+            segment="OPT",
+            product="NRML",
+            underlying="NIFTY",
+            no_entry_days_before_expiry=0,
+            margin_model=margin_model_from_config(),
+            option_pricer=pricer,
+        ),
+    )
+
+
+def test_fill_and_contract_do_not_depend_on_bars_after_the_fill():
+    bars = _atm_ce_bars()
+    # Index 0 decides, index 1 fills. Every bar from index 2 on moves by +500.
+    moved = bars[:2] + [
+        replace(bar, open=bar.open + 500, high=bar.high + 500, low=bar.low + 500, close=bar.close + 500)
+        for bar in bars[2:]
+    ]
+    base = _run_atm_ce(bars).trades
+    after = _run_atm_ce(moved).trades
+    assert base and after
+    a, b = base[0], after[0]
+    assert (a.instrument_id, a.qty, a.entry_ts, a.entry_price) == (b.instrument_id, b.qty, b.entry_ts, b.entry_price)
+    # Non-vacuity: the later bars do reach the settlement, so the perturbation is real.
+    assert a.exit_price != b.exit_price
 
 
 def test_paper_and_backtest_agree_on_the_same_option_series():
