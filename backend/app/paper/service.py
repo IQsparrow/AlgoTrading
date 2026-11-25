@@ -38,9 +38,10 @@ from app.db.models import (
     StrategyVersion,
     User,
 )
+from app.fno.lots import LotSizeError
 from app.paper.engine import Block, EngineState, Fill, advance
 from app.paper.reconcile import ExecRow, LedgerRow, PositionRow, reconcile
-from app.paper.risk import RULE_DATA_QUALITY, RULE_KILL_SWITCH, RiskLimits
+from app.paper.risk import RULE_DATA_QUALITY, RULE_KILL_SWITCH, RULE_LOT_SIZE, RiskLimits
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 from app.strategies.validator import shorts_rejected
@@ -796,6 +797,10 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
         )
     try:
         result = advance(dsl, bars, state, config, limits, cash, from_ts)
+    except LotSizeError as exc:
+        # No lot size on a bar's date: refuse the step (422), keep the saved cursor unchanged.
+        db.rollback()
+        raise ValidationError(str(exc), details={"rule": RULE_LOT_SIZE}) from exc
     except SimulationError as exc:
         db.rollback()
         raise ValidationError(str(exc)) from exc
