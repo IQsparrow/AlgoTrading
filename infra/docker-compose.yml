@@ -37,7 +37,7 @@ services:
       - parquetdata:/data/parquet
       - ../data/csv:/data/csv
     command: >
-      sh -c "alembic upgrade head || true &&
+      sh -c "alembic upgrade head &&
              python -m scripts.seed &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
 
