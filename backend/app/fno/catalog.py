@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.time import now_utc, to_ist
@@ -33,9 +33,6 @@ def upsert_synthetic_contracts(db: Session, as_of: date | None = None) -> int:
     specs = all_synthetic_contracts(day)
     tick = Decimal(str(rate("tick_size")))
     session_start = first_synthetic_session(now_utc())
-    # Rows written before D60 used source "synthetic" with a provisioning date. Drop them; the
-    # SYNTHETIC series below replaces them.
-    db.execute(delete(InstrumentLotSize).where(InstrumentLotSize.source == SOURCE))
     lots_written: set[str] = set()
     for spec in specs:
         row = db.scalar(

@@ -52,24 +52,6 @@ def test_before_the_first_session_the_lookup_refuses_instead_of_guessing(db: Ses
         lot_on(db, "NIFTY", first_day - timedelta(days=1))
 
 
-def test_legacy_provisioning_rows_are_replaced_by_the_synthetic_series(db: Session):
-    db.add(
-        InstrumentLotSize(
-            underlying_symbol="NIFTY",
-            instrument_id="",
-            effective_from=date(2026, 11, 26),
-            lot_size=50,
-            source="synthetic",
-        )
-    )
-    db.commit()
-
-    upsert_synthetic_contracts(db, as_of=date(2026, 11, 26))
-    db.commit()
-
-    assert {r.source for r in _nifty_lots(db)} == {LOT_SOURCE}
-
-
 def test_real_lot_rows_are_never_mixed_into_the_synthetic_series(db: Session):
     db.add(
         InstrumentLotSize(
@@ -77,7 +59,7 @@ def test_real_lot_rows_are_never_mixed_into_the_synthetic_series(db: Session):
             instrument_id="",
             effective_from=date(2020, 1, 1),
             lot_size=25,
-            source="NSE_CIRCULAR",
+            source="SCRIP_MASTER",
         )
     )
     db.commit()
@@ -91,6 +73,6 @@ def test_real_lot_rows_are_never_mixed_into_the_synthetic_series(db: Session):
     assert lot_on(db, "NIFTY", first_day) == 50
     # The real row is untouched.
     real = db.scalars(
-        select(InstrumentLotSize).where(InstrumentLotSize.source == "NSE_CIRCULAR")
+        select(InstrumentLotSize).where(InstrumentLotSize.source == "SCRIP_MASTER")
     ).one()
     assert real.lot_size == 25

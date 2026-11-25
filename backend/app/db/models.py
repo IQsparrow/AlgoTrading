@@ -12,6 +12,7 @@ from decimal import Decimal
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -329,12 +330,14 @@ class InstrumentLotSize(UUIDMixin, TimestampMixin, Base):
         UniqueConstraint(
             "underlying_symbol", "instrument_id", "effective_from", name="uq_lot_size_as_of"
         ),
+        # Values mirror LOT_SOURCE in fno/synthetic.py; the migration uses the same literals.
+        CheckConstraint("source IN ('SYNTHETIC', 'SCRIP_MASTER')", name="ck_lot_size_source"),
     )
     underlying_symbol: Mapped[str] = mapped_column(String(50))
     instrument_id: Mapped[str] = mapped_column(String(64), default="")  # "" = underlying-level row
     effective_from: Mapped[date] = mapped_column(Date)
     lot_size: Mapped[int] = mapped_column(Integer)
-    source: Mapped[str] = mapped_column(String(32), default="synthetic")
+    source: Mapped[str] = mapped_column(String(32), default="SYNTHETIC")
 
 
 class InstrumentMasterSnapshot(UUIDMixin, TimestampMixin, Base):
