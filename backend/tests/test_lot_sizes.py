@@ -74,8 +74,8 @@ def test_a_later_lot_revision_does_not_change_a_run_that_ended_before_it():
     ]
     rows = [LotRow(effective_from=DAY.date(), lot_size=10, underlying_symbol="NIFTY")]
 
-    def lot_on(day):
-        return lot_size_as_of(rows, day, underlying_symbol="NIFTY")
+    def lot_on(day, instrument_id=""):
+        return lot_size_as_of(rows, day, instrument_id=instrument_id, underlying_symbol="NIFTY")
 
     cfg = SimConfig(
         initial_capital=Decimal("100000"),

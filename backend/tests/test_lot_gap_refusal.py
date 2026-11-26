@@ -30,5 +30,5 @@ def test_lot_size_gap_refuses_instead_of_crashing(db: Session):
     lot_for = backtest_service._lot_on_or_refuse(db, "NIFTY")
 
     with pytest.raises(BacktestRefused, match="no lot size effective on 2026-11-13"):
-        lot_for(date(2026, 11, 13))
-    assert lot_for(date(2026, 11, 26)) == 50
+        lot_for(date(2026, 11, 13), "")
+    assert lot_for(date(2026, 11, 26), "") == 50

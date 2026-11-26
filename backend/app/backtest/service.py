@@ -211,12 +211,12 @@ def _build_report(
     }
 
 
-def _lot_on_or_refuse(db: Session, underlying: str) -> Callable[[date], int]:
+def _lot_on_or_refuse(db: Session, underlying: str) -> Callable[[date, str], int]:
     """Lot size per trade date. A date before the first lot row is refused, not a server error."""
 
-    def lot_for(day: date) -> int:
+    def lot_for(day: date, instrument_id: str) -> int:
         try:
-            return lot_on(db, underlying, day)
+            return lot_on(db, underlying, day, instrument_id)
         except LotSizeError as exc:
             raise BacktestRefused(
                 f"{exc}; lot size history for {underlying} starts later than this window"
@@ -236,10 +236,6 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
     version = _load_owned_version(db, user, params.strategy_version_id)
     dsl = StrategyDSL.model_validate(version.dsl_json)
     timeframe = dsl.context.timeframe
-    if timeframe == "1d":
-        raise BacktestRefused(
-            "daily timeframe is not supported by the M5 backtest; use an intraday timeframe"
-        )
 
     instrument = db.get(Instrument, params.instrument_id)
     if instrument is None:
@@ -262,6 +258,11 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
     else:
         traded_segment = "FUT" if params.contract_mode == "continuous" else instrument.segment
         traded_product = "NRML" if traded_segment in ("FUT", "OPT") else "MIS"
+    if timeframe == "1d" and (traded_segment, traded_product) != ("FUT", "NRML"):
+        raise BacktestRefused(
+            "daily timeframe is only supported for futures positional (NRML) strategies; "
+            "use an intraday timeframe for equity and options (D71)"
+        )
     rejected = shorts_rejected(dsl, traded_segment, traded_product)
     if rejected:
         raise BacktestRefused(rejected)
@@ -309,6 +310,7 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
             cost_model=cost_model,
             segment=traded_segment,
             product=traded_product,
+            daily_bars=timeframe == "1d",
             expiry_date=None if params.contract_mode == "continuous" else instrument.expiry_date,
             underlying=underlying,
             no_entry_days_before_expiry=int(str(rate("no_entry_days_before_expiry"))),

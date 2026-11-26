@@ -31,8 +31,10 @@ from app.backtest.simulator import (
     buy_fill,
     expiry_on,
     loss_limit_hit,
+    lot_for,
     plan_entry,
     raw_ohlc,
+    rolled_quantity,
     sell_fill,
     stop_and_target,
 )
@@ -553,6 +555,7 @@ def _enter(
         config,
         side=side,
         trade_date=to_ist(bar.ts).date(),
+        instrument_id=instrument_id,
         spot=spot,
     )
     if plan is None:
@@ -570,11 +573,12 @@ def _enter(
             side=side,
             underlying_notional=und,
         )
+    entry_cash = margin + config.cost_model.leg(entry_side, notional).total
     verdict = check_entry(
         replace(
             limits,
-            lot_size=config.lot_size,
-            margin_required=None if config.margin_model is None else margin,
+            lot_size=lot_for(config, to_ist(bar.ts).date(), instrument_id),
+            margin_required=None if config.margin_model is None else entry_cash,
             free_cash=cash,
         ),
         plan.qty,
@@ -713,7 +717,14 @@ def _roll(
     pos = state.position
     if pos is None or quote.roll_from_open is None or quote.roll_to_open is None:
         return cash
-    side, qty = pos.side, pos.qty
+    side = pos.side
+    try:
+        qty = rolled_quantity(
+            config, pos.qty, to_ist(bar.ts).date(), pos.instrument_id, quote.instrument_id
+        )
+    except ValueError as exc:
+        events.append(Block(bar.ts, RULE_LOT_SIZE, str(exc)))
+        return cash
     if side == "SHORT":
         cash = _cover(
             state,

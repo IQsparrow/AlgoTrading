@@ -21,6 +21,7 @@ from app.backtest.simulator import SimConfig, SimulationError
 from app.core.errors import DuplicateOrder, NotFoundError, ValidationError
 from app.core.money import money
 from app.core.time import as_utc, now_utc
+from app.core.valuation import OpenValue, account_equity
 from app.data.provision import ensure_market_data
 from app.db.models import (
     Account,
@@ -177,6 +178,20 @@ def _mark(db: Session, position: Position) -> Decimal:
     return last.close if last is not None else position.avg_price
 
 
+def _blocked_margin(db: Session, account_id: str, instrument_id: str) -> Decimal:
+    """Margin blocked by the opening fill of an open position. Scaling in is not supported, so the
+    latest fill of an open position is that opening fill."""
+    last = db.scalar(
+        select(Execution)
+        .where(Execution.account_id == account_id, Execution.instrument_id == instrument_id)
+        .order_by(Execution.seq.desc())
+        .limit(1)
+    )
+    if last is None or last.cash_model != "margin":
+        return ZERO
+    return last.margin
+
+
 def account_view(db: Session, user: User, account_id: str) -> dict[str, Any]:
     account = _owned_account(db, user, account_id)
     profile = _profile(db, account.id)
@@ -189,13 +204,14 @@ def account_view(db: Session, user: User, account_id: str) -> dict[str, Any]:
         ).all()
     )
     realized_total = sum((p.realized_pnl for p in positions), ZERO)
-    equity = cash
+    valued: list[OpenValue] = []
     open_rows: list[dict[str, Any]] = []
     for p in positions:
         if p.net_qty == 0:
             continue
         mark = _mark(db, p)
-        equity += p.net_qty * mark
+        margin = _blocked_margin(db, account.id, p.instrument_id)
+        valued.append(OpenValue(p.net_qty, p.avg_price, mark, margin))
         open_rows.append(
             {
                 "instrument_id": p.instrument_id,
@@ -203,9 +219,12 @@ def account_view(db: Session, user: User, account_id: str) -> dict[str, Any]:
                 "avg_price": str(p.avg_price),
                 "mark_price": str(mark),
                 "market_value": str(money(p.net_qty * mark)),
+                "blocked_margin": str(money(margin)),
+                "unrealized_pnl": str(money((mark - p.avg_price) * p.net_qty)),
                 "realized_pnl": str(money(p.realized_pnl)),
             }
         )
+    equity = account_equity(cash, valued)
     return {
         "id": account.id,
         "name": account.name,
@@ -226,6 +245,60 @@ def account_view(db: Session, user: User, account_id: str) -> dict[str, Any]:
         "positions": open_rows,
         "created_at": as_utc(account.created_at).isoformat(),
     }
+
+
+RULE_RISK_PROFILE = "RISK_PROFILE"
+
+
+def update_risk_profile(
+    db: Session,
+    user: User,
+    account_id: str,
+    *,
+    expected_version: int,
+    max_order_qty: int,
+    max_notional: Decimal,
+    max_open_positions: int,
+) -> RiskProfile:
+    """Edit the limits enforced on paper entries. Each change is an INFO risk event. The daily and
+    per-trade loss limits are not enforced in M6 (D49), so they are not editable here."""
+    account = _owned_account(db, user, account_id)
+    profile = _profile(db, account.id)
+    if profile.version != expected_version:
+        raise ValidationError(
+            "risk profile changed since it was loaded; reload and try again",
+            details={"version": profile.version},
+        )
+    new_notional = money(max_notional)
+    changes = [
+        f"{name} {old} -> {new}"
+        for name, old, new in (
+            ("max_order_qty", profile.max_order_qty, max_order_qty),
+            ("max_notional", profile.max_notional, new_notional),
+            ("max_open_positions", profile.max_open_positions, max_open_positions),
+        )
+        if old != new
+    ]
+    if changes:
+        before = profile.version
+        profile.max_order_qty = max_order_qty
+        profile.max_notional = new_notional
+        profile.max_open_positions = max_open_positions
+        profile.version += 1
+        db.add(
+            RiskEvent(
+                account_id=account.id,
+                deployment_id=None,
+                order_id=None,
+                rule=RULE_RISK_PROFILE,
+                decision="INFO",
+                reason=f"{'; '.join(changes)} (version {before} -> {profile.version})"[:255],
+                ts_utc=now_utc(),
+            )
+        )
+        db.commit()
+        db.refresh(profile)
+    return profile
 
 
 def set_kill_switch(db: Session, user: User, account_id: str, enabled: bool) -> RiskProfile:
@@ -758,7 +831,7 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
     limits = RiskLimits(
         kill_switch=profile.kill_switch,
         max_order_qty=profile.max_order_qty,
-        max_notional=profile.max_notional,
+        max_notional=None if traded_segment in ("FUT", "OPT") else profile.max_notional,
         max_open_positions=profile.max_open_positions,
         other_open_positions=int(other_open),
     )
@@ -781,7 +854,7 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
             no_entry_days_before_expiry=int(str(rate("no_entry_days_before_expiry"))),
             margin_model=margin_model_from_config(),
             quotes=fno_quotes,
-            lot_on=(lambda day, name=fno_underlying: lot_on(db, name, day))
+            lot_on=(lambda day, iid, name=fno_underlying: lot_on(db, name, day, iid))
             if fno_underlying
             else None,
             lots_override=dep.lots_override,

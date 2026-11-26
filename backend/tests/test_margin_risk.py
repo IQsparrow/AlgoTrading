@@ -90,8 +90,8 @@ def test_entry_is_blocked_when_free_cash_is_below_margin():
 def test_entry_is_allowed_when_margin_fits_and_cash_is_not_the_full_notional():
     result = simulate(_dsl(), _bars(), _cfg("100000"))
     assert not any(s.reason.startswith("MARGIN") for s in result.skipped)
-    # Fill is on bar 1. Price is unchanged, so equity is cash: capital - margin - costs, not
-    # capital - notional.
-    marked = result.equity[1][1]
-    assert marked < Decimal("99500")
-    assert marked > Decimal("95000")
+    # Fill is on bar 1 at 100, price unchanged. Margin is blocked, not lost: equity is capital
+    # minus the entry costs only (D70), never capital minus notional or capital minus margin.
+    buy_costs = fno_cost_model("FUT").leg("BUY", Decimal("5000")).total
+    assert result.equity[1][1] == Decimal("100000") - buy_costs
+

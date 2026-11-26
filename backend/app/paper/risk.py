@@ -27,7 +27,7 @@ ZERO = Decimal("0")
 class RiskLimits:
     kill_switch: bool
     max_order_qty: int
-    max_notional: Decimal
+    max_notional: Decimal | None  # None for F&O: margin and free cash bound exposure (D66)
     max_open_positions: int
     other_open_positions: int  # open positions in other instruments on the same account
     lot_size: int = 1
@@ -50,7 +50,7 @@ def check_entry(limits: RiskLimits, qty: int, notional: Decimal) -> RiskVerdict 
         return RiskVerdict(
             RULE_MAX_ORDER_QTY, f"quantity {qty} exceeds the limit of {limits.max_order_qty}"
         )
-    if notional > limits.max_notional:
+    if limits.max_notional is not None and notional > limits.max_notional:
         return RiskVerdict(
             RULE_MAX_NOTIONAL, f"notional {notional} exceeds the limit of {limits.max_notional}"
         )

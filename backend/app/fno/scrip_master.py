@@ -1,8 +1,8 @@
 """Scrip master: broker instrument dump for F&O lot sizes, expiries and tokens (D54, D63).
 
-Lot-size history starts at the first capture date for each underlying. A later lot change is dated
-at the capture that first shows it, so earlier trade dates fail closed (LotSizeError). One snapshot
-row per date and source keeps the file digest.
+Lot-size history is kept per contract (D69), starting at the first capture date. A later lot change
+is dated at the capture that first shows it, so earlier trade dates fail closed (LotSizeError). One
+snapshot row per date and source keeps the file digest.
 """
 
 from __future__ import annotations
@@ -114,12 +114,11 @@ class ScripImport:
     snapshot: str = ""  # created | updated | unchanged
 
 
-def _latest_lot_row(db: Session, underlying: str) -> InstrumentLotSize | None:
+def _latest_contract_lot(db: Session, instrument_id: str) -> InstrumentLotSize | None:
     return db.scalar(
         select(InstrumentLotSize)
         .where(
-            InstrumentLotSize.underlying_symbol == underlying,
-            InstrumentLotSize.instrument_id == "",
+            InstrumentLotSize.instrument_id == instrument_id,
             InstrumentLotSize.source == SCRIP_MASTER_LOT_SOURCE,
         )
         .order_by(InstrumentLotSize.effective_from.desc())
@@ -128,24 +127,22 @@ def _latest_lot_row(db: Session, underlying: str) -> InstrumentLotSize | None:
 
 
 def import_scrip_master(db: Session, parsed: ScripParse, snapshot_date: date) -> ScripImport:
-    """Upsert contracts, record lot-size changes dated at the snapshot, and store the snapshot.
-    Refuses, before writing, a file with two lot sizes for one underlying or a snapshot older than
-    the recorded lot history."""
-    lots: dict[str, set[int]] = {}
+    """Upsert contracts, record each contract's lot-size changes dated at the snapshot, and store
+    the snapshot. Refuses, before writing, a snapshot older than a contract's recorded lot
+    history."""
     for row in parsed.rows:
-        lots.setdefault(row.underlying, set()).add(row.lot_size)
-    conflicts = {u: sorted(v) for u, v in lots.items() if len(v) > 1}
-    if conflicts:
-        raise ValidationError(
-            "scrip master has more than one lot size for an underlying",
-            details={"underlyings": conflicts},
+        existing = db.scalar(
+            select(Instrument.id).where(
+                Instrument.symbol == row.symbol, Instrument.exchange == "NSE"
+            )
         )
-    for underlying in lots:
-        latest = _latest_lot_row(db, underlying)
+        if existing is None:
+            continue
+        latest = _latest_contract_lot(db, existing)
         if latest is not None and snapshot_date < latest.effective_from:
             raise ValidationError(
                 "snapshot is older than the recorded lot history",
-                details={"underlying": underlying, "latest": latest.effective_from.isoformat()},
+                details={"contract": row.symbol, "latest": latest.effective_from.isoformat()},
             )
 
     report = ScripImport()
@@ -185,28 +182,31 @@ def import_scrip_master(db: Session, parsed: ScripParse, snapshot_date: date) ->
             report.contracts_updated += 1
     db.flush()
 
-    for underlying, sizes in sorted(lots.items()):
-        lot = next(iter(sizes))
-        latest = _latest_lot_row(db, underlying)
-        if latest is not None and latest.lot_size == lot:
+    for row in parsed.rows:
+        contract_id = db.scalar(
+            select(Instrument.id).where(
+                Instrument.symbol == row.symbol, Instrument.exchange == "NSE"
+            )
+        )
+        latest = _latest_contract_lot(db, contract_id)
+        if latest is not None and latest.lot_size == row.lot_size:
             continue
         same_day = db.scalar(
             select(InstrumentLotSize).where(
-                InstrumentLotSize.underlying_symbol == underlying,
-                InstrumentLotSize.instrument_id == "",
+                InstrumentLotSize.instrument_id == contract_id,
                 InstrumentLotSize.effective_from == snapshot_date,
                 InstrumentLotSize.source == SCRIP_MASTER_LOT_SOURCE,
             )
         )
         if same_day is not None:
-            same_day.lot_size = lot
+            same_day.lot_size = row.lot_size
         else:
             db.add(
                 InstrumentLotSize(
-                    underlying_symbol=underlying,
-                    instrument_id="",
+                    underlying_symbol=row.underlying,
+                    instrument_id=contract_id,
                     effective_from=snapshot_date,
-                    lot_size=lot,
+                    lot_size=row.lot_size,
                     source=SCRIP_MASTER_LOT_SOURCE,
                 )
             )

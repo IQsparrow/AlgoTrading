@@ -35,6 +35,13 @@ class AccountCreate(BaseModel):
     capital: str = Field(default="100000", pattern=r"^\d{1,15}(\.\d{1,2})?$")
 
 
+class RiskProfileBody(BaseModel):
+    expected_version: int = Field(ge=1)
+    max_order_qty: int = Field(ge=1, le=1_000_000)
+    max_notional: Decimal = Field(gt=0, le=Decimal("1000000000000"))
+    max_open_positions: int = Field(ge=1, le=100)
+
+
 class KillSwitchBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool
@@ -173,6 +180,33 @@ def set_kill_switch(
         "account_id": account_id,
         "kill_switch": profile.kill_switch,
         "version": profile.version,
+    }
+
+
+@router.patch("/paper/accounts/{account_id}/risk-profile")
+def patch_risk_profile(
+    account_id: str,
+    body: RiskProfileBody,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    profile = service.update_risk_profile(
+        db,
+        user,
+        account_id,
+        expected_version=body.expected_version,
+        max_order_qty=body.max_order_qty,
+        max_notional=body.max_notional,
+        max_open_positions=body.max_open_positions,
+    )
+    return {
+        "account_id": account_id,
+        "risk_profile": {
+            "max_order_qty": profile.max_order_qty,
+            "max_notional": str(profile.max_notional),
+            "max_open_positions": profile.max_open_positions,
+            "version": profile.version,
+        },
     }
 
 

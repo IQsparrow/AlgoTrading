@@ -25,6 +25,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from app.backtest.costs import CostBreakdown, CostModel
 from app.core.time import to_ist
+from app.core.valuation import OpenValue, account_equity
 from app.fno.continuous import RawQuote
 from app.fno.costs import FnOCostModel
 from app.fno.expiry import entry_blocked
@@ -66,9 +67,10 @@ class SimConfig:
     no_entry_days_before_expiry: int = 1
     margin_model: MarginModel | None = None
     quotes: Mapping[datetime, RawQuote] | None = None
-    lot_on: Callable[[date], int] | None = None
+    lot_on: Callable[[date, str], int] | None = None
     lots_override: int | None = None
     option_pricer: OptionPricer | None = None
+    daily_bars: bool = False  # one bar per session: decisions are taken on every bar (D71)
 
 
 @dataclass
@@ -164,15 +166,18 @@ class _Book:
         pos = self.pos
         if pos is None:
             return self.cash
-        if pos.margin > 0:
-            move = (pos.entry_price - price) if pos.side == "SHORT" else (price - pos.entry_price)
-            return self.cash + move * pos.qty
-        if pos.side == "SHORT":
-            return self.cash - pos.qty * price
-        return self.cash + pos.qty * price
+        signed = -pos.qty if pos.side == "SHORT" else pos.qty
+        return account_equity(self.cash, [OpenValue(signed, pos.entry_price, price, pos.margin)])
 
     def buy(
-        self, bar: Bar, index: int, qty: int, fill: Decimal, stop: Decimal, target: Decimal | None
+        self,
+        bar: Bar,
+        index: int,
+        qty: int,
+        fill: Decimal,
+        stop: Decimal,
+        target: Decimal | None,
+        instrument_id: str = "",
     ) -> None:
         value = qty * fill
         costs = self.cm.leg("BUY", value)
@@ -189,6 +194,7 @@ class _Book:
             target=target,
             min_low=fill,
             max_high=fill,
+            instrument_id=instrument_id,
         )
 
     def sell(
@@ -407,6 +413,25 @@ def _margin_for(
     )
 
 
+def lot_for(cfg: SimConfig, trade_date: date | None, instrument_id: str) -> int:
+    """Lot of the traded contract on the trade date. Without a lot history, the configured lot."""
+    if cfg.lot_on is None or trade_date is None:
+        return cfg.lot_size
+    return cfg.lot_on(trade_date, instrument_id)
+
+
+def rolled_quantity(cfg: SimConfig, qty: int, trade_date: date, from_id: str, to_id: str) -> int:
+    """A roll keeps the number of lots; the quantity follows the new contract's lot (D69)."""
+    if cfg.lot_on is None:
+        return qty
+    old_lot = cfg.lot_on(trade_date, from_id)
+    new_lot = cfg.lot_on(trade_date, to_id)
+    lots, rest = divmod(qty, old_lot)
+    if rest:
+        raise ValueError(f"LOT_SIZE: {qty} is not a multiple of the old lot {old_lot}")
+    return lots * new_lot
+
+
 def plan_entry(
     dsl: StrategyDSL,
     values: Values,
@@ -418,6 +443,7 @@ def plan_entry(
     *,
     side: str = "LONG",
     trade_date: date | None = None,
+    instrument_id: str = "",
     spot: Decimal | None = None,
 ) -> tuple[Plan | None, str]:
     """Stop, target, and quantity for an entry filled at `fill`. Returns (plan, "") or
@@ -438,6 +464,7 @@ def plan_entry(
             cfg,
             side=side,
             trade_date=trade_date,
+            instrument_id=instrument_id,
             spot=spot,
         )
     risk = dsl.risk
@@ -496,6 +523,7 @@ def _plan_extended(
     *,
     side: str,
     trade_date: date | None,
+    instrument_id: str = "",
     spot: Decimal | None = None,
 ) -> tuple[Plan | None, str]:
     """Sizing for shorts, margin, a lot-size history, or an explicit lot count. Equity longs do not
@@ -534,7 +562,7 @@ def _plan_extended(
             if side == "SHORT"
             else _tick_up(fill + target_dist, tick)
         )
-    lot = cfg.lot_size if cfg.lot_on is None or trade_date is None else cfg.lot_on(trade_date)
+    lot = lot_for(cfg, trade_date, instrument_id)
     if lot <= 0:
         return None, "LOT_SIZE: lot size is not known"
     sizing = risk.position_sizing
@@ -726,7 +754,7 @@ def simulate(
             result.equity.append((bar.ts, book.equity(raw_close)))
 
         # 5. Decide for bar i+1 using bar i only.
-        if not last_of_day and i + 1 >= first:
+        if (config.daily_bars or not last_of_day) and i + 1 < n and i + 1 >= first:
             if book.pos is None:
                 long_ok = entry_allowed(dsl, bars, values, i)
                 short_ok = short_entry_allowed(dsl, bars, values, i)
@@ -819,6 +847,7 @@ def _try_open(
         config,
         side=side,
         trade_date=day,
+        instrument_id=instrument_id,
         spot=spot,
     )
     if plan is None:
@@ -858,7 +887,7 @@ def _try_open(
             instrument_id=instrument_id,
         )
     else:
-        book.buy(bar, index, plan.qty, fill, plan.stop, plan.target)
+        book.buy(bar, index, plan.qty, fill, plan.stop, plan.target, instrument_id)
     if book.pos is not None:
         book.pos.option_leg = option_leg
 
@@ -878,7 +907,14 @@ def _roll(
     pos = book.pos
     if pos is None or quote.roll_from_open is None or quote.roll_to_open is None:
         return
-    side, qty = pos.side, pos.qty
+    side = pos.side
+    try:
+        qty = rolled_quantity(
+            config, pos.qty, to_ist(bar.ts).date(), pos.instrument_id, quote.instrument_id
+        )
+    except ValueError as exc:
+        result.skipped.append(Skip(bar.ts, str(exc)))
+        return
     if side == "SHORT":
         book.cover(bar, buy_fill(quote.roll_from_open, config), "ROLLOVER")
         fill = sell_fill(quote.roll_to_open, config)
@@ -924,7 +960,7 @@ def _roll(
             instrument_id=quote.instrument_id,
         )
     else:
-        book.buy(bar, index, qty, fill, stop, target)
+        book.buy(bar, index, qty, fill, stop, target, quote.instrument_id)
 
 
 def stop_and_target(

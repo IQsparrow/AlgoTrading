@@ -34,6 +34,10 @@ def _nifty_lot_rows(db: Session) -> list[InstrumentLotSize]:
     )
 
 
+def _contract_id(db: Session, symbol: str) -> str:
+    return db.scalar(select(Instrument.id).where(Instrument.symbol == symbol))
+
+
 def test_parse_keeps_derivatives_under_canonical_symbols():
     parsed = parse_scrip_master(_text())
     assert parsed.ignored == 1 and parsed.rejected == 0
@@ -56,13 +60,17 @@ def test_first_import_starts_lot_history_at_the_capture_date(db: Session):
     report = import_scrip_master(db, parse_scrip_master(_text()), date(2026, 11, 26))
     db.commit()
     assert report.contracts_created == 3
-    assert report.lot_rows_written == 1 and report.snapshot == "created"
-    assert [(r.effective_from, r.lot_size) for r in _nifty_lot_rows(db)] == [
-        (date(2026, 11, 26), 50)
+    assert report.lot_rows_written == 3 and report.snapshot == "created"
+    fut = _contract_id(db, "NIFTY-FUT-2026-11-26")
+    lots = [
+        (r.effective_from, r.lot_size)
+        for r in _nifty_lot_rows(db)
+        if r.instrument_id == fut
     ]
-    assert lot_on(db, "NIFTY", date(2026, 11, 26)) == 50
+    assert lots == [(date(2026, 11, 26), 50)]
+    assert lot_on(db, "NIFTY", date(2026, 11, 26), fut) == 50
     with pytest.raises(LotSizeError):
-        lot_on(db, "NIFTY", date(2026, 11, 25))
+        lot_on(db, "NIFTY", date(2026, 11, 25), fut)
 
 
 def test_rerunning_the_same_snapshot_changes_nothing(db: Session):
@@ -72,7 +80,7 @@ def test_rerunning_the_same_snapshot_changes_nothing(db: Session):
     db.commit()
     assert again.contracts_created == 0 and again.contracts_updated == 0
     assert again.lot_rows_written == 0 and again.snapshot == "unchanged"
-    assert len(_nifty_lot_rows(db)) == 1
+    assert len(_nifty_lot_rows(db)) == 3
 
 
 def test_a_lot_change_is_dated_at_the_later_snapshot(db: Session):
@@ -81,22 +89,28 @@ def test_a_lot_change_is_dated_at_the_later_snapshot(db: Session):
     changed = _text().replace(",50,", ",75,")
     report = import_scrip_master(db, parse_scrip_master(changed), date(2026, 12, 3))
     db.commit()
-    assert report.lot_rows_written == 1 and report.contracts_updated == 3
-    assert lot_on(db, "NIFTY", date(2026, 12, 2)) == 50
-    assert lot_on(db, "NIFTY", date(2026, 12, 3)) == 75
+    assert report.lot_rows_written == 3 and report.contracts_updated == 3
+    fut = _contract_id(db, "NIFTY-FUT-2026-11-26")
+    assert lot_on(db, "NIFTY", date(2026, 12, 2), fut) == 50
+    assert lot_on(db, "NIFTY", date(2026, 12, 3), fut) == 75
     snapshot = db.scalar(select(InstrumentMasterSnapshot).where(
         InstrumentMasterSnapshot.snapshot_date == date(2026, 12, 3)
     ))
     assert snapshot is not None and snapshot.row_count == 3
 
 
-def test_two_lot_sizes_for_one_underlying_write_nothing(db: Session):
-    text = _text() + "35004,NIFTY31DECFUT,NIFTY,31DEC2026,-1.000000,0.050000,25,FUT\n"
-    with pytest.raises(ValidationError) as exc:
-        import_scrip_master(db, parse_scrip_master(text), date(2026, 11, 26))
-    assert exc.value.details["underlyings"] == {"NIFTY": [25, 50]}
-    assert db.scalars(select(Instrument)).all() == []
-    assert db.scalars(select(InstrumentLotSize)).all() == []
+def test_near_and_far_expiries_can_carry_different_lots(db: Session):
+    text = _text() + "35004,NIFTY31DECFUT,NIFTY,31DEC2026,-1.000000,0.050000,75,FUT\n"
+    report = import_scrip_master(db, parse_scrip_master(text), date(2026, 11, 26))
+    db.commit()
+    assert report.lot_rows_written == 4  # near FUT, CE and PE at 50; far FUT at 75
+    near = db.scalar(select(Instrument.id).where(Instrument.symbol == "NIFTY-FUT-2026-11-26"))
+    far = db.scalar(select(Instrument.id).where(Instrument.symbol == "NIFTY-FUT-2026-12-31"))
+    assert lot_on(db, "NIFTY", date(2026, 11, 26), near) == 50
+    assert lot_on(db, "NIFTY", date(2026, 11, 26), far) == 75
+    # A contract with no row of its own is refused, not priced from another expiry.
+    with pytest.raises(LotSizeError):
+        lot_on(db, "NIFTY", date(2026, 11, 26), "not-a-contract")
 
 
 def test_a_snapshot_older_than_the_lot_history_is_refused(db: Session):

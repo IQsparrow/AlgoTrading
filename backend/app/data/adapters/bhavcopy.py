@@ -49,7 +49,7 @@ class BhavRow:
     bar: RawBar
 
 
-def _delimiter(text: str) -> str:
+def delimiter_of(text: str) -> str:
     header = text.split("\n", 1)[0]
     return max(DELIMITERS, key=header.count)
 
@@ -103,7 +103,7 @@ def _row(raw: dict[str, str]) -> BhavRow:
 
 def parse_bhavcopy(text: str, file_name: str) -> tuple[list[BhavRow], int]:
     """Rows and the count of rows that could not be parsed. An unknown header is an error."""
-    reader = csv.DictReader(io.StringIO(text), delimiter=_delimiter(text))
+    reader = csv.DictReader(io.StringIO(text), delimiter=delimiter_of(text))
     headers = [h.strip() for h in (reader.fieldnames or [])]
     reader.fieldnames = headers
     check_columns(headers, UDIFF_BHAVCOPY, "bhavcopy", file_name)
