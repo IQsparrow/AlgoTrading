@@ -68,7 +68,7 @@ UI: segment chips FUT/OPT in watchlist, expiry picker, lot count field in backte
 
 ### 1b-b — Options
 
-Status: implemented 2026-11-26 (synthetic only). Chain is computed, not stored. No migration. 1b-c is not started.
+Status: implemented 2026-11-26 (synthetic only). Chain is computed, not stored. No migration. Option chain UI deferred (D61). 1b-c is not started.
 
 Time convention (D59): time to expiry is calendar days / 365 from the bar date. On or after the expiry date the time is 0, the premium is intrinsic, and settlement applies. Intraday time is not modelled. Gap closures are recorded in D59.
 
