@@ -308,8 +308,39 @@ Done and tested with `FakeFeedTransport` and the in-memory SQLite fixtures. CI n
 
 **npm audit (after the upgrade):** 5 advisories (3 moderate, 2 critical) in total. `npm audit --omit=dev` lists one: `react-router-dom` 6.x (moderate, shipped to the browser; the fix is in 7.x). The rest are dev-only, through vitest 3.2 (`tinypool`, `@vitest/mocker`). Not changed: the fixes are major upgrades.
 
-**Open items (need your decision)**
-1. VPS owner account. There is no registration or CLI path, and the seed hard-codes `changeme`. Recommended: a prompt-based owner script (password read with no echo) run once on the VPS. Not built.
-2. The dev containers started before `d5aa748` still publish the frontend on all interfaces. `docker compose -f infra/docker-compose.yml up -d frontend` applies the loopback binding. Not run.
-3. The dev file still publishes db (5433), redis (6380) and backend (8000) on all interfaces. Only the frontend moved to loopback in this round.
-4. `react-router-dom` upgrade to 7.x (major) is not done.
+**Open items at the end of round 3 (all closed in round 4, section 12)**
+1. VPS owner account: closed by `scripts.create_owner` and the production guard.
+2. Dev containers still publishing the frontend on all interfaces: closed; the dev stack was recreated from HEAD.
+3. Dev file publishing db, redis and backend on all interfaces: closed; all four dev ports are on 127.0.0.1.
+4. `react-router-dom` 7 upgrade: closed; the shipped audit is clean.
+
+## 12. Round 4: owner account, production guard, dev ports, router upgrade, D89 browser walk
+
+**Owner account and production guard.** `scripts.create_owner` (the VPS steps are in section 8) prompts for the email and the password (no echo, typed twice, at least 12 characters, at most 72 bytes) and stores only the bcrypt hash. It refuses when a user exists unless `--reset-password` is given, which changes that user's password only. With `ENVIRONMENT=production` the backend refuses to start when `JWT_SECRET` is empty or the development default, or when any user still has the seed password `changeme`. `scripts.seed` refuses to run in production. The app has no `SECRET_KEY` setting; the guard checks `JWT_SECRET`. Tests: `tests/test_production_guard.py` and `tests/test_create_owner.py`.
+
+**Dev ports.** `infra/docker-compose.yml` publishes db (5433), redis (6380) and backend (8000) on 127.0.0.1, the same as the frontend (5173). The Flattrade callback still reaches the backend because the browser runs on the same Mac. Production publishes none of them.
+
+**react-router-dom 7.18.7.** Clears the advisory for react-router 6.0.0 through 7.17.0. `npm audit --omit=dev` reports 0. The package is not imported anywhere in `frontend/src`, so it can be removed later. The full audit keeps 3 dev-only advisories through vitest (tinypool, @vitest/mocker); not changed.
+
+**Dev stack.** Recreated from HEAD with `docker compose -f infra/docker-compose.yml up -d --build`. Migration 0008 is applied, `/health` returns 200, the browser login works on 127.0.0.1:5173, and the runner is off (`owns_lock` false; `LIVE_RUNNER_ENABLED` is unset, so it defaults to false).
+
+**D89 browser walk (fake ticks).** Harness `backend/scripts/live_fake_walk.py` on 127.0.0.1:8001, with the disposable database `algo_walk`, run at `WALK_SPEED=20` so the 15:30 session covered all three cases. The UI ran on 127.0.0.1:5174 through a temporary Vite config, which was deleted afterwards. Setup used the API. One deployment per account per instrument is enforced, so the tight-stop futures deployment had its own account. Every result below was read in the UI and checked against the API, the wire log, and the candles. Times are IST.
+
+| Case | What happened | Evidence |
+|---|---|---|
+| A. Pause with an open position | D1 (futures, 5% stop) was paused at 10:48 while holding 50 lots. It stayed in position and kept stepping; the cursor advanced to 13:25. A `PAUSED` HALT was recorded. The UI shows Resume after a refresh. | No unsubscribe frame on the wire; feed subscriptions 2; runner watching 2 and subscribed 2; `enabled=False`, `has_position=True`. |
+| B. Feed gap mid-position | Ticks stopped for 15 real seconds. `FEED_HALT` at 11:25; `DATA_GAP` "5 session minute(s) missing before 11:30 IST" on both held deployments. The tight-stop position (D2) exited on the 11:35 bar: SELL 50 at 23,427.60, reason "stop loss hit". The first bar after the gap did not touch the stop, so the exit came on the next bar. Re-entry at 11:40. | Risk events; candles (11:35 low 23,425.98); order events. |
+| C. Held option past the force-exit limit | D3 (24000 CE, 50% stop) bought 50 at 105.11 at 12:10. Ticks stopped for 25 real seconds: `DATA_GAP` "10 session minute(s) missing before 12:30 IST" on D1, D2 and D3. At 12:30 the first post-gap bar raised `FORCE_EXIT_NO_QUOTE` ("no usable option quote for over 5 min") and sold 50 at 107.75, reason "forced exit: no usable quote". The price is the bid of the bar-close quote at 12:34. | Risk events (UI and API); orders; `live_quote_snapshots`. |
+
+**Observations and open points (not changed):**
+1. Premium notices are noisy. D3 was created with `from_ts` 04:30 UTC, before its option was subscribed at 12:09 IST. The engine skipped each bar with no stored premium and wrote one `DATA_GAP` INFO per bar: 21 rows. This follows D89; one coalesced notice per run would be quieter. Decision needed.
+2. Exit quote convention. The forced exit used the first post-gap bar's close quote (the D83 convention), not the first usable minute quote. The 12:31 minute had a bid of 104.63; the exit used 107.75. Confirm this is what "exit at the first usable quote" should mean.
+3. Force alert timing. The alert fires on the first processed bar where the silence since the last usable quote exceeds the limit, so a 10-minute gap alerted at the first post-gap bar.
+4. Gap-through not exercised. In these runs the first bar after a gap did not open through a stop; the gap-through rule after an outage is covered by a test only.
+5. Clock. A 25-second pause at 20x was recorded as 10 session minutes; the pause alone is about 8. I did not isolate the difference.
+6. UI. The open-positions and deployment tables show instrument IDs, not symbols. The Pause label refreshed only after a reload.
+7. The 500 responses in the browser console during the walk came from the Vite proxy while I restarted the harness. A token for a user that does not exist returns 401 on every route I tried.
+
+Walk limits: fake ticks only; the walk strategies have no signal exit, so positions closed by stops; pause and gap timing are approximate. The walk used its own database and did not touch the dev database.
+
+**Verification at `50f34bd`:** backend `ruff check .` rc 0; `pytest -q` with Postgres tests on `algo_round4_test`: 482 passed, 0 skipped. Frontend `npm run lint` rc 0; `npm run test` 91 passed; `npm run build` rc 0. `npm audit --omit=dev`: 0 vulnerabilities.
