@@ -1,6 +1,6 @@
 # 20 — Live Paper Trading Plan (Phase 1b-d, F&O)
 
-Status: **Step 0 (research) complete. Build waits for approval.**
+Status: **Build done on FakeBroker and tested (section 9). Real-login checks pending (section 7). No market-hours run yet.**
 Date of research: 2026-11-26. No Flattrade endpoint was called; facts come from the public docs and public sample code only.
 Decisions: D73 (sub-phase and roadmap change), D74 (provider), D75 (paper-only guardrail), D76 (design choices, proposed).
 
@@ -138,3 +138,90 @@ Other confirmed facts:
 - Research only. No code was changed, no credentials were used, and no Flattrade endpoint was called.
 - Items in section 3 must be checked by a real login (static IP, redirect parameter), one read-only call (encoding, time zone), and one real scrip-master download (layout) before build.
 - The Algorithmic Trading page's free-access claim does not cover exchange data fees (section 3, item 11).
+
+## 7. Real-login checklist (you run this; no market-hours run before it)
+
+This settles section 3 items 2, 4, 5, 6 and the static-IP item 1. Nothing here places an order.
+
+**Before you start**
+
+- Dev API key (separate from the production key, D76). Primary IP: this Mac's current public IP (option A, decided). Check it with `curl -s https://api.ipify.org`.
+- Redirect URL registered on that key, exactly: `http://localhost:8000/api/v1/broker/flattrade/callback`.
+- `.env` (never commit it): `FLATTRADE_API_KEY`, `FLATTRADE_API_SECRET`, `FLATTRADE_REDIRECT_URL=http://localhost:8000/api/v1/broker/flattrade/callback`, `FLATTRADE_EXPECTED_IP=<the registered IP>`, `FRONTEND_URL=http://localhost:5173`. Keep `LIVE_RUNNER_ENABLED=false`.
+- Start the stack: `docker compose -f infra/docker-compose.yml up -d --build backend db redis`.
+
+**Step 1 - login (settles item 2 and item 1)**
+
+1. Sign in to the app. Click Connect Flattrade, or call `GET /api/v1/broker/flattrade/login-url` with your bearer token.
+2. Log in on Flattrade's page with your own client code, password, and PAN or DOB. The app never sees them.
+3. Note the query parameter name in the address bar after the redirect: `request_code` or `code`. Both are accepted.
+4. Expected: the app shows "Flattrade connected for today." If it shows the IP message instead, the key's registered IP is not this machine's outbound IP. Record the IP from `api.ipify.org` and fix the key. No token is printed anywhere.
+
+**Step 2 - scrip master (settles item 5)**
+
+1. Set `FLATTRADE_SCRIP_MASTER_URL_NFO` to the NFO download link from the Pi docs (SCRIP MASTER section, "NSE - Index Derivatives" or "NSE - Equity Derivatives"). Restart the backend.
+2. Download that file once. Run `cd backend && python -m scripts.inspect_fno_file /path/to/file`.
+3. Record: the column names, the expiry text format, the trading-symbol format, and whether expired contracts are listed. Then change the names in `SCRIP_MASTER_CSV` in `app/fno/layouts.py` to the real ones. Do not guess them.
+
+**Step 3 - read-only calls (settles items 4 and 6)**
+
+1. Pick one current-month NFO future token from the file in step 2.
+2. Call `GET /api/v1/broker/flattrade/diagnostics?token=<token>&exch=NFO` with your bearer token. It makes one GetQuotes and one TPSeries call and returns the raw fields.
+3. Body encoding (item 4): the default is `FLATTRADE_BODY_ENCODING=form`. If the reply is a parameter error, set `json`, restart, and retry. Record which one worked.
+4. Time zone (item 6): compare `quotes.ft`, `quotes.ltt`, and `series_first_rows[0].time` with your watch at the same moment. If they read IST wall clock, the assumption in D78 stands. If they are off by 5 h 30 min, or are UTC, stop and tell me; the one function in `app/live/clock.py` changes after that.
+5. History depth (item 7): note `series_rows` and the first row's time for a 2-hour window.
+
+**Step 4 - report back**
+
+Send me: the parameter name from step 1, the IP result, the file layout from step 2, the encoding and time-zone results from step 3. I will then update D78 and the layouts, and we decide the market-hours run. Do not set `LIVE_RUNNER_ENABLED=true` until then.
+
+## 8. VPS deploy note (Mumbai, D5)
+
+The same compose file runs on a Mumbai VPS without edits. What changes is the `.env` and the keys.
+
+- Use a **separate production API key** (D76). Its redirect URL and its registered static IP are the VPS values, not the dev ones.
+- `.env`: `FLATTRADE_REDIRECT_URL=https://<your-domain>/api/v1/broker/flattrade/callback`, `FRONTEND_URL=https://<your-domain>/`, `FLATTRADE_EXPECTED_IP=<VPS public IP>`, `LIVE_RUNNER_ENABLED=true`, a strong `JWT_SECRET`.
+- Check the VPS egress IP with `curl -s https://api.ipify.org` on the VPS. It must equal the registered primary IP. If the login shows the IP message, that comparison is the first thing to check.
+- Run **one** backend process (D80). Do not add `--workers`. The token and the runner both live in that process.
+- Deploy: `docker compose -f infra/docker-compose.yml up -d --build`.
+- The compose file runs the Vite dev server for the frontend. Before this faces the internet, put a TLS reverse proxy in front of it and use a production build. That is not in this change (caveat).
+- The callback's one-time code appears in the uvicorn access log. It expires within minutes and is single-use. To keep it out of the log, run uvicorn with `--no-access-log`. The compose file is not changed for this.
+- Keep the host clock on NTP. Storage is UTC and sessions are IST, so the host time zone does not matter.
+
+## 9. Build status (FakeBroker)
+
+Done and tested with `FakeFeedTransport` and the in-memory SQLite fixtures. CI never needs the network.
+
+| Item | Status | Where |
+|---|---|---|
+| 1 Feed and client | Done. Thin REST client with the market-data allowlist, login exchange, IP message, WebSocket feed with heartbeat and reconnect backoff, REST quote fallback when the feed is stale | `app/live/flattrade_api.py`, `feed.py`, `quotes.py`, `runner.py` |
+| 2 Daily master | Done. Refreshed from 08:45 IST, retried after a failure. Layout not changed; waits for the real file (step 2) | `app/live/master.py`, `runner.py` |
+| 3 Live bars | Done. Minute bars from ticks, final when the minute ends. A minute with no tick carries the prior close with zero volume (CARRY). A data gap truncates the series and halts with DATA_QUALITY. REAL instruments only | `app/live/bars.py`, `store.py`, `steps.py` |
+| 4 Live prices | Done for futures and pinned or selected options from real premiums. ATM from the live index. Market IV helper (label `market`) is tested but not shown on any screen (chain UI deferred, D61) | `app/live/premium.py`, `market.py`, `steps.py` |
+| 5 Fills | Done. Option buys at the ask, sells at the bid, refused on stale, one-sided, or wide quotes. Stop and target fills still use the level (caveat) | `app/live/fills.py`, engine hook |
+| 6 Worker | Done. asyncio task inside the backend, Postgres advisory lock (lock path not exercised on SQLite), session-window checks | `app/live/runner.py`, `runtime.py`, `main.py` |
+| 7 Safety | Done. Feed-stale and token halts block entries only, exits still run, global kill switch, account daily loss limit, entry cut-off 15:00 IST | `steps.py`, `controls.py`, `paper/service.py`, `paper/risk.py` |
+| 8 UI | Done. Connect Flattrade, session and feed status, reconnect banner, global kill switch, live badge, deployment mode, live refresh every 3 s. Browser walk not done | `LiveFeedPanel.tsx`, `PaperPanel.tsx`, `lib/live.ts` |
+| 9 Tests | Done. The live suite covers each item above, plus the no-order guard | `backend/tests/test_live_*.py` |
+
+**Deviations and caveats (kept honest)**
+
+1. The client and feed are `FlattradeClient`, `FlattradeFeed`, and `QuoteBook` in `app/live`. They are not a `DataAdapter` subclass. Historical fetch for Flattrade is not built; TPSeries is used only by the diagnostics route.
+2. Stop and target fills on option legs use the level, not the bid. Entries and market exits use the quote (D83).
+3. The per-trade loss limit is not enforced (D84).
+4. Continuous live contracts are refused; live deployments use a specific contract (`validate_live_deployment`).
+5. Candles have no per-row source column. The source is the instrument's `data_source` (D82).
+6. Feed subscriptions only grow within a process. There is no unsubscribe yet, so a long session could exceed the feed's limit (unknown, section 3 item 8).
+7. The advisory lock is a no-op on SQLite. It is not tested against Postgres in CI.
+8. The layout of `SCRIP_MASTER_CSV` is unchanged. It waits for the real file (step 2).
+9. The browser walk for the new UI is not done in this build.
+10. The market-hours run is not done. Its scope is agreed after the section 7 results.
+
+**Verification at code commit `2b56a75` (FakeBroker, no network to Flattrade)**
+
+- Host: `ruff check .` rc 0. Backend `pytest` 429 passed (1 pre-existing Starlette warning). Live suite 93 passed.
+- Fresh clone of `2b56a75` under `$HOME`, isolated compose project `algofresh`, ports 15433, 16380, 18000, 15173:
+  - Migrations `0001` to `0007_live_1bd` applied on a clean Postgres 16. Downgrade to `0006_lot_source_d60` and upgrade back to head: rc 0.
+  - `/health` returned 200 with `{"status":"ok"}`. In-container `pytest`: 429 passed.
+  - Host `npm ci` rc 0 (8 npm audit findings: 5 moderate, 1 high, 2 critical; not addressed). `npm run lint` rc 0. `npm run test`: 10 files, 91 passed. `npm run build` rc 0.
+  - Torn down with `down -v`, clone deleted. The dev stack was not touched.
