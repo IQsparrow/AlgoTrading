@@ -266,9 +266,9 @@ def never_quoted(ts, side, leg):
     return None, "no two-sided quote before this bar"
 
 
-def test_a_held_option_without_a_usable_quote_is_force_exited_at_the_first_usable_quote():
+def test_a_held_option_without_a_usable_quote_is_force_exited_at_the_next_bars_open():
     bars = ohlc(DAY1, [(100, 100, 100, 100)] * 10, step=MINUTE)
-    # Quotes are refused on the seven held bars 1-7; the eighth answers during the exit.
+    # Quotes are refused on the seven held bars 1-7; the eighth answers at the next open.
     live = gate(*([(None, "no quote")] * 7), (D("99.8"), None))
     state = holding(bars[0].ts, stop="50")
     config = sim_config(live, bar_span=MINUTE, force_exit_after=timedelta(minutes=5))
@@ -277,10 +277,44 @@ def test_a_held_option_without_a_usable_quote_is_force_exited_at_the_first_usabl
     alerts = [e for e in result.events if isinstance(e, Notice)]
     # Silent for six minutes at bar 7 (the quote bar covers one minute): the alert fires there.
     assert [(a.ts, a.rule, a.decision) for a in alerts] == [(bars[7].ts, RULE_FORCE_EXIT, "ALERT")]
-    forced = exits(result.events)[0]
-    assert forced.price == D("99.8")
-    assert forced.reason == FORCE_REASON
+    forced = exits(result.events)
+    assert len(forced) == 1
+    # Decided at the close of bar 7, filled at the open of bar 8 (D45), not on the decision bar.
+    assert forced[0].ts == bars[8].ts
+    assert forced[0].price == D("99.8")
+    assert forced[0].side == "SELL"
+    assert forced[0].reason == FORCE_REASON
+    assert live.calls[-1] == (bars[8].ts, "SELL")
     assert state.position is None
+
+
+def test_a_forced_exit_of_a_short_option_buys_back_at_the_ask():
+    bars = ohlc(DAY1, [(100, 100, 100, 100)] * 10, step=MINUTE)
+    live = gate(*([(None, "no quote")] * 7), (D("100.2"), None))
+    state = holding(bars[0].ts, stop="150")
+    state.position.side = "SHORT"
+    config = sim_config(live, bar_span=MINUTE, force_exit_after=timedelta(minutes=5))
+    result = advance(make_dsl(), bars, state, config, OPEN, CAPITAL, bars[0].ts)
+
+    forced = exits(result.events)
+    assert [(f.ts, f.side, f.price, f.reason) for f in forced] == [
+        (bars[8].ts, "BUY", D("100.2"), FORCE_REASON)
+    ]
+    assert live.calls[-1] == (bars[8].ts, "BUY")  # the ask side, as for any short cover
+
+
+def test_a_forced_exit_waits_while_the_next_open_has_no_usable_quote():
+    bars = ohlc(DAY1, [(100, 100, 100, 100)] * 12, step=MINUTE)
+    # Refused through the decision bar and the next open, usable from the next held bar's quote.
+    live = gate(*([(None, "no quote")] * 8), (D("99.5"), None), (D("99.5"), None))
+    state = holding(bars[0].ts, stop="50")
+    config = sim_config(live, bar_span=MINUTE, force_exit_after=timedelta(minutes=5))
+    result = advance(make_dsl(), bars, state, config, OPEN, CAPITAL, bars[0].ts)
+
+    assert [b.rule for b in result.events if isinstance(b, Block)][-1] == RULE_QUOTE
+    forced = exits(result.events)
+    assert [(f.ts, f.price, f.reason) for f in forced] == [(bars[9].ts, D("99.5"), FORCE_REASON)]
+    assert len([e for e in result.events if isinstance(e, Notice)]) == 1  # one alert, not two
 
 
 def test_the_force_exit_timer_is_off_when_disabled():

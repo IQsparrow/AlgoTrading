@@ -120,21 +120,22 @@ def _silent_for(
     return bar_ts - covered_until
 
 
-def _market_exit(
-    state: EngineState,
-    config: SimConfig,
-    bar: Bar,
-    price: Decimal,
-    reason: str,
-    events: list[Event],
-    cash: Decimal,
-) -> Decimal:
-    pos = state.position
-    if pos is None:
-        return cash
-    if pos.side == "SHORT":
-        return _cover(state, config, bar, buy_fill(price, config), price, reason, events, cash)
-    return _close(state, config, bar, sell_fill(price, config), price, reason, events, cash)
+def _close_premium_gap(state: EngineState, config: SimConfig) -> list[Event]:
+    """One DATA_GAP notice for the bars skipped for a missing premium, then clear the run (D89)."""
+    if state.gap_start is None or state.gap_end is None:
+        return []
+    start, end = state.gap_start, state.gap_end
+    minutes = (
+        config.session_minutes(start, end)
+        if config.session_minutes is not None
+        else int((end - start).total_seconds() // 60)
+    )
+    reason = (
+        f"no stored premium for {state.gap_symbol}: {minutes} session minute(s) missing, "
+        f"{to_ist(start):%H:%M}-{to_ist(end):%H:%M} IST; bars skipped, processing continues (D89)"
+    )
+    state.gap_symbol, state.gap_start, state.gap_end = "", None, None
+    return [Notice(start, RULE_DATA_GAP, reason, "INFO")]
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -513,7 +514,7 @@ def advance(
 
         # 2. Stop, then target, on bars after the fill bar. An option leg is priced from its bid or
         # ask at the bar's close (D83). A held option with no usable quote for too long is
-        # force-exited at the first usable quote (D89).
+        # force-exited by a pending order that fills at the next bar's open (D45, D89).
         pos = state.position
         if pos is None or pos.entry_ts == bar.ts:
             state.last_quote_ts = None
@@ -543,21 +544,17 @@ def advance(
                             bar.ts,
                             RULE_FORCE_EXIT,
                             f"no usable option quote for over {minutes} min; "
-                            "exit at the first usable quote (D89)",
+                            "exit decided at this bar's close, fills at the next open (D89)",
                             "ALERT",
                         )
                     )
-                    if quote_price is not None:
-                        cash = _market_exit(
-                            state, config, bar, quote_price, FORCE_REASON, events, cash
-                        )
-                    elif state.pending is None:
+                    if state.pending is None:
                         state.pending = PendingOrder(
                             kind=EXIT, signal_ts=bar.ts, option_leg=leg, exit_reason=FORCE_REASON
                         )
                 if quote_price is not None:
                     state.last_quote_ts = bar.ts
-            pos = state.position  # a forced exit above may have closed the position
+            pos = state.position
             hit = _touched(pos, raw_high, raw_low) if pos is not None else None
             if hit is not None:
                 kind, level, base = hit
