@@ -15,6 +15,7 @@ from app.data.quality import QualityReport, validate_bars
 from app.data.timeframes import Timeframe
 from app.data.types import RawBar
 from app.db.models import Candle, IngestionJob, Instrument
+from app.fno.real_contracts import mixing_refusal
 
 
 def run_ingestion(
@@ -34,6 +35,9 @@ def run_ingestion(
         from_ts=start,
         to_ts=end,
     )
+    refusal = mixing_refusal(instrument, adapter.name)
+    if refusal:
+        return _record_failure(db, base, refusal)
     try:
         result = adapter.fetch(
             symbol=instrument.symbol, exchange=instrument.exchange, timeframe=timeframe

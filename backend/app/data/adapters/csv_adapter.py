@@ -20,6 +20,7 @@ from app.data.types import FetchResult, RawBar
 
 REQUIRED_COLUMNS = ("timestamp", "open", "high", "low", "close", "volume")
 _SAFE_SYMBOL = re.compile(r"^[A-Za-z0-9 &_.-]+$")
+_CONTRACT = re.compile(r"^(?P<underlying>.+?)-(FUT|OPT)-\d{4}-\d{2}-\d{2}")
 
 
 class CSVAdapter(DataAdapter):
@@ -36,28 +37,45 @@ class CSVAdapter(DataAdapter):
     def fetch(self, *, symbol: str, exchange: str, timeframe: str) -> FetchResult:
         path = self.path_for(symbol, timeframe)
         if not path.is_file():
-            raise NotFoundError(
-                f"no CSV data for {symbol} {timeframe}", details={"file": path.name}
-            )
+            match = _CONTRACT.match(symbol)
+            if match is None:
+                raise NotFoundError(
+                    f"no CSV data for {symbol} {timeframe}", details={"file": path.name}
+                )
+            path = self.path_for(match["underlying"], timeframe)
+            if not path.is_file():
+                raise NotFoundError(
+                    f"no CSV data for {symbol} {timeframe}", details={"file": path.name}
+                )
         with path.open(newline="", encoding="utf-8") as fh:
-            return parse_csv(fh)
+            return parse_csv(fh, contract=symbol)
 
 
-def parse_csv(fh: IO[str]) -> FetchResult:
+def parse_csv(fh: IO[str], contract: str | None = None) -> FetchResult:
     reader = csv.DictReader(fh)
     headers = [h.strip().lower() for h in (reader.fieldnames or [])]
     missing = [c for c in REQUIRED_COLUMNS if c not in headers]
     if missing:
         raise ValidationError("CSV is missing required columns", details={"missing": missing})
     reader.fieldnames = headers
+    has_contract = "contract" in headers
+    if has_contract and contract is None:
+        raise ValidationError("CSV has a contract column; name one contract to read")
 
     bars: list[RawBar] = []
     rejected = 0
+    matched = 0
     for row in reader:
+        if has_contract:
+            if (row.get("contract") or "").strip() != contract:
+                continue
+            matched += 1
         try:
             bars.append(_row_to_bar(row))
         except (ValueError, InvalidOperation, TypeError):
             rejected += 1
+    if has_contract and matched == 0:
+        raise NotFoundError(f"no rows for contract {contract}")
     return FetchResult(bars=bars, rejected_rows=rejected)
 
 

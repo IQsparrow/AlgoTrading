@@ -15,6 +15,7 @@ from app.data.synthetic import SyntheticAdapter
 from app.data.timeframes import INTERVAL_SECONDS
 from app.db.models import Candle, Instrument
 from app.fno.feed import FutureSyntheticAdapter
+from app.fno.real_contracts import is_real_fno
 from app.fno.synthetic import ContractSpec
 
 WINDOW_START = datetime(2000, 1, 1, tzinfo=UTC)
@@ -60,7 +61,8 @@ def ensure_market_data(db: Session, instrument: Instrument, now: datetime) -> bo
     Returns True when provisioning ran. Safe to call on every request (cheap check when data
     exists).
     """
-    if has_candles(db, instrument.id):
+    # Real F&O contracts never receive synthetic history (D63).
+    if is_real_fno(instrument) or has_candles(db, instrument.id):
         return False
     provision_synthetic(db, instrument, now)
     return True

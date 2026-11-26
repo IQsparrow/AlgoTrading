@@ -52,7 +52,7 @@ def test_before_the_first_session_the_lookup_refuses_instead_of_guessing(db: Ses
         lot_on(db, "NIFTY", first_day - timedelta(days=1))
 
 
-def test_real_lot_rows_are_never_mixed_into_the_synthetic_series(db: Session):
+def test_real_lot_history_replaces_the_synthetic_series_for_that_underlying(db: Session):
     db.add(
         InstrumentLotSize(
             underlying_symbol="NIFTY",
@@ -67,12 +67,14 @@ def test_real_lot_rows_are_never_mixed_into_the_synthetic_series(db: Session):
     db.commit()
     first_day = first_synthetic_session(now_utc())
 
-    # The real 2020 row is ignored: the synthetic series has no history before its first session.
-    with pytest.raises(LotSizeError):
-        lot_on(db, "NIFTY", date(2021, 1, 1))
-    assert lot_on(db, "NIFTY", first_day) == 50
-    # The real row is untouched.
-    real = db.scalars(
-        select(InstrumentLotSize).where(InstrumentLotSize.source == "SCRIP_MASTER")
-    ).one()
-    assert real.lot_size == 25
+    # One source per underlying (D63): the real series answers every date; synthetic rows are kept
+    # but not read.
+    assert lot_on(db, "NIFTY", date(2021, 1, 1)) == 25
+    assert lot_on(db, "NIFTY", first_day) == 25
+    synthetic = db.scalars(
+        select(InstrumentLotSize).where(
+            InstrumentLotSize.underlying_symbol == "NIFTY",
+            InstrumentLotSize.source == "SYNTHETIC",
+        )
+    ).all()
+    assert len(synthetic) == 1

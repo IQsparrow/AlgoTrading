@@ -13,6 +13,7 @@ from app.data.synthetic import first_synthetic_session
 from app.db.models import Instrument, InstrumentLotSize, InstrumentMasterSnapshot
 from app.fno.lots import LotRow, lot_size_as_of
 from app.fno.rates import rate
+from app.fno.real_contracts import SCRIP_MASTER_LOT_SOURCE
 from app.fno.synthetic import (
     LOT_SOURCE,
     SOURCE,
@@ -120,9 +121,12 @@ def lot_rows(db: Session, underlying: str) -> list[LotRow]:
     rows = db.scalars(
         select(InstrumentLotSize).where(
             InstrumentLotSize.underlying_symbol == underlying,
-            InstrumentLotSize.source == LOT_SOURCE,
+            InstrumentLotSize.source.in_((LOT_SOURCE, SCRIP_MASTER_LOT_SOURCE)),
         )
     ).all()
+    # One lot series per underlying: scrip-master history replaces synthetic history (D63).
+    scrip = any(r.source == SCRIP_MASTER_LOT_SOURCE for r in rows)
+    chosen = SCRIP_MASTER_LOT_SOURCE if scrip else LOT_SOURCE
     return [
         LotRow(
             effective_from=r.effective_from,
@@ -131,6 +135,7 @@ def lot_rows(db: Session, underlying: str) -> list[LotRow]:
             underlying_symbol=r.underlying_symbol,
         )
         for r in rows
+        if r.source == chosen
     ]
 
 

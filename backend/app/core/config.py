@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     # Data storage
     parquet_dir: str = "/data/parquet"
     csv_data_dir: str = "/data/csv"  # CSVAdapter source folder: {SYMBOL}_{timeframe}.csv
+    fno_data_dir: str = "/data/fno"  # user-supplied bhavcopy/ and scrip-master files (D54, D62)
 
 
 @lru_cache

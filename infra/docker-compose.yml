@@ -36,6 +36,7 @@ services:
       - ../backend:/app
       - parquetdata:/data/parquet
       - ../data/csv:/data/csv
+      - ../data/fno:/data/fno
     command: >
       sh -c "alembic upgrade head &&
              python -m scripts.seed &&

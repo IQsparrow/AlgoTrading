@@ -32,6 +32,7 @@ yarn-error.log*
 *.parquet
 *.csv
 !**/fixtures/*.csv
+!**/fixtures/**/*.csv
 *.sqlite
 *.db
 

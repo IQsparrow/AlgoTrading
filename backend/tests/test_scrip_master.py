@@ -1,0 +1,106 @@
+"""Scrip master parser and importer (D54, D63): lot history starts at capture, reruns are no-ops,
+and conflicting or out-of-order files are refused before anything is written."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.errors import ValidationError
+from app.db.models import Instrument, InstrumentLotSize, InstrumentMasterSnapshot
+from app.fno.catalog import lot_on
+from app.fno.lots import LotSizeError
+from app.fno.scrip_master import import_scrip_master, parse_scrip_master
+
+FIXTURE = Path(__file__).parent / "fixtures" / "fno" / "scrip_master_sample.csv"
+
+
+def _text() -> str:
+    return FIXTURE.read_text(encoding="utf-8")
+
+
+def _nifty_lot_rows(db: Session) -> list[InstrumentLotSize]:
+    return list(
+        db.scalars(
+            select(InstrumentLotSize).where(
+                InstrumentLotSize.underlying_symbol == "NIFTY",
+                InstrumentLotSize.source == "SCRIP_MASTER",
+            )
+        ).all()
+    )
+
+
+def test_parse_keeps_derivatives_under_canonical_symbols():
+    parsed = parse_scrip_master(_text())
+    assert parsed.ignored == 1 and parsed.rejected == 0
+    assert {r.symbol for r in parsed.rows} == {
+        "NIFTY-FUT-2026-11-26",
+        "NIFTY-OPT-2026-11-26-24000-CE",
+        "NIFTY-OPT-2026-11-26-24000-PE",
+    }
+    fut = next(r for r in parsed.rows if r.kind == "FUT")
+    assert fut.lot_size == 50 and fut.strike is None and fut.token == "35001"
+
+
+def test_unknown_layout_is_refused():
+    with pytest.raises(ValidationError) as exc:
+        parse_scrip_master("tradingsymbol,lot_size\nNIFTY26NOVFUT,50\n", "odd.csv")
+    assert "exchange_token" in exc.value.details["missing"]
+
+
+def test_first_import_starts_lot_history_at_the_capture_date(db: Session):
+    report = import_scrip_master(db, parse_scrip_master(_text()), date(2026, 11, 26))
+    db.commit()
+    assert report.contracts_created == 3
+    assert report.lot_rows_written == 1 and report.snapshot == "created"
+    assert [(r.effective_from, r.lot_size) for r in _nifty_lot_rows(db)] == [
+        (date(2026, 11, 26), 50)
+    ]
+    assert lot_on(db, "NIFTY", date(2026, 11, 26)) == 50
+    with pytest.raises(LotSizeError):
+        lot_on(db, "NIFTY", date(2026, 11, 25))
+
+
+def test_rerunning_the_same_snapshot_changes_nothing(db: Session):
+    import_scrip_master(db, parse_scrip_master(_text()), date(2026, 11, 26))
+    db.commit()
+    again = import_scrip_master(db, parse_scrip_master(_text()), date(2026, 11, 26))
+    db.commit()
+    assert again.contracts_created == 0 and again.contracts_updated == 0
+    assert again.lot_rows_written == 0 and again.snapshot == "unchanged"
+    assert len(_nifty_lot_rows(db)) == 1
+
+
+def test_a_lot_change_is_dated_at_the_later_snapshot(db: Session):
+    import_scrip_master(db, parse_scrip_master(_text()), date(2026, 11, 26))
+    db.commit()
+    changed = _text().replace(",50,", ",75,")
+    report = import_scrip_master(db, parse_scrip_master(changed), date(2026, 12, 3))
+    db.commit()
+    assert report.lot_rows_written == 1 and report.contracts_updated == 3
+    assert lot_on(db, "NIFTY", date(2026, 12, 2)) == 50
+    assert lot_on(db, "NIFTY", date(2026, 12, 3)) == 75
+    snapshot = db.scalar(select(InstrumentMasterSnapshot).where(
+        InstrumentMasterSnapshot.snapshot_date == date(2026, 12, 3)
+    ))
+    assert snapshot is not None and snapshot.row_count == 3
+
+
+def test_two_lot_sizes_for_one_underlying_write_nothing(db: Session):
+    text = _text() + "35004,NIFTY31DECFUT,NIFTY,31DEC2026,-1.000000,0.050000,25,FUT\n"
+    with pytest.raises(ValidationError) as exc:
+        import_scrip_master(db, parse_scrip_master(text), date(2026, 11, 26))
+    assert exc.value.details["underlyings"] == {"NIFTY": [25, 50]}
+    assert db.scalars(select(Instrument)).all() == []
+    assert db.scalars(select(InstrumentLotSize)).all() == []
+
+
+def test_a_snapshot_older_than_the_lot_history_is_refused(db: Session):
+    import_scrip_master(db, parse_scrip_master(_text()), date(2026, 12, 3))
+    db.commit()
+    with pytest.raises(ValidationError):
+        import_scrip_master(db, parse_scrip_master(_text()), date(2026, 11, 26))

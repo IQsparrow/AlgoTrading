@@ -14,6 +14,7 @@ from app.data.provision import ensure_market_data
 from app.db.models import Candle, Instrument
 from app.fno.catalog import upsert_synthetic_contracts
 from app.fno.continuous import RawQuote, build_continuous, to_sim_inputs
+from app.fno.real_contracts import is_real_fno
 from app.fno.synthetic import ContractSpec
 from app.fno.underlyings import resolve_underlying
 from app.strategies.engine import Bar
@@ -89,7 +90,7 @@ def load_continuous(
     if underlying is None:
         raise ValueError(f"no futures underlying for {instrument.symbol}")
     upsert_synthetic_contracts(db, to_ist(now).date())
-    contracts = list(
+    listed = list(
         db.scalars(
             select(Instrument).where(
                 Instrument.underlying_symbol == underlying,
@@ -98,6 +99,9 @@ def load_continuous(
             )
         ).all()
     )
+    # One source per series: real contracts replace synthetic ones for this underlying (D63).
+    real = [row for row in listed if is_real_fno(row)]
+    contracts = real or [row for row in listed if not is_real_fno(row)]
     specs = [_spec(row) for row in contracts if row.expiry_date is not None]
     bars_by: dict[str, list[Bar]] = {}
     rows: list[Candle] = []
@@ -109,6 +113,10 @@ def load_continuous(
         contract_rows = _rows(db, row.id, timeframe, to_ts)
         rows.extend(contract_rows)
         bars_by[row.symbol] = _bars(contract_rows)
+    if real and not any(bars_by.values()):
+        raise ValueError(
+            f"no real bars at {timeframe} for {underlying}; synthetic series not used (D63)"
+        )
     series = build_continuous(specs, bars_by)
     bars, quotes = to_sim_inputs(series)
     quotes = {
