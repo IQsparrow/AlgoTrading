@@ -10,7 +10,9 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.money import money
+from app.core.production_guard import is_production
 from app.core.security import hash_password
 from app.core.time import now_utc
 from app.db.base import Base, SessionLocal, get_engine
@@ -55,6 +57,8 @@ def _backfill_opening_ledger(db: Session) -> None:
 
 
 def main() -> None:
+    if is_production(get_settings()):
+        raise SystemExit("scripts.seed is development only; use scripts.create_owner in production")
     Base.metadata.create_all(get_engine())  # convenience for first run; Alembic is source of truth
 
     db = SessionLocal()

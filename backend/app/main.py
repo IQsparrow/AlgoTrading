@@ -29,6 +29,7 @@ from app.api import (
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.logging import configure_logging, set_correlation_id
+from app.core.production_guard import assert_production_ready, is_production
 
 settings = get_settings()
 configure_logging(logging.DEBUG if settings.debug else logging.INFO)
@@ -37,6 +38,10 @@ configure_logging(logging.DEBUG if settings.debug else logging.INFO)
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Start the Flattrade feed and the live runner only when LIVE_RUNNER_ENABLED is set (D80)."""
+    if is_production(settings):
+        from app.db.base import SessionLocal
+
+        assert_production_ready(settings, SessionLocal)
     if not settings.live_runner_enabled:
         yield
         return
