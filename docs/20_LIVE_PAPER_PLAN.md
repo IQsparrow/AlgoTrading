@@ -290,7 +290,7 @@ Done and tested with `FakeFeedTransport` and the in-memory SQLite fixtures. CI n
 
 ## 11. Round 3: D89 live gaps, migration drift, frontend upgrade, loopback and production override
 
-**D89 (approved and built).** Pause blocks new entries only; a held contract stays subscribed. A live gap or a missing premium bar is skipped and recorded as a `DATA_GAP` event with its length in session minutes. Processing continues from the next bar, and stops and targets use the D83 gap-through rule on that bar. A held option with no usable quote for longer than `LIVE_GAP_FORCE_EXIT_MIN` raises a `FORCE_EXIT_NO_QUOTE` alert and exits at the first usable quote (`LIVE_GAP_FORCE_EXIT_ON`, default on). The backtest keeps D50. See D89 and the D83 note in `docs/11_DECISION_LOG.md`.
+**D89 (approved and built).** Pause blocks new entries only; a held contract stays subscribed. A live gap or a missing premium bar is skipped and recorded as a `DATA_GAP` event with its length in session minutes. Processing continues from the next bar, and stops and targets use the D83 gap-through rule on that bar. A held option with no usable quote for longer than `LIVE_GAP_FORCE_EXIT_MIN` raises a `FORCE_EXIT_NO_QUOTE` alert and exits at the first usable quote (`LIVE_GAP_FORCE_EXIT_ON`, default on). The backtest keeps D50. See D89 and the D83 note in `docs/11_DECISION_LOG.md`. Round 5 (section 13) superseded two details of this paragraph: a gap is one event with start, end and minutes, and the forced exit fills at the next bar's open, not at once.
 
 **Commits (in order)**
 - `b2a4a22` feat(paper): engine skips live gaps, emits notices, runs the force-exit timer, and gates held option bars once each.
@@ -332,15 +332,31 @@ Done and tested with `FakeFeedTransport` and the in-memory SQLite fixtures. CI n
 | B. Feed gap mid-position | Ticks stopped for 15 real seconds. `FEED_HALT` at 11:25; `DATA_GAP` "5 session minute(s) missing before 11:30 IST" on both held deployments. The tight-stop position (D2) exited on the 11:35 bar: SELL 50 at 23,427.60, reason "stop loss hit". The first bar after the gap did not touch the stop, so the exit came on the next bar. Re-entry at 11:40. | Risk events; candles (11:35 low 23,425.98); order events. |
 | C. Held option past the force-exit limit | D3 (24000 CE, 50% stop) bought 50 at 105.11 at 12:10. Ticks stopped for 25 real seconds: `DATA_GAP` "10 session minute(s) missing before 12:30 IST" on D1, D2 and D3. At 12:30 the first post-gap bar raised `FORCE_EXIT_NO_QUOTE` ("no usable option quote for over 5 min") and sold 50 at 107.75, reason "forced exit: no usable quote". The price is the bid of the bar-close quote at 12:34. | Risk events (UI and API); orders; `live_quote_snapshots`. |
 
-**Observations and open points (not changed):**
-1. Premium notices are noisy. D3 was created with `from_ts` 04:30 UTC, before its option was subscribed at 12:09 IST. The engine skipped each bar with no stored premium and wrote one `DATA_GAP` INFO per bar: 21 rows. This follows D89; one coalesced notice per run would be quieter. Decision needed.
-2. Exit quote convention. The forced exit used the first post-gap bar's close quote (the D83 convention), not the first usable minute quote. The 12:31 minute had a bid of 104.63; the exit used 107.75. Confirm this is what "exit at the first usable quote" should mean.
+**Observations and open points at the end of round 4 (items 1, 2 and 6 were decided and changed in round 5, section 13):**
+1. Premium notices are noisy. D3 was created with `from_ts` 04:30 UTC, before its option was subscribed at 12:09 IST. The engine skipped each bar with no stored premium and wrote one `DATA_GAP` INFO per bar: 21 rows. This follows D89; one coalesced notice per run would be quieter. Decided: coalesce, and start at the subscription (section 13).
+2. Exit quote convention. The forced exit used the first post-gap bar's close quote (the D83 convention), not the first usable minute quote. The 12:31 minute had a bid of 104.63; the exit used 107.75. Decided: the forced exit follows D39 and D45 (section 13).
 3. Force alert timing. The alert fires on the first processed bar where the silence since the last usable quote exceeds the limit, so a 10-minute gap alerted at the first post-gap bar.
 4. Gap-through not exercised. In these runs the first bar after a gap did not open through a stop; the gap-through rule after an outage is covered by a test only.
 5. Clock. A 25-second pause at 20x was recorded as 10 session minutes; the pause alone is about 8. I did not isolate the difference.
-6. UI. The open-positions and deployment tables show instrument IDs, not symbols. The Pause label refreshed only after a reload.
+6. UI. The open-positions and deployment tables showed instrument IDs, not symbols (fixed in round 5). The Pause label refreshed only after a reload.
 7. The 500 responses in the browser console during the walk came from the Vite proxy while I restarted the harness. A token for a user that does not exist returns 401 on every route I tried.
 
 Walk limits: fake ticks only; the walk strategies have no signal exit, so positions closed by stops; pause and gap timing are approximate. The walk used its own database and did not touch the dev database.
 
 **Verification at `50f34bd`:** backend `ruff check .` rc 0; `pytest -q` with Postgres tests on `algo_round4_test`: 482 passed, 0 skipped. Frontend `npm run lint` rc 0; `npm run test` 91 passed; `npm run build` rc 0. `npm audit --omit=dev`: 0 vulnerabilities.
+
+## 13. Round 5: gap events, forced-exit timing, contract names, router removal
+
+**Gap events (D89).** A run of bars skipped for a missing option premium is one `DATA_GAP` event with its start, end and session minutes, for example "no stored premium for NIFTY-OPT-2026-12-31-24000-CE: 25 session minute(s) missing, 09:20-09:45 IST". The open run lives in the saved engine state, so a gap that spans two steps is still one event, emitted when the run ends. A bar gap in the live data is one event stamped at its start, with the same wording. For paper-live the step starts at max(`from_ts`, the first stored bar of the deployment's data), so a new option subscription records no gap for history it never watched. Tests: one event for three missing premium bars; one event across two steps; no event before the subscription (the test fails without the clamp); the bar-gap wording.
+
+**Forced exit (D89 with D39 and D45).** `FORCE_EXIT_NO_QUOTE` is decided at the close of the first bar processed after the gap and queues a pending exit. The exit fills at the next bar's open through the live quote gate, at the bid for a long option and the ask for a short one. An open with no usable quote keeps the exit pending and raises no second alert. Tests: long fill, short fill at the ask, the gate is asked for the next bar, the waiting case, and an end-to-end outage test with distinct per-minute quotes.
+
+**Result that differs from what you expected.** On the walk's data this rule does not give 104.63. The live gate reads the last minute quote before the fill instant, as it does for every live order (D83). The first post-gap bar was 12:30 to 12:35 IST, so the fill at 12:35 reads the 12:34 minute, whose bid was 107.75. The 104.63 bid is the 12:31 minute, the first minute after the gap, which a "first usable quote" rule would read. The change moved the order's time from 12:30 to 12:35; its price is unchanged. Getting 104.63 would need a different quote rule for forced exits only. That is not built.
+
+**Contract names.** Positions, deployments and orders carry an `instrument` object (symbol, segment, expiry, strike, option type). The panel shows an option as `NIFTY 31 Dec 2026 24000 CE` and a future or equity by its symbol. The ID appears only when the server sent no instrument. Checked in a browser against a throwaway database.
+
+**react-router-dom removed.** No file in `frontend/src` imports it, and the app switches views with state, not URLs. The Flattrade callback notice reads `window.location` and `history` directly. `npm audit --omit=dev` stays at 0.
+
+**Verification at `0999c5b`:** backend `ruff check .` rc 0; `pytest -q` with Postgres tests on a fresh database: 491 passed, 0 skipped; `alembic check` clean (the new state fields are stored in the existing JSON column). Frontend `npm run lint` rc 0; `npm run test` 97 passed; `npm run build` rc 0; `npm audit --omit=dev` 0.
+
+**Not done:** a fresh fake-tick browser walk of the new forced-exit timing and gap events. Tests cover them; the walk was not rerun.
