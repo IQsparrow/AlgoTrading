@@ -240,6 +240,9 @@ class EngineState:
     )
     last_quote_ts: datetime | None = None  # bar of the last usable quote for a held option (D89)
     force_raised: bool = False  # the force-exit alert was raised for this position (D89)
+    gap_symbol: str = ""  # an open run of bars skipped for a missing premium (D89)
+    gap_start: datetime | None = None
+    gap_end: datetime | None = None  # end of the last skipped bar
 
     def to_json(self) -> dict[str, Any]:
         pending = None
@@ -262,6 +265,9 @@ class EngineState:
             "data_halt_ts": _iso(self.data_halt_ts),
             "last_quote_ts": _iso(self.last_quote_ts),
             "force_raised": self.force_raised,
+            "gap_symbol": self.gap_symbol,
+            "gap_start": _iso(self.gap_start),
+            "gap_end": _iso(self.gap_end),
         }
 
     @classmethod
@@ -290,6 +296,9 @@ class EngineState:
             data_halt_ts=_dt(data.get("data_halt_ts")),
             last_quote_ts=_dt(data.get("last_quote_ts")),
             force_raised=bool(data.get("force_raised", False)),
+            gap_symbol=str(data.get("gap_symbol", "")),
+            gap_start=_dt(data.get("gap_start")),
+            gap_end=_dt(data.get("gap_end")),
         )
 
 
@@ -399,19 +408,17 @@ def advance(
                     active_leg,
                 )
             except LiveDataGap as gap:
-                events.append(
-                    Notice(
-                        bar.ts,
-                        RULE_DATA_GAP,
-                        f"no stored premium for {gap.symbol} at this bar; the bar is skipped (D89)",
-                        "INFO",
-                    )
-                )
+                if state.gap_start is None or state.gap_symbol != gap.symbol:
+                    events.extend(_close_premium_gap(state, config))
+                    state.gap_symbol, state.gap_start = gap.symbol, bar.ts
+                state.gap_end = bar.ts + (config.bar_span or timedelta(0))
                 state.cursor_ts = bar.ts
                 processed += 1
                 continue
+            events.extend(_close_premium_gap(state, config))
             expiry = active_leg.expiry
         else:
+            events.extend(_close_premium_gap(state, config))
             raw_open, raw_high, raw_low, raw_close = und_open, und_high, und_low, und_close
             expiry = (
                 quote.expiry

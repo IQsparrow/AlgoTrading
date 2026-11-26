@@ -197,6 +197,36 @@ def _other_open(db: Session, account_id: str, instrument_id: str) -> int:
     )
 
 
+def subscription_start(
+    db: Session, dep: PaperDeployment, instrument: Instrument, now: datetime
+) -> datetime:
+    """When the deployment's live data begins: max(from_ts, its first stored bar) (D89).
+
+    An option deployment's history before its subscription is not a gap; it was never watched. With
+    no stored bar yet, the start is `now`, so nothing before this step is decided or reported.
+    """
+    from_ts = as_utc(dep.from_ts)
+    if instrument.segment == "OPT":
+        ids = [instrument.id]
+    elif _is_option_strategy(db, dep):
+        underlying = resolve_underlying(instrument.underlying_symbol or instrument.symbol)
+        listed = _listed_options(db, underlying, to_ist(now).date()) if underlying else []
+        ids = [row.id for row in listed]
+    else:
+        return from_ts
+    first = db.scalar(
+        select(func.min(Candle.ts_utc)).where(
+            Candle.instrument_id.in_(ids), Candle.timeframe == dep.timeframe
+        )
+    )
+    return max(from_ts, as_utc(first) if first is not None else as_utc(now))
+
+
+def _is_option_strategy(db: Session, dep: PaperDeployment) -> bool:
+    version = db.get(StrategyVersion, dep.strategy_version_id)
+    return version is not None and StrategyDSL.model_validate(version.dsl_json).option is not None
+
+
 def step_live(
     db: Session,
     dep: PaperDeployment,
@@ -227,10 +257,10 @@ def step_live(
         entries_halt_reason=chosen.reason if chosen else "",
     )
     cash = ledger_balance(db, account.id)
-    from_ts = as_utc(dep.from_ts)
+    from_ts = subscription_start(db, dep, instrument, now)
     state = EngineState.from_json(dep.engine_state_json)
     config, bars, rows_count = _build_inputs(db, dep, dsl, instrument, now, cash, rules)
-    _record_gaps(db, dep, account, state, bars)
+    _record_gaps(db, dep, account, state, bars, from_ts)
     try:
         result = advance(dsl, bars, state, config, limits, cash, from_ts)
     except LotSizeError as exc:
@@ -254,10 +284,18 @@ def step_live(
 
 
 def _record_gaps(
-    db: Session, dep: PaperDeployment, account: Account, state: EngineState, bars: list[Bar]
+    db: Session,
+    dep: PaperDeployment,
+    account: Account,
+    state: EngineState,
+    bars: list[Bar],
+    from_ts: datetime,
 ) -> None:
-    """A DATA_GAP risk event for each live gap after the saved cursor (D89). The engine skips the
-    gap and continues from the next bar; each gap is recorded once, with its length in minutes."""
+    """One DATA_GAP risk event per contiguous gap in the live bars after the saved cursor (D89).
+
+    The event is stamped at the gap's start and states its start, end, and session minutes. The
+    engine skips the gap and continues from the next bar. Bars before `from_ts` are not gaps.
+    """
     span = interval(dep.timeframe)
     recorded = {
         as_utc(ts)
@@ -270,12 +308,13 @@ def _record_gaps(
     previous = state.cursor_ts
     for bar in bars:
         ts = as_utc(bar.ts)
-        if state.cursor_ts is not None and ts <= state.cursor_ts:
+        if ts < from_ts or (state.cursor_ts is not None and ts <= state.cursor_ts):
             continue
         if previous is not None and ts - previous > span:
-            missing = _missing_session_minutes(previous + span, ts)
-            if missing and ts not in recorded:
-                recorded.add(ts)
+            start = previous + span
+            missing = _missing_session_minutes(start, ts)
+            if missing and start not in recorded:
+                recorded.add(start)
                 db.add(
                     RiskEvent(
                         account_id=account.id,
@@ -284,10 +323,11 @@ def _record_gaps(
                         rule=RULE_DATA_GAP,
                         decision="INFO",
                         reason=(
-                            f"live data gap: {missing} session minute(s) missing before "
-                            f"{to_ist(ts):%H:%M} IST; processing continues after it (D89)"
+                            f"live data gap: {missing} session minute(s) missing, "
+                            f"{to_ist(start):%H:%M}-{to_ist(ts):%H:%M} IST; "
+                            "processing continues after it (D89)"
                         ),
-                        ts_utc=ts,
+                        ts_utc=start,
                     )
                 )
         previous = ts
@@ -425,5 +465,6 @@ def _option_inputs(
         live_fill=_fill_gate(quotes, contracts, tick_by_symbol, rules),
         bar_span=interval(dep.timeframe),
         force_exit_after=_force_exit_after(),
+        session_minutes=_missing_session_minutes,
     )
     return config, bars_from_rows(rows), len(rows)

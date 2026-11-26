@@ -80,6 +80,7 @@ class SimConfig:
     live_fill: LiveFill | None = None
     bar_span: timedelta | None = None  # live only: the span one bar covers (D89)
     force_exit_after: timedelta | None = None  # live only: held option without a usable quote (D89)
+    session_minutes: Callable[[datetime, datetime], int] | None = None  # live only: gap length
 
 
 @dataclass

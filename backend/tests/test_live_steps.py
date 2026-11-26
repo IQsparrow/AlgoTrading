@@ -448,7 +448,9 @@ def test_a_gap_in_live_bars_mid_position_is_skipped_and_the_position_still_exits
     sides = [o.side for o in _filled_orders(db, _reload(db, dep))]
     assert sides[:2] == ["BUY", "SELL"]  # the step resumed at 10:00 and the exit ran
     reasons = _gap_reasons(db, _reload(db, dep))
-    assert len(reasons) == 1 and "5 session minute(s)" in reasons[0]
+    assert len(reasons) == 1
+    # Minutes 40-44 are 09:55-09:59 IST: the gap runs 09:55 to 10:00, five session minutes.
+    assert "09:55-10:00 IST" in reasons[0] and "5 session minute(s)" in reasons[0]
 
 
 def test_a_stop_after_an_outage_fills_at_the_gap_open_with_the_gap_tag(db: Session):
@@ -504,3 +506,72 @@ def test_a_scrip_master_option_lot_is_looked_up_by_its_own_contract_across_two_e
         lot_on_live(date(2026, 11, 25), nov_ce)  # before the lot history: fail closed
     with pytest.raises(LotSizeError):
         lot_on_live(day, "NIFTY-OPT-2026-11-26-23000-CE")  # no row: no other expiry's lot
+
+
+def _option_deployment(db: Session, user: User, *, first_option_minute: int):
+    """A live option deployment from 09:15 whose option is only subscribed later."""
+    _lot_history(db)
+    index = live_index_instrument(db, "NIFTY")
+    write_live_minutes(db, index, _minutes(["24000"] * 75))
+    option = _contract(
+        db,
+        real_contract_symbol("NIFTY", "OPT", date(2027, 12, 31), Decimal("24000"), "CE"),
+        "41002",
+        kind="OPT",
+        strike=Decimal("24000"),
+    )
+    count = 75 - first_option_minute
+    write_live_minutes(
+        db, option, _minutes(["150"] * count, start=first_option_minute, quote=True)
+    )
+    return _deploy(db, user, option, _dsl(exit_above="1000000")), option
+
+
+def test_a_new_option_subscription_records_no_gap_for_history_before_it(db: Session):
+    user = _user(db)
+    dep, _ = _option_deployment(db, user, first_option_minute=30)  # stored from 09:45 IST
+    step_live(db, _reload(db, dep), now=NOW_END, halt=None, global_kill=False, rules=RULES)
+
+    assert _gap_reasons(db, _reload(db, dep)) == []  # 09:15-09:45 predates the subscription
+    fills = _orders(db, _reload(db, dep))
+    assert fills and fills[0][0] == "BUY"  # the first entry is decided after the subscription
+
+
+def test_a_missing_premium_run_is_one_gap_event_with_start_end_and_minutes(db: Session):
+    user = _user(db)
+    dep, option = _option_setup(db, user, premium_prices=["150"] * 75)
+    db.execute(
+        delete(Candle).where(
+            Candle.instrument_id == option.id,
+            Candle.timeframe == "5m",
+            Candle.ts_utc.in_([_ist(9, 40), _ist(9, 45), _ist(9, 50)]),
+        )
+    )
+    db.commit()
+    step_live(db, _reload(db, dep), now=NOW_END, halt=None, global_kill=False, rules=RULES)
+
+    reasons = _gap_reasons(db, _reload(db, dep))
+    assert len(reasons) == 1  # three skipped bars, one event
+    assert "09:40-09:55 IST" in reasons[0] and "15 session minute(s)" in reasons[0]
+    assert "NIFTY-OPT" in reasons[0]
+
+
+def test_a_missing_premium_run_across_two_steps_is_still_one_gap_event(db: Session):
+    user = _user(db)
+    dep, option = _option_setup(db, user, premium_prices=["150"] * 75)
+    db.execute(
+        delete(Candle).where(
+            Candle.instrument_id == option.id,
+            Candle.timeframe == "5m",
+            Candle.ts_utc.in_([_ist(9, 40), _ist(9, 45), _ist(9, 50), _ist(9, 55)]),
+        )
+    )
+    db.commit()
+    # The first step ends inside the missing run (10:00 closes the 09:55 bar).
+    step_live(db, _reload(db, dep), now=_ist(9, 48), halt=None, global_kill=False, rules=RULES)
+    assert _gap_reasons(db, _reload(db, dep)) == []  # the run is still open: nothing emitted yet
+    step_live(db, _reload(db, dep), now=NOW_END, halt=None, global_kill=False, rules=RULES)
+
+    reasons = _gap_reasons(db, _reload(db, dep))
+    assert len(reasons) == 1
+    assert "09:40-10:00 IST" in reasons[0] and "20 session minute(s)" in reasons[0]
