@@ -6,6 +6,7 @@ export interface FlattradeStatus {
   feed: {
     state: string;
     last_message_at: string | null;
+    last_message_age_seconds: number | null;
     stale: boolean;
     subscriptions: number;
     last_error: string;

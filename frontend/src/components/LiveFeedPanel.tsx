@@ -14,7 +14,6 @@ import { STATUS_POLL_MS, callbackNotice, feedLag, reconnectBanner } from "../lib
 export function LiveFeedPanel() {
   const [status, setStatus] = useState<FlattradeStatus | null>(null);
   const [killOn, setKillOn] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState("");
   const [notice] = useState<string | null>(() => callbackNotice(window.location.search));
 
@@ -32,7 +31,6 @@ export function LiveFeedPanel() {
           if (active) {
             setStatus(next);
             setKillOn(kill.enabled);
-            setNow(Date.now());
             setError("");
           }
         })
@@ -106,7 +104,7 @@ export function LiveFeedPanel() {
             {status.feed.stale ? " (stale)" : ""}
           </dd>
           <dt>Last tick or heartbeat</dt>
-          <dd>{feedLag(status.feed.last_message_at, now)}</dd>
+          <dd>{feedLag(status.feed.last_message_age_seconds)}</dd>
           <dt>Watching</dt>
           <dd>
             {status.runner.watching} keys; runner{" "}

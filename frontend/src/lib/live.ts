@@ -28,13 +28,12 @@ export function reconnectBanner(status: FlattradeStatus | null): LiveBanner {
   return NO_BANNER;
 }
 
-/** Seconds since the last message, from the server's timestamp and the client's clock. */
-export function feedLag(lastMessageAt: string | null, nowMs: number): string {
-  if (lastMessageAt === null) {
+/** Seconds since the last message, measured by the server clock (the feed's own clock). */
+export function feedLag(ageSeconds: number | null): string {
+  if (ageSeconds === null) {
     return "no message yet";
   }
-  const seconds = Math.max(0, Math.round((nowMs - Date.parse(lastMessageAt)) / 1000));
-  return `${seconds} s ago`;
+  return `${Math.max(0, Math.round(ageSeconds))} s ago`;
 }
 
 export function liveModeBadge(mode: string): string | null {

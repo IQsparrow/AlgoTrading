@@ -13,6 +13,7 @@ const healthy: FlattradeStatus = {
   feed: {
     state: "CONNECTED",
     last_message_at: "2026-11-26T04:00:00+00:00",
+    last_message_age_seconds: 1,
     stale: false,
     subscriptions: 2,
     last_error: "",
@@ -48,11 +49,10 @@ describe("reconnectBanner", () => {
 });
 
 describe("feedLag", () => {
-  it("reports whole seconds since the last message and never a negative number", () => {
-    const at = Date.parse("2026-11-26T04:00:00+00:00");
-    expect(feedLag("2026-11-26T04:00:00+00:00", at + 7_400)).toBe("7 s ago");
-    expect(feedLag("2026-11-26T04:00:05+00:00", at)).toBe("0 s ago");
-    expect(feedLag(null, at)).toBe("no message yet");
+  it("reports whole seconds from the server's age and never a negative number", () => {
+    expect(feedLag(7.4)).toBe("7 s ago");
+    expect(feedLag(-0.2)).toBe("0 s ago");
+    expect(feedLag(null)).toBe("no message yet");
   });
 });
 
