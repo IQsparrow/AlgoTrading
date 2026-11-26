@@ -16,6 +16,7 @@ from app.core.config import get_settings
 from app.core.errors import ValidationError
 from app.db.models import Instrument, PaperDeployment, StrategyVersion
 from app.live.master import flattrade_exchange
+from app.paper.engine import state_holds_position
 from app.strategies.dsl import StrategyDSL
 
 CHAIN_WIDTH = 10  # strikes each side of ATM
@@ -41,14 +42,16 @@ def projected_keys(items: Iterable[tuple[Instrument, bool]]) -> int:
     return len(contracts) + len(underlyings) + len(windows) * WINDOW_KEYS
 
 
+def held_or_enabled(db: Session) -> list[PaperDeployment]:
+    """Paper-live deployments that run: enabled, or paused while still holding a position. A held
+    position keeps its contracts subscribed so its bar series has no gap (D89)."""
+    rows = db.scalars(select(PaperDeployment).where(PaperDeployment.mode == PAPER_LIVE)).all()
+    return [dep for dep in rows if dep.enabled or state_holds_position(dep.engine_state_json)]
+
+
 def _enabled_items(db: Session, exclude_id: str | None) -> list[tuple[Instrument, bool]]:
-    rows = db.scalars(
-        select(PaperDeployment).where(
-            PaperDeployment.mode == PAPER_LIVE, PaperDeployment.enabled.is_(True)
-        )
-    ).all()
     items: list[tuple[Instrument, bool]] = []
-    for dep in rows:
+    for dep in held_or_enabled(db):
         if dep.id == exclude_id:
             continue
         instrument = db.get(Instrument, dep.instrument_id)

@@ -8,6 +8,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from sqlalchemy import delete, select
@@ -21,23 +22,32 @@ from app.db.models import (
     InstrumentLotSize,
     LiveQuoteSnapshot,
     Order,
+    OrderEvent,
     PaperDeployment,
     RiskEvent,
     Strategy,
     StrategyVersion,
     User,
 )
+from app.fno.lots import LotSizeError
 from app.fno.real_contracts import real_contract_symbol
 from app.live.bars import ClosedMinute
-from app.live.master import live_index_instrument
+from app.live.master import live_index_instrument, refresh_scrip_master
 from app.live.quotes import QuoteRules
-from app.live.steps import LiveHalt, live_halt, step_live
+from app.live.steps import LiveHalt, _option_lot_on, live_halt, step_live
 from app.live.store import write_live_minutes
-from app.paper.risk import RULE_FEED_HALT, RULE_KILL_SWITCH, RULE_MAX_DAILY_LOSS, RULE_QUOTE
+from app.paper.risk import (
+    RULE_DATA_GAP,
+    RULE_FEED_HALT,
+    RULE_KILL_SWITCH,
+    RULE_MAX_DAILY_LOSS,
+    RULE_QUOTE,
+)
 from app.paper.service import create_account, create_deployment, reconcile_account
 
 RULES = QuoteRules()
 NOW_END = IST.localize(datetime(2026, 11, 26, 10, 31)).astimezone(UTC)
+SCRIP_FIXTURE = Path(__file__).parent / "fixtures" / "fno" / "scrip_master_sample.csv"
 
 
 def _ist(hour: int, minute: int) -> datetime:
@@ -351,7 +361,9 @@ def test_a_stale_or_missing_quote_refuses_the_option_entry(db: Session):
     assert RULE_QUOTE in _risk_rules(db, _reload(db, dep))
 
 
-def test_a_missing_real_premium_stops_processing_before_that_bar(db: Session):
+def test_a_missing_real_premium_is_skipped_with_a_gap_record_and_processing_continues(
+    db: Session,
+):
     user = _user(db)
     dep, option = _option_setup(db, user, premium_prices=["150"] * 75)
     db.execute(
@@ -363,9 +375,12 @@ def test_a_missing_real_premium_stops_processing_before_that_bar(db: Session):
     )
     db.commit()
     step_live(db, _reload(db, dep), now=NOW_END, halt=None, global_kill=False, rules=RULES)
-    assert _orders(db, _reload(db, dep)) == []
     rules = _risk_rules(db, _reload(db, dep))
-    assert "DATA_QUALITY" in rules
+    assert RULE_DATA_GAP in rules
+    assert "DATA_QUALITY" not in rules
+    # The entry signalled on 09:15 waits for the next processed bar instead of halting the step.
+    fills = _orders(db, _reload(db, dep))
+    assert fills[0][0] == "BUY" and fills[0][2] == Decimal("150.1")
 
 
 def test_a_one_sided_or_wide_quote_is_never_priced_from_the_premium(db: Session):
@@ -393,3 +408,99 @@ def test_validation_only_admits_listed_contracts_and_the_live_index_for_option_s
     validate_live_deployment(instrument=fut, dsl=dsl, contract_mode="specific")
     with pytest.raises(ValidationError, match="continuous"):
         validate_live_deployment(instrument=fut, dsl=dsl, contract_mode="continuous")
+
+
+def _gap_reasons(db: Session, dep: PaperDeployment) -> list[str]:
+    return [
+        r.reason
+        for r in db.scalars(
+            select(RiskEvent).where(
+                RiskEvent.deployment_id == dep.id, RiskEvent.rule == RULE_DATA_GAP
+            )
+        ).all()
+    ]
+
+
+def _filled_orders(db: Session, dep: PaperDeployment) -> list[Order]:
+    return list(
+        db.scalars(
+            select(Order)
+            .where(Order.deployment_id == dep.id, Order.status == "FILLED")
+            .order_by(Order.decided_ts)
+        ).all()
+    )
+
+
+def test_a_gap_in_live_bars_mid_position_is_skipped_and_the_position_still_exits(db: Session):
+    _lot_history(db)
+    user = _user(db)
+    fut = _contract(db, "NIFTY-FUT-2027-12-31-G", "35081")
+    dep = _deploy(db, user, fut, _dsl())
+    path = _price_path()
+    write_live_minutes(db, fut, _minutes(path[:40]))
+    step_live(db, _reload(db, dep), now=_ist(9, 56), halt=None, global_kill=False, rules=RULES)
+    assert [o.side for o in _filled_orders(db, _reload(db, dep))] == ["BUY"]
+
+    # Minutes 40-44 (09:55-09:59 IST) never arrive while the position is open (D89).
+    write_live_minutes(db, fut, _minutes(path[45:], start=45))
+    step_live(db, _reload(db, dep), now=NOW_END, halt=None, global_kill=False, rules=RULES)
+
+    sides = [o.side for o in _filled_orders(db, _reload(db, dep))]
+    assert sides[:2] == ["BUY", "SELL"]  # the step resumed at 10:00 and the exit ran
+    reasons = _gap_reasons(db, _reload(db, dep))
+    assert len(reasons) == 1 and "5 session minute(s)" in reasons[0]
+
+
+def test_a_stop_after_an_outage_fills_at_the_gap_open_with_the_gap_tag(db: Session):
+    _lot_history(db)
+    user = _user(db)
+    fut = _contract(db, "NIFTY-FUT-2027-12-31-S", "35082")
+    dsl = _dsl(exit_above="1000000")
+    dsl["risk"]["stop_loss"] = {"method": "percent", "value": "1"}  # stop 99 from the 100 entry
+    dep = _deploy(db, user, fut, dsl)
+    write_live_minutes(db, fut, _minutes(["100"] * 40))
+    step_live(db, _reload(db, dep), now=_ist(9, 56), halt=None, global_kill=False, rules=RULES)
+
+    # The feed is down for 09:55-09:59; the market reopens at 97, through the stop.
+    write_live_minutes(db, fut, _minutes(["97"] * 30, start=45))
+    step_live(db, _reload(db, dep), now=NOW_END, halt=None, global_kill=False, rules=RULES)
+
+    sells = [o for o in _filled_orders(db, _reload(db, dep)) if o.side == "SELL"]
+    assert sells[0].ref_price == Decimal("99")  # the stop level
+    filled = db.scalar(
+        select(OrderEvent).where(
+            OrderEvent.order_id == sells[0].id, OrderEvent.event_type == "FILLED"
+        )
+    )
+    assert Decimal(filled.payload_json["price"]) == Decimal("97")  # the gap open, not the level
+    assert sells[0].reason == "stop loss hit (gap through)"
+
+
+def test_a_scrip_master_option_lot_is_looked_up_by_its_own_contract_across_two_expiries(
+    db: Session,
+):
+    """Real scrip-master layout: the same strike lists in two expiries with different lots. Each
+    contract resolves to its own lot; a contract without a row never takes another expiry's lot."""
+    text = SCRIP_FIXTURE.read_text(encoding="utf-8") + (
+        "35004,NIFTY31DECFUT,NIFTY,31DEC2026,-1.000000,0.050000,75,FUT\n"
+        "35005,NIFTY31DEC24000CE,NIFTY,31DEC2026,24000.000000,0.050000,75,CE\n"
+        "35006,NIFTY31DEC24000PE,NIFTY,31DEC2026,24000.000000,0.050000,75,PE\n"
+    )
+    refresh_scrip_master(db, text, date(2026, 11, 26))
+    contracts = dict(
+        db.execute(
+            select(Instrument.symbol, Instrument.id).where(Instrument.symbol.like("NIFTY-OPT-%"))
+        ).all()
+    )
+    nov_ce = "NIFTY-OPT-2026-11-26-24000-CE"
+    dec_ce = "NIFTY-OPT-2026-12-31-24000-CE"
+    assert {nov_ce, dec_ce} <= set(contracts)
+    lot_on_live = _option_lot_on(db, "NIFTY", contracts)
+    day = date(2026, 11, 26)
+    assert lot_on_live(day, nov_ce) == 50
+    assert lot_on_live(day, dec_ce) == 75
+    assert lot_on_live(day, contracts[dec_ce]) == 75  # the contract id resolves to the same row
+    with pytest.raises(LotSizeError):
+        lot_on_live(date(2026, 11, 25), nov_ce)  # before the lot history: fail closed
+    with pytest.raises(LotSizeError):
+        lot_on_live(day, "NIFTY-OPT-2026-11-26-23000-CE")  # no row: no other expiry's lot

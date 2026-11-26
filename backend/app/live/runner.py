@@ -35,8 +35,9 @@ from app.live.quotes import Quote, QuoteBook, QuoteRules
 from app.live.session import SessionStore
 from app.live.steps import LiveHalt, live_halt, step_live
 from app.live.store import write_live_minutes
-from app.live.subscriptions import CHAIN_EXPIRIES, CHAIN_WIDTH
+from app.live.subscriptions import CHAIN_EXPIRIES, CHAIN_WIDTH, held_or_enabled
 from app.options.selection import atm_strike
+from app.paper.risk import RULE_PAUSED
 from app.strategies.dsl import StrategyDSL
 
 LOCK_KEY = 811_002_026  # Postgres advisory lock for the single live runner (D80)
@@ -47,6 +48,9 @@ PAPER_LIVE = "paper-live"
 
 QuoteFetch = Callable[[str, str], dict[str, Any]]
 logger = logging.getLogger(__name__)
+
+
+PAUSED_HALT = LiveHalt(RULE_PAUSED, "deployment paused: no new entries; a held position still runs")
 
 
 def _cutoff(value: str) -> time:
@@ -160,13 +164,11 @@ class LiveRunner:
             self._write_closed(db, now)
             kill = global_kill_on(db)
             summary: dict[str, Any] = {}
-            deployments = db.scalars(
-                select(PaperDeployment).where(
-                    PaperDeployment.mode == PAPER_LIVE, PaperDeployment.enabled.is_(True)
-                )
-            ).all()
-            for dep in deployments:
-                summary[dep.id] = self._step(db, dep, now, halt, kill)
+            for dep in held_or_enabled(db):
+                dep_halt = halt
+                if not dep.enabled and halt is None:
+                    dep_halt = PAUSED_HALT  # paused, still holding: exits run, entries do not
+                summary[dep.id] = self._step(db, dep, now, dep_halt, kill)
             self.last_summary = {"halt": halt.reason if halt else None, "deployments": summary}
             return self.last_summary
         finally:
@@ -250,12 +252,7 @@ class LiveRunner:
             return
         today = to_ist(now).date()
         wanted: list[Instrument] = []
-        deployments = db.scalars(
-            select(PaperDeployment).where(
-                PaperDeployment.mode == PAPER_LIVE, PaperDeployment.enabled.is_(True)
-            )
-        ).all()
-        for dep in deployments:
+        for dep in held_or_enabled(db):
             instrument = db.get(Instrument, dep.instrument_id)
             version = db.get(StrategyVersion, dep.strategy_version_id)
             if instrument is None or version is None:

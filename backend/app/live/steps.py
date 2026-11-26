@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -15,8 +15,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.backtest.simulator import SimConfig, SimulationError
+from app.core.config import get_settings
 from app.core.errors import NotFoundError, ValidationError
 from app.core.time import as_utc, now_utc, to_ist
+from app.data.aggregate import interval
 from app.db.models import (
     Account,
     Candle,
@@ -34,8 +36,7 @@ from app.fno.margin import margin_model_from_config
 from app.fno.rates import configured_lot_size, rate
 from app.fno.real_contracts import REAL_LIVE_SOURCE, SCRIP_MASTER_SOURCE
 from app.fno.underlyings import resolve_underlying
-from app.live.bars import MINUTE
-from app.live.errors import LiveDataGap
+from app.live.bars import MINUTE, is_session_minute
 from app.live.fills import FillQuote, option_fill_price
 from app.live.master import live_index_instrument, require_listed
 from app.live.premium import LiveOptionPricer, PremiumBar
@@ -43,9 +44,8 @@ from app.live.quotes import QuoteRules
 from app.options.run import bars_from_rows
 from app.options.selection import OptionContract, Selection
 from app.paper.engine import EngineState, advance
-from app.paper.risk import RULE_DATA_QUALITY, RULE_ENTRY_CUTOFF, RULE_FEED_HALT, RiskLimits
+from app.paper.risk import RULE_DATA_GAP, RULE_ENTRY_CUTOFF, RULE_FEED_HALT, RiskLimits
 from app.paper.service import (
-    _data_halt,
     _persist_run,
     _profile,
     account_day_loss_halt,
@@ -229,18 +229,9 @@ def step_live(
     cash = ledger_balance(db, account.id)
     from_ts = as_utc(dep.from_ts)
     state = EngineState.from_json(dep.engine_state_json)
-    config, bars, rows_count, db_rows = _build_inputs(db, dep, dsl, instrument, now, cash, rules)
-    cut_ts: datetime | None = None
-    halt_data = _data_halt(db_rows, from_ts)
-    if halt_data is not None:
-        cut_ts = as_utc(db_rows[halt_data[0]].ts_utc)
-        bars = [b for b in bars if b.ts < cut_ts]
+    config, bars, rows_count = _build_inputs(db, dep, dsl, instrument, now, cash, rules)
+    _record_gaps(db, dep, account, state, bars)
     try:
-        result = advance(dsl, bars, state, config, limits, cash, from_ts)
-    except LiveDataGap as gap:
-        cut_ts = as_utc(gap.ts)
-        bars = [b for b in bars if b.ts < cut_ts]
-        state = EngineState.from_json(dep.engine_state_json)
         result = advance(dsl, bars, state, config, limits, cash, from_ts)
     except LotSizeError as exc:
         db.rollback()
@@ -248,19 +239,6 @@ def step_live(
     except SimulationError as exc:
         db.rollback()
         raise ValidationError(str(exc)) from exc
-    if cut_ts is not None and state.data_halt_ts != cut_ts:
-        state.data_halt_ts = cut_ts
-        db.add(
-            RiskEvent(
-                account_id=account.id,
-                deployment_id=dep.id,
-                order_id=None,
-                rule=RULE_DATA_QUALITY,
-                decision="HALT",
-                reason="no real data at this bar; processing stops before it (D82)",
-                ts_utc=cut_ts,
-            )
-        )
     return _persist_run(
         db,
         dep,
@@ -271,8 +249,67 @@ def step_live(
         cash,
         rows=rows_count,
         bars=len(bars),
-        data_halted_at=cut_ts.isoformat() if cut_ts is not None else None,
+        data_halted_at=None,
     )
+
+
+def _record_gaps(
+    db: Session, dep: PaperDeployment, account: Account, state: EngineState, bars: list[Bar]
+) -> None:
+    """A DATA_GAP risk event for each live gap after the saved cursor (D89). The engine skips the
+    gap and continues from the next bar; each gap is recorded once, with its length in minutes."""
+    span = interval(dep.timeframe)
+    recorded = {
+        as_utc(ts)
+        for ts in db.scalars(
+            select(RiskEvent.ts_utc).where(
+                RiskEvent.deployment_id == dep.id, RiskEvent.rule == RULE_DATA_GAP
+            )
+        )
+    }
+    previous = state.cursor_ts
+    for bar in bars:
+        ts = as_utc(bar.ts)
+        if state.cursor_ts is not None and ts <= state.cursor_ts:
+            continue
+        if previous is not None and ts - previous > span:
+            missing = _missing_session_minutes(previous + span, ts)
+            if missing and ts not in recorded:
+                recorded.add(ts)
+                db.add(
+                    RiskEvent(
+                        account_id=account.id,
+                        deployment_id=dep.id,
+                        order_id=None,
+                        rule=RULE_DATA_GAP,
+                        decision="INFO",
+                        reason=(
+                            f"live data gap: {missing} session minute(s) missing before "
+                            f"{to_ist(ts):%H:%M} IST; processing continues after it (D89)"
+                        ),
+                        ts_utc=ts,
+                    )
+                )
+        previous = ts
+
+
+def _missing_session_minutes(start: datetime, end: datetime) -> int:
+    """Session minutes in [start, end): the length of a gap, counting only trading time."""
+    count = 0
+    minute = start
+    while minute < end:
+        if is_session_minute(minute):
+            count += 1
+        minute += MINUTE
+    return count
+
+
+def _force_exit_after() -> timedelta | None:
+    """How long a held option may lack a usable quote before a forced exit (D89), or None."""
+    settings = get_settings()
+    if not settings.live_gap_force_exit_on:
+        return None
+    return timedelta(minutes=settings.live_gap_force_exit_min)
 
 
 def _build_inputs(
@@ -283,7 +320,7 @@ def _build_inputs(
     now: datetime,
     cash: Decimal,
     rules: QuoteRules,
-) -> tuple[SimConfig, list[Bar], int, list[Candle]]:
+) -> tuple[SimConfig, list[Bar], int]:
     """Bars and the engine config for the traded instrument, from live data only."""
     if dsl.option is not None or instrument.segment == "OPT":
         return _option_inputs(db, dep, dsl, instrument, now, cash, rules)
@@ -310,7 +347,19 @@ def _build_inputs(
         else None,
         lots_override=dep.lots_override,
     )
-    return config, bars_from_rows(rows), len(rows), rows
+    return config, bars_from_rows(rows), len(rows)
+
+
+def _option_lot_on(
+    db: Session, underlying: str, contracts: dict[str, str]
+) -> Callable[[date, str], int]:
+    """Lot size of a live option contract on a day. The engine passes the leg's symbol; the lot
+    row is keyed by the contract's instrument id, so the symbol is mapped to its id first (D55)."""
+
+    def lot_on_contract(day: date, key: str) -> int:
+        return lot_on(db, underlying, day, contracts.get(key, key))
+
+    return lot_on_contract
 
 
 def _option_inputs(
@@ -321,7 +370,7 @@ def _option_inputs(
     now: datetime,
     cash: Decimal,
     rules: QuoteRules,
-) -> tuple[SimConfig, list[Bar], int, list[Candle]]:
+) -> tuple[SimConfig, list[Bar], int]:
     """Index bars from the live index, real premiums, and quote-gated option fills (D82, D83)."""
     if dsl.option is not None:
         underlying = resolve_underlying(instrument.underlying_symbol or instrument.symbol)
@@ -370,11 +419,11 @@ def _option_inputs(
         underlying=underlying,
         no_entry_days_before_expiry=int(str(rate("no_entry_days_before_expiry"))),
         margin_model=margin_model_from_config(),
-        lot_on=lambda day, iid, name=underlying: lot_on(
-            db, name, day, contracts.get(iid, iid)
-        ),
+        lot_on=_option_lot_on(db, underlying, contracts),
         lots_override=dep.lots_override,
         option_pricer=pricer,
         live_fill=_fill_gate(quotes, contracts, tick_by_symbol, rules),
+        bar_span=interval(dep.timeframe),
+        force_exit_after=_force_exit_after(),
     )
-    return config, bars_from_rows(rows), len(rows), rows
+    return config, bars_from_rows(rows), len(rows)

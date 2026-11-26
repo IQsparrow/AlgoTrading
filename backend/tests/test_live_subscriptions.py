@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy.orm import Session
 
+from app.backtest.costs import IN_EQUITY_INTRADAY_V1
 from app.core.config import get_settings
 from app.core.errors import ValidationError
 from app.core.time import IST
@@ -24,6 +25,7 @@ from app.live.quotes import QuoteBook, rules_from_settings
 from app.live.runner import LiveRunner
 from app.live.session import SessionStore
 from app.live.subscriptions import WINDOW_KEYS, projected_keys, require_capacity
+from app.paper.engine import EngineState, OpenPosition
 from tests.test_live_steps import _contract, _dsl, _user, _version
 
 NOW = IST.localize(datetime(2026, 11, 26, 10, 0)).astimezone(UTC)
@@ -167,6 +169,46 @@ def test_a_stopped_deployment_sends_the_unsubscribe_frame_while_connected(
     runner._refresh_watch(db, NOW)
 
     assert _as_frames(feed.drain_frames()) == [{"t": "u", "k": "NFO|35072#NSE|26000"}]
+
+
+def _held_state() -> dict:
+    value = Decimal("1000")
+    position = OpenPosition(
+        qty=10,
+        entry_price=Decimal("100"),
+        entry_ts=NOW,
+        entry_value=value,
+        buy_costs=IN_EQUITY_INTRADAY_V1.leg("BUY", value),
+        stop=Decimal("90"),
+        target=None,
+        min_low=Decimal("100"),
+        max_high=Decimal("100"),
+        side="LONG",
+        instrument_id="35091",
+        option_leg=None,
+    )
+    return EngineState(position=position).to_json()
+
+
+def test_a_paused_deployment_with_an_open_position_keeps_its_subscription(
+    db: Session, session_factory
+):
+    user = _user(db)
+    fut = _contract(db, "NIFTY-FUT-PAUSE", "35091")
+    dep = _live_deployment(db, user, fut, option=False)
+    feed = _feed()
+    runner = _runner(session_factory, feed)
+    runner._refresh_watch(db, NOW)
+    assert ("NFO", "35091") in runner._subscribed
+
+    # Pause: no new entries, but the held contract must keep its bars (D89).
+    dep.enabled = False
+    dep.engine_state_json = _held_state()
+    db.commit()
+    runner._refresh_watch(db, NOW)
+
+    assert ("NFO", "35091") in runner._subscribed and ("NFO", "35091") in runner._watch
+    assert "NFO|35091" in feed.subscriptions
 
 
 def test_the_option_window_is_built_only_for_option_strategies(
