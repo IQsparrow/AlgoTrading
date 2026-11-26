@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import random
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
@@ -70,7 +70,7 @@ def synthetic_bars(symbol: str, timeframe: str, start: date, trading_days: int) 
             lo = min(lo, open_, close)
             bars.append(
                 RawBar(
-                    ts_utc=ts.astimezone(timezone.utc),
+                    ts_utc=ts.astimezone(UTC),
                     open=open_,
                     high=hi,
                     low=lo,

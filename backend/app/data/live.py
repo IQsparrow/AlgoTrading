@@ -1,15 +1,17 @@
 """Live feed: extends the synthetic 1m series in real time and keeps every timeframe in step.
 
-- The forming minute is recomputed from the prior stored close, so repeated polls are idempotent and the
+- The forming minute is recomputed from the prior stored close, so repeated polls are idempotent and
+  the
   bar is final once its minute has closed (same prefix-consistent path as the history generator).
-- Only NSE session minutes (09:15-15:29 IST on trading days) are written. Weekends and holidays are skipped.
+- Only NSE session minutes (09:15-15:29 IST on trading days) are written. Weekends and holidays are
+  skipped.
 - Higher timeframes are rebuilt from the stored 1m bars, so all timeframes always agree.
 - Never writes bars after `now`.
 """
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -40,17 +42,19 @@ def next_session_minute(ts: datetime) -> datetime:
         ist = to_ist(cursor)
         if is_trading_day(ist.date()) and ist.time() <= LAST_SESSION_MINUTE:
             if ist.time() < SESSION_OPEN:
-                return IST.localize(datetime.combine(ist.date(), SESSION_OPEN)).astimezone(timezone.utc)
+                return IST.localize(datetime.combine(ist.date(), SESSION_OPEN)).astimezone(UTC)
             return cursor
         next_day = ist.date() + timedelta(days=1)
-        cursor = IST.localize(datetime.combine(next_day, SESSION_OPEN)).astimezone(timezone.utc)
+        cursor = IST.localize(datetime.combine(next_day, SESSION_OPEN)).astimezone(UTC)
     raise RuntimeError("no trading session found")
 
 
 def advance_live(db: Session, instrument: Instrument, now: datetime) -> int:
-    """Write the forming and newly closed 1m bars up to `now`, then rebuild affected higher timeframes.
+    """Write the forming and newly closed 1m bars up to `now`, then rebuild affected higher
+    timeframes.
 
-    Returns the number of 1m bars written or updated. Calling it again for the same `now` changes nothing.
+    Returns the number of 1m bars written or updated. Calling it again for the same `now` changes
+    nothing.
     """
     now = as_utc(now)
     current = now.replace(second=0, microsecond=0)
@@ -108,7 +112,12 @@ def _latest_1m(db: Session, instrument_id: str) -> Candle | None:
 
 
 def _prior_1m(db: Session, instrument_id: str, before: datetime) -> Candle | None:
-    stmt = _minute_rows(instrument_id).where(Candle.ts_utc < before).order_by(Candle.ts_utc.desc()).limit(1)
+    stmt = (
+        _minute_rows(instrument_id)
+        .where(Candle.ts_utc < before)
+        .order_by(Candle.ts_utc.desc())
+        .limit(1)
+    )
     return db.scalar(stmt)
 
 
@@ -121,7 +130,12 @@ def _upsert(db: Session, instrument_id: str, timeframe: str, bar: RawBar) -> Non
         )
     )
     if row is None:
-        row = Candle(instrument_id=instrument_id, timeframe=timeframe, ts_utc=bar.ts_utc, quality_flags="")
+        row = Candle(
+            instrument_id=instrument_id,
+            timeframe=timeframe,
+            ts_utc=bar.ts_utc,
+            quality_flags="",
+        )
         db.add(row)
     row.open = bar.open
     row.high = bar.high

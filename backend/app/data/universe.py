@@ -69,11 +69,14 @@ def parse_nse_equity_list(text: str) -> list[InstrumentSpec]:
 
 
 def index_specs() -> list[InstrumentSpec]:
-    return [InstrumentSpec(symbol=symbol, name=name, segment="IDX") for symbol, name in INDEX_UNIVERSE]
+    return [
+        InstrumentSpec(symbol=symbol, name=name, segment="IDX") for symbol, name in INDEX_UNIVERSE
+    ]
 
 
 def upsert_instruments(db: Session, specs: list[InstrumentSpec]) -> tuple[int, int]:
-    """Insert new instruments and refresh name/ISIN/lot size of existing ones. Returns (created, updated)."""
+    """Insert new instruments and refresh name/ISIN/lot size of existing ones. Returns (created,
+    updated)."""
     existing = {(i.symbol, i.exchange, i.segment): i for i in db.scalars(select(Instrument)).all()}
     created = updated = 0
     for spec in specs:

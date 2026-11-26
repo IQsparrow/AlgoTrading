@@ -1,4 +1,5 @@
-"""Ingest pipeline: adapter -> window filter -> validation -> idempotent candle insert -> job record."""
+"""Ingest pipeline: adapter -> window filter -> validation -> idempotent candle insert -> job
+record."""
 from __future__ import annotations
 
 from datetime import datetime

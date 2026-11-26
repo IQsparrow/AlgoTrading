@@ -1,10 +1,11 @@
-"""Data-quality validation (D19): drops invalid/duplicate bars and flags gaps, outliers, off-session bars."""
+"""Data-quality validation (D19): drops invalid/duplicate bars and flags gaps, outliers, off-session
+bars."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from decimal import Decimal
-from typing import Iterable
 
 from app.core.sessions import is_market_open
 from app.core.time import to_ist
@@ -77,7 +78,11 @@ def _ohlc_valid(bar: RawBar) -> bool:
     prices = (bar.open, bar.high, bar.low, bar.close)
     if any(p <= 0 for p in prices):
         return False
-    if bar.high < bar.low or bar.high < max(bar.open, bar.close) or bar.low > min(bar.open, bar.close):
+    if (
+        bar.high < bar.low
+        or bar.high < max(bar.open, bar.close)
+        or bar.low > min(bar.open, bar.close)
+    ):
         return False
     if bar.volume < 0 or (bar.open_interest is not None and bar.open_interest < 0):
         return False

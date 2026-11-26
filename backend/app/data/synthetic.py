@@ -1,20 +1,24 @@
 """Synthetic, deterministic market data. These are NOT real prices.
 
-Used until a real-data adapter can be reached. Every minute is produced by a seeded random walk keyed on
-(symbol, minute), so history is reproducible and the live feed continues the same path. Prices are Decimal
-and rounded to the NSE tick (0.05). Random draws use Python's RNG internally; they are converted to Decimal
+Used until a real-data adapter can be reached. Every minute is produced by a seeded random walk
+keyed on
+(symbol, minute), so history is reproducible and the live feed continues the same path. Prices are
+Decimal
+and rounded to the NSE tick (0.05). Random draws use Python's RNG internally; they are converted to
+Decimal
 immediately and never used as money values.
 
 Layout:
 - 1m bars: the last MINUTE_DAYS completed trading sessions (09:15-15:29 IST, 375 bars/day).
-- 1d bars: HISTORY_DAYS trading days. Days inside the 1m window are aggregated from their minutes, so the
+- 1d bars: HISTORY_DAYS trading days. Days inside the 1m window are aggregated from their minutes,
+  so the
   daily and intraday series agree.
 - Other timeframes: aggregated from 1m bars (same rules as the live feed).
 """
 from __future__ import annotations
 
 import random
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.core.sessions import SESSION_CLOSE, SESSION_OPEN, is_trading_day
@@ -46,8 +50,10 @@ def _shock(rng: random.Random, vol: Decimal) -> Decimal:
     return Decimal(repr(rng.gauss(0.0, float(vol))))
 
 
-# SYNTHETIC opening levels, keyed by underlying. Placeholders, not market prints. A symbol not listed
-# here keeps its seeded random level (150..3000). Changing a level changes every synthetic series that
+# SYNTHETIC opening levels, keyed by underlying. Placeholders, not market prints. A symbol not
+# listed
+# here keeps its seeded random level (150..3000). Changing a level changes every synthetic series
+# that
 # starts from it; existing candles must be regenerated (scripts/regen_synthetic.py).
 SEED_LEVELS: dict[str, Decimal] = {
     "NIFTY": Decimal("24000"),
@@ -65,7 +71,7 @@ def seed_price(symbol: str) -> Decimal:
 def minute_path(symbol: str, minute_start: datetime, prev_close: Decimal, steps: int) -> RawBar:
     """OHLCV of one minute after `steps` price steps. The same inputs always give the same bar,
     and a shorter path is a prefix of a longer one (used for the forming minute)."""
-    minute_utc = minute_start.astimezone(timezone.utc)
+    minute_utc = minute_start.astimezone(UTC)
     rng = random.Random(f"{symbol}|{minute_utc.isoformat()}")
     price = prev_close
     high = low = prev_close
@@ -113,7 +119,8 @@ def last_completed_session(now: datetime) -> date:
 
 
 def first_synthetic_session(now: datetime) -> date:
-    """First session of the 1d synthetic history at `now`. The SYNTHETIC lot series starts here (D60)."""
+    """First session of the 1d synthetic history at `now`. The SYNTHETIC lot series starts here
+    (D60)."""
     return trading_days_ending(last_completed_session(now), HISTORY_DAYS)[0]
 
 
@@ -133,7 +140,8 @@ def _daily_bar(rng: random.Random, prev_close: Decimal, start: datetime) -> RawB
 
 
 def build_history(symbol: str, now: datetime) -> dict[str, list[RawBar]]:
-    """All timeframes of synthetic history for `symbol`, ending at the last completed session before `now`."""
+    """All timeframes of synthetic history for `symbol`, ending at the last completed session before
+    `now`."""
     days = trading_days_ending(last_completed_session(now), HISTORY_DAYS)
     minute_window = set(days[-MINUTE_DAYS:])
 
@@ -164,7 +172,8 @@ def build_history(symbol: str, now: datetime) -> dict[str, list[RawBar]]:
 
 
 class SyntheticAdapter(DataAdapter):
-    """DataAdapter over the deterministic synthetic series. Builds each symbol's history once per instance."""
+    """DataAdapter over the deterministic synthetic series. Builds each symbol's history once per
+    instance."""
 
     name = SOURCE_NAME
 

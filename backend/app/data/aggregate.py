@@ -6,7 +6,7 @@ Money stays Decimal; volume is summed as Decimal.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import datetime, time, timedelta, timezone
+from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 
 from app.core.sessions import SESSION_OPEN
@@ -21,7 +21,7 @@ def interval(timeframe: str) -> timedelta:
 
 def day_start_utc(day) -> datetime:
     """IST midnight of the given date, as aware UTC (the open time of that day's 1d bar)."""
-    return IST.localize(datetime.combine(day, time.min)).astimezone(timezone.utc)
+    return IST.localize(datetime.combine(day, time.min)).astimezone(UTC)
 
 
 def bucket_start(ts: datetime, timeframe: str) -> datetime:
@@ -31,7 +31,7 @@ def bucket_start(ts: datetime, timeframe: str) -> datetime:
         return day_start_utc(ist.date())
     open_ist = IST.localize(datetime.combine(ist.date(), SESSION_OPEN))
     buckets = (ist - open_ist) // interval(timeframe)  # floor division, works for any offset
-    return (open_ist + buckets * interval(timeframe)).astimezone(timezone.utc)
+    return (open_ist + buckets * interval(timeframe)).astimezone(UTC)
 
 
 def aggregate(bars: Iterable[RawBar], timeframe: str) -> list[RawBar]:

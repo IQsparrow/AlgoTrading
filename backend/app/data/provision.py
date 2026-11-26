@@ -1,9 +1,11 @@
-"""Ensure an instrument has market data. The first request for an instrument with no candles provisions
-synthetic history for every timeframe. Instruments that already have candles (CSV or synthetic) are never touched.
+"""Ensure an instrument has market data. The first request for an instrument with no candles
+provisions
+synthetic history for every timeframe. Instruments that already have candles (CSV or synthetic) are
+never touched.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -15,12 +17,13 @@ from app.db.models import Candle, Instrument
 from app.fno.feed import FutureSyntheticAdapter
 from app.fno.synthetic import ContractSpec
 
-WINDOW_START = datetime(2000, 1, 1, tzinfo=timezone.utc)
-WINDOW_END = datetime(2100, 1, 1, tzinfo=timezone.utc)
+WINDOW_START = datetime(2000, 1, 1, tzinfo=UTC)
+WINDOW_END = datetime(2100, 1, 1, tzinfo=UTC)
 
 
 def has_candles(db: Session, instrument_id: str) -> bool:
-    return db.scalar(select(Candle.id).where(Candle.instrument_id == instrument_id).limit(1)) is not None
+    found = db.scalar(select(Candle.id).where(Candle.instrument_id == instrument_id).limit(1))
+    return found is not None
 
 
 def synthetic_adapter(
@@ -54,7 +57,8 @@ def provision_synthetic(db: Session, instrument: Instrument, now: datetime) -> N
 def ensure_market_data(db: Session, instrument: Instrument, now: datetime) -> bool:
     """Provision synthetic history for all timeframes if the instrument has no candles.
 
-    Returns True when provisioning ran. Safe to call on every request (cheap check when data exists).
+    Returns True when provisioning ran. Safe to call on every request (cheap check when data
+    exists).
     """
     if has_candles(db, instrument.id):
         return False

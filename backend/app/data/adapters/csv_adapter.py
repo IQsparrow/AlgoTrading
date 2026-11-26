@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import csv
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import IO
@@ -67,7 +67,7 @@ def _row_to_bar(row: dict) -> RawBar:
         ts = IST.localize(ts)
     open_interest = (row.get("open_interest") or "").strip()
     return RawBar(
-        ts_utc=ts.astimezone(timezone.utc),
+        ts_utc=ts.astimezone(UTC),
         open=_dec(row["open"]),
         high=_dec(row["high"]),
         low=_dec(row["low"]),

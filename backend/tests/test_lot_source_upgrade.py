@@ -20,8 +20,11 @@ from app.fno.catalog import lot_on, upsert_synthetic_contracts
 from app.fno.lots import LotSizeError
 
 API = "/api/v1"
-FIXED_NOW = datetime(2026, 11, 26, 4, 0, tzinfo=UTC)  # 09:30 IST on 26 Nov; 25 Nov is the last session
-MIGRATION = Path(__file__).resolve().parents[1] / "migrations" / "versions" / "0006_lot_source_d60.py"
+# 26 Nov 09:30 IST; 25 Nov is the last completed session.
+FIXED_NOW = datetime(2026, 11, 26, 4, 0, tzinfo=UTC)
+MIGRATION = (
+    Path(__file__).resolve().parents[1] / "migrations" / "versions" / "0006_lot_source_d60.py"
+)
 
 
 def _migration() -> ModuleType:
@@ -41,7 +44,8 @@ def _pre_d60_lot_table(db: Session) -> None:
             " id VARCHAR PRIMARY KEY, created_at DATETIME NOT NULL,"
             " underlying_symbol VARCHAR(50) NOT NULL, instrument_id VARCHAR(64) NOT NULL,"
             " effective_from DATE NOT NULL, lot_size INTEGER NOT NULL, source VARCHAR(32) NOT NULL,"
-            " CONSTRAINT uq_lot_size_as_of UNIQUE (underlying_symbol, instrument_id, effective_from))"
+            " CONSTRAINT uq_lot_size_as_of"
+            " UNIQUE (underlying_symbol, instrument_id, effective_from))"
         )
     )
     db.execute(
