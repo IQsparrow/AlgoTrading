@@ -15,7 +15,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import ValidationError
-from app.core.time import IST
+from app.core.time import IST, as_utc
 from app.db.models import (
     Candle,
     Instrument,
@@ -575,3 +575,76 @@ def test_a_missing_premium_run_across_two_steps_is_still_one_gap_event(db: Sessi
     reasons = _gap_reasons(db, _reload(db, dep))
     assert len(reasons) == 1
     assert "09:40-10:00 IST" in reasons[0] and "20 session minute(s)" in reasons[0]
+
+
+def _quoted_minute(index: int, price: str, bid: str, ask: str) -> ClosedMinute:
+    ts = _ist(9, 15) + timedelta(minutes=index)
+    value = Decimal(price)
+    return ClosedMinute(
+        ts_utc=ts,
+        open=value,
+        high=value,
+        low=value,
+        close=value,
+        volume=Decimal("1"),
+        carried=False,
+        bid=Decimal(bid),
+        ask=Decimal(ask),
+        quote_at=ts,
+    )
+
+
+def test_a_forced_exit_after_an_outage_fills_at_the_next_bars_open_quote(db: Session, monkeypatch):
+    """D89 with D39 and D45: decided at the close of the first post-gap bar, filled at the next
+    open. The fill reads the last minute quote before that open, as every live fill does."""
+    from types import SimpleNamespace
+
+    from app.live import steps
+
+    monkeypatch.setattr(
+        steps,
+        "get_settings",
+        lambda: SimpleNamespace(live_gap_force_exit_on=True, live_gap_force_exit_min=5),
+    )
+    user = _user(db)
+    _lot_history(db)
+    index = live_index_instrument(db, "NIFTY")
+    write_live_minutes(db, index, _minutes(["24000"] * 75))
+    option = _contract(
+        db,
+        real_contract_symbol("NIFTY", "OPT", date(2027, 12, 31), Decimal("24000"), "CE"),
+        "41003",
+        kind="OPT",
+        strike=Decimal("24000"),
+    )
+    # 09:15-09:45 quoted at 150, then the feed is down 09:45-10:15, then quotes return. The
+    # minute bids after the outage differ, so each candidate price is distinguishable.
+    before = [_quoted_minute(i, "150", "149.9", "150.1") for i in range(30)]
+    after = [
+        _quoted_minute(60 + i, "150", f"{100 + i}.00", f"{101 + i}.00") for i in range(15)
+    ]
+    write_live_minutes(db, option, before + after)
+    dep = _deploy(db, user, option, _dsl(exit_above="1000000"))
+    step_live(db, _reload(db, dep), now=NOW_END, halt=None, global_kill=False, rules=RULES)
+
+    orders = _filled_orders(db, _reload(db, dep))
+    sells = [o for o in orders if o.side == "SELL"]
+    assert sells, "the forced exit must have filled"
+    forced = sells[0]
+    assert forced.reason == "forced exit: no usable quote"
+    # Decided at the close of the first post-gap bar (10:15-10:20), filled at 10:20.
+    decided = [
+        e for e in db.scalars(select(RiskEvent).where(RiskEvent.rule == "FORCE_EXIT_NO_QUOTE"))
+    ]
+    assert len(decided) == 1
+    first_post_gap_bar = _ist(10, 15)
+    assert as_utc(decided[0].ts_utc) == first_post_gap_bar
+    assert as_utc(forced.decided_ts) == first_post_gap_bar + timedelta(minutes=5)
+    # The fill is the bid of the last minute quote before 10:20 (the 10:19 minute), not the first
+    # post-gap minute (10:15) and not a quote from the decision bar's own open.
+    fill = db.scalar(
+        select(OrderEvent).where(
+            OrderEvent.order_id == forced.id, OrderEvent.event_type == "FILLED"
+        )
+    )
+    assert Decimal(fill.payload_json["price"]) == Decimal("104.00")
