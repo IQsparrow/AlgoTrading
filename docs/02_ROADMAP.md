@@ -25,6 +25,12 @@ Build the trading foundation first (data → indicators → strategy → backtes
 - Options: strike chains, basic Greeks (Delta/Gamma/Theta/Vega/Rho), IV model.
 - F&O cost model (margin, STT differences, lot-based sizing).
 
+## Phase 1b-d — Live Paper Trading for F&O (sub-phase, before Phase 2)
+
+- Live market data (Flattrade Pi Connect) with paper fills only. No real orders (D75).
+- Daily browser login, daily NFO scrip master, real-tick bars, real option premiums, paper-live deployments during NSE hours, live safety halts.
+- Plan and open decisions: docs/20_LIVE_PAPER_PLAN.md (D73 to D76).
+
 ## Phase 2 — Global Forex (simulation only)
 
 - Forex pair master, sessions, pip/lot/contract-size math.
@@ -55,5 +61,5 @@ Build the trading foundation first (data → indicators → strategy → backtes
 ```
 M1 → M2 → M3 → M4 → M5 → M6  (Phase 1)
            ↘ (F&O schema ready) ↘
-M6 done → Phase 1b (F&O) → Phase 2 (Forex) → Phase 3 (AI) → Phase 4 (Live) → Phase 5
+M6 done → Phase 1b (F&O) → Phase 1b-d (live paper F&O) → Phase 2 (Forex) → Phase 3 (AI) → Phase 4 (Live) → Phase 5
 ```
