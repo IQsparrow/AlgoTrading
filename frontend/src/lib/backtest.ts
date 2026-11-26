@@ -87,8 +87,8 @@ export function costRows(costs: Record<string, string>): CostRow[] {
 }
 
 export const HEADLINE_METRICS: [string, string][] = [
-  ["final_equity", "Final equity"],
-  ["net_pnl", "Net P&L"],
+  ["final_equity", "Final equity (includes open positions at mark)"],
+  ["net_pnl", "Net P&L (realized)"],
   ["net_return", "Net return"],
   ["max_drawdown", "Max drawdown"],
   ["number_of_trades", "Trades"],

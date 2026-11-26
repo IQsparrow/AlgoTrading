@@ -45,6 +45,20 @@ export function setKillSwitch(accountId: string, enabled: boolean): Promise<{ ki
   });
 }
 
+export interface RiskProfileUpdate {
+  expected_version: number;
+  max_order_qty: number;
+  max_notional: string;
+  max_open_positions: number;
+}
+
+export function updateRiskProfile(accountId: string, body: RiskProfileUpdate): Promise<unknown> {
+  return apiRequest<unknown>(`${BASE}/accounts/${accountId}/risk-profile`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
 export function getReconciliation(accountId: string): Promise<ReconcileReport> {
   return apiRequest<ReconcileReport>(`${BASE}/accounts/${accountId}/reconciliation`);
 }

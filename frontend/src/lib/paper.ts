@@ -15,6 +15,42 @@ export function validateCapital(value: string): string | null {
   return CAPITAL_PATTERN.test(value.trim()) ? null : "Capital must be a number with at most 2 decimals";
 }
 
+export interface RiskLimitsDraft {
+  maxOrderQty: string;
+  maxNotional: string;
+  maxOpenPositions: string;
+}
+
+export interface RiskLimitsValue {
+  max_order_qty: number;
+  max_notional: string;
+  max_open_positions: number;
+}
+
+/** Same bounds as the API (RiskProfileBody). */
+export function validateRiskLimits(draft: RiskLimitsDraft): Result<RiskLimitsValue> {
+  const qty = Number(draft.maxOrderQty);
+  if (!/^\d+$/.test(draft.maxOrderQty.trim()) || qty < 1 || qty > 1_000_000) {
+    return { ok: false, error: "Max order qty must be a whole number from 1 to 1000000" };
+  }
+  const notional = Number(draft.maxNotional);
+  if (!/^\d+(\.\d{1,2})?$/.test(draft.maxNotional.trim()) || notional <= 0 || notional > 1e12) {
+    return { ok: false, error: "Max notional must be a positive amount with at most 2 decimals" };
+  }
+  const open = Number(draft.maxOpenPositions);
+  if (!/^\d+$/.test(draft.maxOpenPositions.trim()) || open < 1 || open > 100) {
+    return { ok: false, error: "Max open positions must be a whole number from 1 to 100" };
+  }
+  return {
+    ok: true,
+    value: {
+      max_order_qty: qty,
+      max_notional: draft.maxNotional.trim(),
+      max_open_positions: open,
+    },
+  };
+}
+
 export function validateSlippage(value: string): string | null {
   return SLIPPAGE_PATTERN.test(value.trim()) ? null : "Slippage must be a number in basis points";
 }

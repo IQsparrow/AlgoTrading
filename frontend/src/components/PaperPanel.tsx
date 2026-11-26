@@ -14,8 +14,11 @@ import {
   setDeploymentEnabled,
   setKillSwitch,
   stepDeployment,
+  updateRiskProfile,
+  type RiskProfileUpdate,
 } from "../api/paper";
 import { listStrategies, listVersions } from "../api/strategies";
+import { RiskLimitsForm } from "./RiskLimitsForm";
 import type {
   Instrument,
   PaperAccount,
@@ -216,6 +219,12 @@ export function PaperPanel() {
       return enabled ? "Kill switch on: new entries are blocked, exits still run" : "Kill switch off";
     });
 
+  const onSaveLimits = (body: RiskProfileUpdate) =>
+    runAction(async () => {
+      await updateRiskProfile(accountId, body);
+      return "Risk limits saved";
+    });
+
   const onDeploy = () => {
     if (!depVersionId || !instrument) {
       setNotice("Save a strategy version and pick an instrument first");
@@ -328,7 +337,7 @@ export function PaperPanel() {
             <div className="bt-cards">
               <Card label="Capital" value={data.view.capital} />
               <Card label="Cash" value={data.view.cash} />
-              <Card label="Equity" value={data.view.equity} />
+              <Card label="Equity (includes open positions at mark)" value={data.view.equity} />
               <Card label="Realized P&L" value={data.view.realized_pnl} tone={pnlTone(data.view.realized_pnl)} />
               <Card label="Kill switch" value={data.view.kill_switch ? "ON" : "OFF"} />
             </div>
@@ -342,6 +351,12 @@ export function PaperPanel() {
               </button>
               <span className="muted small">Blocks new entries. Exits always run (D47).</span>
             </div>
+            <RiskLimitsForm
+              key={data.view.risk_profile.version}
+              profile={data.view.risk_profile}
+              onSave={(body) => void onSaveLimits(body)}
+              busy={busy}
+            />
             <h3>Open positions</h3>
             {data.view.positions.length === 0 ? (
               <p className="muted">No open positions.</p>
@@ -354,6 +369,8 @@ export function PaperPanel() {
                     <th className="num">Avg price</th>
                     <th className="num">Mark</th>
                     <th className="num">Market value</th>
+                    <th className="num">Blocked margin</th>
+                    <th className="num">Unrealized</th>
                     <th className="num">Realized</th>
                   </tr>
                 </thead>
@@ -365,6 +382,10 @@ export function PaperPanel() {
                       <td className="num">{p.avg_price}</td>
                       <td className="num">{p.mark_price}</td>
                       <td className="num">{p.market_value}</td>
+                      <td className="num">{p.blocked_margin}</td>
+                      <td className={`num paper-tone-${pnlTone(p.unrealized_pnl)}`}>
+                        {p.unrealized_pnl}
+                      </td>
                       <td className={`num paper-tone-${pnlTone(p.realized_pnl)}`}>{p.realized_pnl}</td>
                     </tr>
                   ))}

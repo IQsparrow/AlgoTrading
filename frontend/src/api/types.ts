@@ -246,6 +246,8 @@ export interface PaperPosition {
   avg_price: string;
   mark_price: string;
   market_value: string;
+  blocked_margin: string;
+  unrealized_pnl: string;
   realized_pnl: string;
 }
 
