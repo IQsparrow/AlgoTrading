@@ -47,7 +47,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"  # loopback only: the Vite dev server is never exposed (D5)
     volumes:
       - ../frontend:/app
       - /app/node_modules

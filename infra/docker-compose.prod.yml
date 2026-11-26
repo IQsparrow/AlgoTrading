@@ -1,0 +1,35 @@
+# Production override for the VPS (D5). Use it together with the base file:
+#
+#   docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml --env-file .env up -d --build
+#
+# What changes from dev:
+#   - no Vite dev server: the frontend is the built bundle served by nginx (frontend/Dockerfile.prod)
+#   - no --reload, no source bind mounts: the images carry the code
+#   - no seed: scripts.seed creates owner@local with a known dev password, so it never runs here
+#   - only the static frontend is published, on loopback; put a TLS reverse proxy on the host in front
+#   - db, redis and backend are not published; they are reachable on the compose network only
+services:
+  db:
+    ports: !reset []
+
+  redis:
+    ports: !reset []
+
+  backend:
+    ports: !reset []
+    volumes: !override
+      - parquetdata:/data/parquet
+      - ../data/csv:/data/csv
+      - ../data/fno:/data/fno
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile.prod
+    ports: !override
+      - "127.0.0.1:8080:80"
+    volumes: !reset []
+    command: !reset null
