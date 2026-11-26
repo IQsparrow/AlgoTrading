@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import lru_cache
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +33,27 @@ class Settings(BaseSettings):
     parquet_dir: str = "/data/parquet"
     csv_data_dir: str = "/data/csv"  # CSVAdapter source folder: {SYMBOL}_{timeframe}.csv
     fno_data_dir: str = "/data/fno"  # user-supplied bhavcopy/ and scrip-master files (D54, D62)
+
+    # Flattrade live market data (1b-d, docs/20). Secrets come from .env only.
+    flattrade_api_key: str = ""
+    flattrade_api_secret: SecretStr = SecretStr("")
+    flattrade_redirect_url: str = ""  # registered per API key and per environment (D81)
+    flattrade_auth_url: str = "https://auth.flattrade.in/"
+    flattrade_token_url: str = "https://authapi.flattrade.in/trade/apitoken"
+    flattrade_rest_base: str = "https://piconnect.flattrade.in/PiConnectAPI/"
+    flattrade_ws_url: str = "wss://piconnect.flattrade.in/PiConnectWSAPI/"
+    flattrade_body_encoding: str = "form"  # form | json; settled by the real check (docs/20 s7)
+    flattrade_expected_ip: str = ""  # named in the IP error message only
+    frontend_url: str = "http://localhost:5173"  # where the login callback sends the browser
+    flattrade_scrip_master_url_nfo: str = ""  # set after the checklist confirms the URL
+    # Feed and quote limits (D77)
+    feed_stale_seconds: int = 10
+    quote_max_age_option_seconds: int = 60
+    quote_max_age_future_seconds: int = 15
+    spread_max_pct: Decimal = Decimal("2")
+    spread_min_ticks: int = 2
+    entry_cutoff_ist: str = "15:00"  # D84
+    live_runner_enabled: bool = False  # D80
 
 
 @lru_cache

@@ -1,0 +1,342 @@
+"""The live runner (D80). One process holds a Postgres advisory lock and runs the loop.
+
+Each loop: subscribe the watched contracts, turn applied quotes into minute bars, write the bars
+that have closed, and step every enabled paper-live deployment. Halts apply to new entries only
+(D77, D81, D84); exits still run through the engine (D47).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from datetime import date, datetime, time, timedelta
+from typing import Any
+
+from sqlalchemy import select, text
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.core.sessions import is_market_open, is_trading_day
+from app.core.time import as_utc, now_utc, to_ist
+from app.db.models import Instrument, PaperDeployment, RiskEvent
+from app.fno.rates import strike_step
+from app.live.bars import ClosedMinute, MinuteBuilder
+from app.live.controls import global_kill_on
+from app.live.feed import FlattradeFeed, Frame
+from app.live.master import (
+    flattrade_exchange,
+    is_listed_today,
+    live_index_instrument,
+    refresh_scrip_master,
+)
+from app.live.quotes import Quote, QuoteBook, QuoteRules
+from app.live.session import SessionStore
+from app.live.steps import LiveHalt, live_halt, step_live
+from app.live.store import write_live_minutes
+from app.options.selection import atm_strike
+
+LOCK_KEY = 811_002_026  # Postgres advisory lock for the single live runner (D80)
+CHAIN_WIDTH = 10  # strikes each side of the index subscribed for option strategies
+CHAIN_EXPIRIES = 2
+FALLBACK_MAX_KEYS = 10  # REST quote fallback calls per loop
+FALLBACK_FRESH_SECONDS = 2
+MASTER_REFRESH_AT = time(8, 45)  # IST; the day's NFO master is imported before the session
+PAPER_LIVE = "paper-live"
+
+QuoteFetch = Callable[[str, str], dict[str, Any]]
+
+
+def _cutoff(value: str) -> time:
+    hours, minutes = value.split(":")
+    return time(int(hours), int(minutes))
+
+
+class LiveRunner:
+    def __init__(
+        self,
+        *,
+        session_factory: Callable[[], Session],
+        sessions: SessionStore,
+        quotes: QuoteBook,
+        rules: QuoteRules,
+        settings: Settings,
+        fetch_quote: QuoteFetch | None = None,
+        fetch_master: Callable[[], str] | None = None,
+        clock: Callable[[], datetime] = now_utc,
+    ) -> None:
+        self._session_factory = session_factory
+        self._sessions = sessions
+        self._quotes = quotes
+        self._rules = rules
+        self._cutoff = _cutoff(settings.entry_cutoff_ist)
+        self._fetch_quote = fetch_quote
+        self._fetch_master = fetch_master
+        self._master_day: date | None = None
+        self._master_retry_at: datetime | None = None
+        self._clock = clock
+        self._feed: FlattradeFeed | None = None
+        self._watch: dict[tuple[str, str], tuple[str, MinuteBuilder]] = {}
+        self._closed: dict[str, list[ClosedMinute]] = {}
+        self._last_halt: dict[str, str] = {}
+        self._lock_conn: Connection | None = None
+        self.owns_lock = False
+        self.last_run_at: datetime | None = None
+        self.last_error = ""
+        self.last_summary: dict[str, Any] = {}
+
+    def attach(self, feed: FlattradeFeed) -> None:
+        self._feed = feed
+
+    def on_quote_applied(self, quote: Quote) -> None:
+        entry = self._watch.get((quote.exchange, quote.token))
+        if entry is None:
+            return
+        instrument_id, builder = entry
+        builder.on_quote(quote.received_at, quote.bid, quote.ask)
+        if quote.ltp is not None:
+            closed = builder.on_trade(quote.received_at, quote.ltp, quote.volume)
+            self._closed.setdefault(instrument_id, []).extend(closed)
+
+    def watch(self, instruments: list[Instrument]) -> list[tuple[str, str]]:
+        keys: list[tuple[str, str]] = []
+        for instrument in instruments:
+            if not instrument.instrument_token:
+                continue
+            key = (flattrade_exchange(instrument), instrument.instrument_token)
+            if key not in self._watch:
+                self._watch[key] = (instrument.id, MinuteBuilder())
+            keys.append(key)
+        return keys
+
+    def ensure_lock(self, engine: Engine) -> bool:
+        """Take the single-runner lock. SQLite (tests) has one process, so it always holds."""
+        if self.owns_lock:
+            return True
+        if engine.dialect.name != "postgresql":
+            self.owns_lock = True
+            return True
+        conn = engine.connect()
+        got = bool(conn.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": LOCK_KEY}).scalar())
+        if got:
+            self._lock_conn = conn
+            self.owns_lock = True
+        else:
+            conn.close()
+        return got
+
+    def release_lock(self) -> None:
+        if self._lock_conn is not None:
+            self._lock_conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LOCK_KEY})
+            self._lock_conn.close()
+        self._lock_conn = None
+        self.owns_lock = False
+
+    def run_once(self, now: datetime) -> dict[str, Any]:
+        now = as_utc(now)
+        self.last_run_at = now
+        db = self._session_factory()
+        try:
+            if not self.ensure_lock(db.get_bind()):
+                return {"skipped": "another process holds the live runner lock"}
+            self._maybe_refresh_master(db, now)
+            if not is_market_open(now):
+                return {"skipped": "outside the NSE session"}
+            feed_stale = self._feed.is_stale(now) if self._feed is not None else True
+            if self._feed is not None and self._feed.last_message_at is not None:
+                for _, builder in self._watch.values():
+                    builder.feed_alive(self._feed.last_message_at)
+            if feed_stale:
+                self._rest_fallback(now)
+            halt = live_halt(
+                token_ok=self._sessions.current() is not None,
+                feed_stale=feed_stale,
+                after_cutoff=to_ist(now).time() >= self._cutoff,
+            )
+            self._refresh_watch(db, now)
+            self._write_closed(db, now)
+            kill = global_kill_on(db)
+            summary: dict[str, Any] = {}
+            deployments = db.scalars(
+                select(PaperDeployment).where(
+                    PaperDeployment.mode == PAPER_LIVE, PaperDeployment.enabled.is_(True)
+                )
+            ).all()
+            for dep in deployments:
+                summary[dep.id] = self._step(db, dep, now, halt, kill)
+            self.last_summary = {"halt": halt.reason if halt else None, "deployments": summary}
+            return self.last_summary
+        finally:
+            db.close()
+
+    def _maybe_refresh_master(self, db: Session, now: datetime) -> None:
+        """Once per trading day from 08:45 IST, import the NFO master (docs/20 section 4).
+
+        A failure is recorded and retried after five minutes, not on every loop.
+        """
+        if self._fetch_master is None:
+            return
+        local = to_ist(now)
+        if local.time() < MASTER_REFRESH_AT or local.date() == self._master_day:
+            return
+        if not is_trading_day(local.date()):
+            return
+        if self._master_retry_at is not None and now < self._master_retry_at:
+            return
+        try:
+            refresh_scrip_master(db, self._fetch_master(), local.date())
+        except Exception as exc:
+            db.rollback()
+            self.last_error = f"master refresh: {type(exc).__name__}"
+            self._master_retry_at = now + timedelta(minutes=5)
+            return
+        self._master_day = local.date()
+        self._master_retry_at = None
+
+    def _step(
+        self, db: Session, dep: PaperDeployment, now: datetime, halt: LiveHalt | None, kill: bool
+    ) -> dict[str, Any]:
+        try:
+            result = step_live(
+                db, dep, now=now, halt=halt, global_kill=kill, rules=self._rules
+            )
+        except Exception as exc:  # isolate one deployment from the others; recorded below
+            db.rollback()
+            self.last_error = f"{dep.id}: {type(exc).__name__}"
+            return {"error": type(exc).__name__}
+        self._record_halt(db, dep, halt, now)
+        return result
+
+    def _record_halt(
+        self, db: Session, dep: PaperDeployment, halt: LiveHalt | None, now: datetime
+    ) -> None:
+        key = f"{halt.rule}:{halt.reason}" if halt is not None else ""
+        if self._last_halt.get(dep.id, "") == key:
+            return
+        self._last_halt[dep.id] = key
+        if halt is not None:
+            db.add(
+                RiskEvent(
+                    account_id=dep.account_id,
+                    deployment_id=dep.id,
+                    order_id=None,
+                    rule=halt.rule,
+                    decision="HALT",
+                    reason=halt.reason[:255],
+                    ts_utc=now,
+                )
+            )
+            db.commit()
+
+    def _write_closed(self, db: Session, now: datetime) -> None:
+        for instrument_id, builder in self._watch.values():
+            self._closed.setdefault(instrument_id, []).extend(builder.close_due(now))
+        for instrument_id, minutes in list(self._closed.items()):
+            if not minutes:
+                continue
+            instrument = db.get(Instrument, instrument_id)
+            if instrument is None:
+                continue
+            write_live_minutes(db, instrument, minutes)
+            self._closed[instrument_id] = []
+
+    def _refresh_watch(self, db: Session, now: datetime) -> None:
+        """Subscribe the traded contracts, the live index, and the option window (docs/20 s4)."""
+        if self._feed is None:
+            return
+        today = to_ist(now).date()
+        wanted: list[Instrument] = []
+        deployments = db.scalars(
+            select(PaperDeployment).where(
+                PaperDeployment.mode == PAPER_LIVE, PaperDeployment.enabled.is_(True)
+            )
+        ).all()
+        for dep in deployments:
+            instrument = db.get(Instrument, dep.instrument_id)
+            if instrument is None:
+                continue
+            wanted.append(instrument)
+            if instrument.segment == "IDX" or instrument.underlying_symbol is None:
+                continue
+            index = live_index_instrument(db, instrument.underlying_symbol)
+            wanted.append(index)
+            wanted.extend(self._option_window(db, index, today))
+        keys = self.watch(wanted)
+        self._feed.subscribe(keys)
+
+    def _option_window(self, db: Session, index: Instrument, today: date) -> list[Instrument]:
+        underlying = index.underlying_symbol or ""
+        index_key = (flattrade_exchange(index), index.instrument_token or "")
+        quote = self._quotes.get(*index_key)
+        if quote is None or quote.ltp is None or not underlying:
+            return []
+        step = strike_step(underlying)
+        centre = atm_strike(quote.ltp, step)
+        expiries = sorted(
+            {
+                row.expiry_date
+                for row in db.scalars(
+                    select(Instrument).where(
+                        Instrument.segment == "OPT",
+                        Instrument.underlying_symbol == underlying,
+                        Instrument.expiry_date.is_not(None),
+                    )
+                ).all()
+                if row.expiry_date is not None and is_listed_today(row, today)
+            }
+        )[:CHAIN_EXPIRIES]
+        low = centre - step * CHAIN_WIDTH
+        high = centre + step * CHAIN_WIDTH
+        return list(
+            db.scalars(
+                select(Instrument).where(
+                    Instrument.segment == "OPT",
+                    Instrument.underlying_symbol == underlying,
+                    Instrument.expiry_date.in_(expiries),
+                    Instrument.strike >= low,
+                    Instrument.strike <= high,
+                )
+            ).all()
+        )
+
+    def _rest_fallback(self, now: datetime) -> int:
+        """While the socket is down, pull quotes over REST so bars keep closing (docs/20 s2.4)."""
+        if self._fetch_quote is None:
+            return 0
+        pulled = 0
+        for exchange, token in list(self._watch.keys())[:FALLBACK_MAX_KEYS]:
+            quote = self._quotes.get(exchange, token)
+            age = None if quote is None else (now - quote.received_at).total_seconds()
+            if age is not None and age < FALLBACK_FRESH_SECONDS:
+                continue
+            try:
+                data = self._fetch_quote(exchange, token)
+            except Exception as exc:  # a failed pull is recorded and skipped, not retried here
+                self.last_error = type(exc).__name__
+                continue
+            self._quotes.apply(Frame(kind="tf", exchange=exchange, token=token, data=data), now)
+            fresh = self._quotes.get(exchange, token)
+            if fresh is not None:
+                self.on_quote_applied(fresh)
+            pulled += 1
+        return pulled
+
+    async def run_forever(self, stop: asyncio.Event, interval: float = 1.0) -> None:
+        while not stop.is_set():
+            try:
+                await asyncio.to_thread(self.run_once, self._clock())
+            except Exception as exc:  # the loop keeps running; the error is in status
+                self.last_error = type(exc).__name__
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=interval)
+            except TimeoutError:
+                continue
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "owns_lock": self.owns_lock,
+            "last_run_at": None if self.last_run_at is None else self.last_run_at.isoformat(),
+            "watching": len(self._watch),
+            "last_error": self.last_error,
+            "last_summary": self.last_summary,
+        }

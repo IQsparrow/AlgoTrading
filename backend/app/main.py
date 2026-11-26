@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,6 +14,7 @@ from fastapi.responses import JSONResponse
 from app.api import (
     auth,
     backtests,
+    broker,
     candles,
     data,
     fno,
@@ -20,6 +24,7 @@ from app.api import (
     live,
     paper,
     strategies,
+    system,
 )
 from app.core.config import get_settings
 from app.core.errors import AppError
@@ -28,7 +33,30 @@ from app.core.logging import configure_logging, set_correlation_id
 settings = get_settings()
 configure_logging(logging.DEBUG if settings.debug else logging.INFO)
 
-app = FastAPI(title=settings.app_name, version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Start the Flattrade feed and the live runner only when LIVE_RUNNER_ENABLED is set (D80)."""
+    if not settings.live_runner_enabled:
+        yield
+        return
+    from app.live.runtime import get_runtime
+
+    runtime = get_runtime()
+    stop = asyncio.Event()
+    tasks = [
+        asyncio.create_task(runtime.feed.run(stop)),
+        asyncio.create_task(runtime.runner.run_forever(stop)),
+    ]
+    try:
+        yield
+    finally:
+        stop.set()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        runtime.runner.release_lock()
+
+
+app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -60,6 +88,8 @@ app.include_router(strategies.router, prefix="/api/v1")
 app.include_router(backtests.router, prefix="/api/v1")
 app.include_router(paper.router, prefix="/api/v1")
 app.include_router(fno.router, prefix="/api/v1")
+app.include_router(broker.router, prefix="/api/v1")
+app.include_router(system.router, prefix="/api/v1")
 
 
 @app.get("/")

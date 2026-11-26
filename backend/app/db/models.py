@@ -349,3 +349,25 @@ class InstrumentMasterSnapshot(UUIDMixin, TimestampMixin, Base):
     source: Mapped[str] = mapped_column(String(32))
     sha256: Mapped[str] = mapped_column(String(64))
     row_count: Mapped[int] = mapped_column(Integer)
+
+
+class SystemControl(Base):
+    """Single-value operator controls (D79). Updated in place; history is in risk events."""
+
+    __tablename__ = "system_controls"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(64))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class LiveQuoteSnapshot(UUIDMixin, Base):
+    """Latest real quote received before each minute ended (D83). Never estimated."""
+
+    __tablename__ = "live_quote_snapshots"
+    __table_args__ = (UniqueConstraint("instrument_id", "ts_utc", name="uq_live_quote_minute"),)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), index=True)
+    ts_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # minute start, UTC
+    bid: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    ask: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    ltp: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    quote_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

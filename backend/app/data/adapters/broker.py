@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections import deque
 from collections.abc import Callable
 from typing import TypeVar
 
@@ -40,6 +41,58 @@ class RateLimiter:
         if slot > now:
             self._sleep(slot - now)
         self._next_slot = slot + self._interval
+
+
+class SlidingWindowLimiter:
+    """At most `max_calls` in any `window_seconds`. Used for the per-minute broker cap (D21)."""
+
+    def __init__(
+        self,
+        max_calls: int,
+        window_seconds: float,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        if max_calls < 1 or window_seconds <= 0:
+            raise ValueError("max_calls must be >= 1 and window_seconds positive")
+        self._max = max_calls
+        self._window = window_seconds
+        self._clock = clock
+        self._sleep = sleep
+        self._stamps: deque[float] = deque()
+
+    def _expire(self, now: float) -> None:
+        while self._stamps and now - self._stamps[0] >= self._window:
+            self._stamps.popleft()
+
+    def acquire(self) -> None:
+        now = self._clock()
+        self._expire(now)
+        if len(self._stamps) >= self._max:
+            self._sleep(self._window - (now - self._stamps[0]))
+            now = self._clock()
+            self._expire(now)
+        self._stamps.append(now)
+
+
+class CompositeLimiter:
+    """Both caps at once: spacing per second and a sliding window per minute (docs/20 s2.4)."""
+
+    def __init__(
+        self,
+        *,
+        per_second: float,
+        per_minute: int,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._second = RateLimiter(per_second, clock=clock, sleep=sleep)
+        self._minute = SlidingWindowLimiter(per_minute, 60.0, clock=clock, sleep=sleep)
+
+    def acquire(self) -> None:
+        self._second.acquire()
+        self._minute.acquire()
 
 
 def call_with_retry(
