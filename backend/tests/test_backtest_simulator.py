@@ -120,7 +120,7 @@ def test_stop_gap_below_the_level_fills_at_the_open():
     rows = [(100, 100, 100, 100), (101, 101, 101, 101), (97, 98, 96, 97), (97, 97, 97, 97)]
     result = simulate(make_dsl(), ohlc(DAY1, rows), config())
     t = result.trades[0]
-    assert t.exit_reason == "stop loss hit"
+    assert t.exit_reason == "stop loss hit (gap through)"
     assert t.exit_price == D("97")  # gapped through the stop, so the open is the fill
 
 

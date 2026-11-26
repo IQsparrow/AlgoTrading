@@ -24,6 +24,7 @@ from datetime import date, datetime
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from app.backtest.costs import CostBreakdown, CostModel
+from app.backtest.exit_fill import STOP, TARGET, ExitFill, exit_fill, exit_reason
 from app.core.time import to_ist
 from app.core.valuation import OpenValue, account_equity
 from app.fno.continuous import RawQuote
@@ -730,15 +731,25 @@ def simulate(
         if pos is not None and pos.entry_index < i:
             pos.min_low = min(pos.min_low, raw_low)
             pos.max_high = max(pos.max_high, raw_high)
-            if pos.side == "SHORT":
-                if raw_high >= pos.stop:
-                    book.cover(bar, max(raw_open, pos.stop), "stop loss hit")
-                elif pos.target is not None and raw_low <= pos.target:
-                    book.cover(bar, min(raw_open, pos.target), "target hit")
-            elif raw_low <= pos.stop:
-                book.sell(bar, min(raw_open, pos.stop), "stop loss hit")
-            elif pos.target is not None and raw_high >= pos.target:
-                book.sell(bar, max(raw_open, pos.target), "target hit")
+            long_pos = pos.side != "SHORT"
+            stop_hit = (raw_low <= pos.stop) if long_pos else (raw_high >= pos.stop)
+            target_hit = pos.target is not None and (
+                (raw_high >= pos.target) if long_pos else (raw_low <= pos.target)
+            )
+            fill: ExitFill | None = None
+            if stop_hit:
+                fill = exit_fill(STOP, long_position=long_pos, level=pos.stop, bar_price=raw_open)
+                reason = exit_reason("stop loss hit", fill.gap_through)
+            elif target_hit and pos.target is not None:
+                fill = exit_fill(
+                    TARGET, long_position=long_pos, level=pos.target, bar_price=raw_open
+                )
+                reason = "target hit"
+            if fill is not None:
+                if long_pos:
+                    book.sell(bar, fill.price, reason)
+                else:
+                    book.cover(bar, fill.price, reason)
 
         # 3. Expiry, then MIS square-off. Equity (MIS, no expiry) only takes the second branch.
         if book.pos is not None and expiry is not None and day == expiry and last_of_day:

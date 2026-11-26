@@ -23,6 +23,7 @@ from decimal import Decimal
 from typing import Any
 
 from app.backtest.costs import CostBreakdown
+from app.backtest.exit_fill import STOP, TARGET, exit_fill, exit_reason
 from app.backtest.simulator import (
     SimConfig,
     SimulationError,
@@ -86,6 +87,20 @@ def _fill_side(kind: str, position: OpenPosition | None) -> str:
     if kind == EXIT:
         return "BUY" if position is not None and position.side == "SHORT" else "SELL"
     return "SELL" if kind == ENTER_SHORT else "BUY"
+
+
+def _touched(
+    pos: OpenPosition, raw_high: Decimal, raw_low: Decimal
+) -> tuple[str, Decimal, str] | None:
+    """The stop, then the target, when this bar touched it (stop first on a shared bar)."""
+    long_pos = pos.side != "SHORT"
+    if (raw_low <= pos.stop) if long_pos else (raw_high >= pos.stop):
+        return STOP, pos.stop, STOP_REASON
+    if pos.target is None:
+        return None
+    if (raw_high >= pos.target) if long_pos else (raw_low <= pos.target):
+        return TARGET, pos.target, TARGET_REASON
+    return None
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -169,6 +184,9 @@ class PendingOrder:
     kind: str  # ENTER or EXIT
     signal_ts: datetime  # the bar whose close produced the decision
     option_leg: OptionContract | None = None
+    exit_kind: str = ""  # STOP or TARGET, when a touched level waits for a usable quote (D83)
+    exit_level: Decimal | None = None
+    exit_reason: str = ""
 
 
 @dataclass
@@ -192,6 +210,10 @@ class EngineState:
             pending = {"kind": self.pending.kind, "signal_ts": self.pending.signal_ts.isoformat()}
             if self.pending.option_leg is not None:
                 pending["option_leg"] = self.pending.option_leg.to_json()
+            if self.pending.exit_level is not None:
+                pending["exit_kind"] = self.pending.exit_kind
+                pending["exit_level"] = str(self.pending.exit_level)
+                pending["exit_reason"] = self.pending.exit_reason
         return {
             "cursor_ts": _iso(self.cursor_ts),
             "pending": pending,
@@ -215,6 +237,11 @@ class EngineState:
                 option_leg=None
                 if not pending.get("option_leg")
                 else OptionContract.from_json(pending["option_leg"]),
+                exit_kind=str(pending.get("exit_kind", "")),
+                exit_level=None
+                if pending.get("exit_level") is None
+                else Decimal(pending["exit_level"]),
+                exit_reason=str(pending.get("exit_reason", "")),
             ),
             position=None if position is None else OpenPosition.from_json(position),
             realized_by_day={k: Decimal(v) for k, v in data.get("realized_by_day", {}).items()},
@@ -297,6 +324,7 @@ def advance(
         day = days[i]
         day_key = day.isoformat()
         last_of_day = days[i + 1] != day
+        close_ts = bars[i + 1].ts
 
         und_open, und_high, und_low, und_close = raw_ohlc(bar, config)
         quote = config.quotes.get(bar.ts) if config.quotes is not None else None
@@ -327,9 +355,14 @@ def advance(
 
         # 1. A pending order fills at this bar's open. An exit beats a roll on the same open.
         pending, state.pending = state.pending, None
-        if pending is not None and config.live_fill is not None and active_leg is not None:
+        pending_leg = None
+        if pending is not None:
+            pending_leg = pending.option_leg or (
+                state.position.option_leg if state.position is not None else None
+            )
+        if pending is not None and config.live_fill is not None and pending_leg is not None:
             price, reason = config.live_fill(
-                bar.ts, _fill_side(pending.kind, state.position), active_leg
+                bar.ts, _fill_side(pending.kind, state.position), pending_leg
             )
             if reason is not None:
                 events.append(Block(bar.ts, RULE_QUOTE, reason))
@@ -339,7 +372,25 @@ def advance(
             else:
                 raw_open = price
         if pending is not None:
-            if pending.kind == EXIT and state.position is not None:
+            waiting_stop = pending.exit_level is not None
+            if pending.kind == EXIT and state.position is not None and waiting_stop:
+                long_exit = state.position.side != "SHORT"
+                fill = exit_fill(
+                    pending.exit_kind,
+                    long_position=long_exit,
+                    level=pending.exit_level,
+                    bar_price=raw_open,
+                )
+                reason = exit_reason(pending.exit_reason, fill.gap_through)
+                if long_exit:
+                    cash = _close(
+                        state, config, bar, fill.price, pending.exit_level, reason, events, cash
+                    )
+                else:
+                    cash = _cover(
+                        state, config, bar, fill.price, pending.exit_level, reason, events, cash
+                    )
+            elif pending.kind == EXIT and state.position is not None:
                 if state.position.side == "SHORT":
                     cash = _cover(
                         state,
@@ -395,49 +446,43 @@ def advance(
         ):
             cash = _roll(state, config, dsl, values, atr_id, i, bar, quote, events, cash)
 
-        # 2. Stop, then target, on bars after the fill bar.
+        # 2. Stop, then target, on bars after the fill bar. An option leg fills at its bid or ask
+        # at the bar's close (D83). A touched level with no usable quote waits for the next bar.
         pos = state.position
         if pos is not None and pos.entry_ts < bar.ts:
             pos.min_low = min(pos.min_low, raw_low)
             pos.max_high = max(pos.max_high, raw_high)
-            if pos.side == "SHORT":
-                if raw_high >= pos.stop:
-                    cash = _cover(
-                        state,
-                        config,
-                        bar,
-                        max(raw_open, pos.stop),
-                        pos.stop,
-                        STOP_REASON,
-                        events,
-                        cash,
-                    )
-                elif pos.target is not None and raw_low <= pos.target:
-                    cash = _cover(
-                        state,
-                        config,
-                        bar,
-                        min(raw_open, pos.target),
-                        pos.target,
-                        TARGET_REASON,
-                        events,
-                        cash,
-                    )
-            elif raw_low <= pos.stop:
-                cash = _close(
-                    state, config, bar, min(raw_open, pos.stop), pos.stop, STOP_REASON, events, cash
-                )
-            elif pos.target is not None and raw_high >= pos.target:
-                cash = _close(
-                    state,
-                    config,
-                    bar,
-                    max(raw_open, pos.target),
-                    pos.target,
-                    TARGET_REASON,
-                    events,
-                    cash,
-                )
+            hit = _touched(pos, raw_high, raw_low)
+            if hit is not None:
+                kind, level, base = hit
+                long_pos = pos.side != "SHORT"
+                bar_price = raw_open
+                waits = False
+                leg = pos.option_leg
+                if leg is not None and config.live_fill is not None:
+                    quoted, refused = config.live_fill(close_ts, SELL if long_pos else BUY, leg)
+                    if refused is not None or quoted is None:
+                        waits = True
+                        reason_text = refused or "no quote at the bar"
+                        events.append(Block(bar.ts, RULE_QUOTE, reason_text))
+                        state.pending = PendingOrder(
+                            kind=EXIT,
+                            signal_ts=bar.ts,
+                            option_leg=leg,
+                            exit_kind=kind,
+                            exit_level=level,
+                            exit_reason=base,
+                        )
+                    else:
+                        bar_price = quoted
+                if not waits:
+                    fill = exit_fill(kind, long_position=long_pos, level=level, bar_price=bar_price)
+                    reason = exit_reason(base, fill.gap_through)
+                    state.pending = None
+                    if long_pos:
+                        cash = _close(state, config, bar, fill.price, level, reason, events, cash)
+                    else:
+                        cash = _cover(state, config, bar, fill.price, level, reason, events, cash)
 
         # 3. Expiry, then MIS square-off. Equity (MIS, no expiry) only takes the second branch.
         if state.position is not None and expiry is not None and day == expiry and last_of_day:
@@ -537,9 +582,15 @@ def advance(
                                 signal_ts=bar.ts,
                                 option_leg=chosen,
                             )
-            elif state.position.side == "SHORT" and short_exit_met(dsl, values, i):
+            elif state.pending is None and state.position.side == "SHORT" and short_exit_met(
+                dsl, values, i
+            ):
                 state.pending = PendingOrder(kind=EXIT, signal_ts=bar.ts)
-            elif state.position.side != "SHORT" and exit_met(dsl, values, i):
+            elif (
+                state.pending is None
+                and state.position.side != "SHORT"
+                and exit_met(dsl, values, i)
+            ):
                 state.pending = PendingOrder(kind=EXIT, signal_ts=bar.ts)
 
         state.cursor_ts = bar.ts
