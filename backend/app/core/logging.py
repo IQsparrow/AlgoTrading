@@ -7,6 +7,7 @@ import logging
 import sys
 import uuid
 from contextvars import ContextVar
+from urllib.parse import parse_qsl, urlencode
 
 _correlation_id: ContextVar[str] = ContextVar("correlation_id", default="-")
 
@@ -34,9 +35,43 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload)
 
 
+SECRET_QUERY_KEYS = frozenset(
+    {"code", "request_code", "token", "jkey", "access_token", "accesstoken", "api_secret"}
+)
+
+
+def redact_query(path: str) -> str:
+    """Replace the values of secret query parameters; the rest of the path stays readable."""
+    base, sep, query = path.partition("?")
+    if not sep:
+        return path
+    pairs = parse_qsl(query, keep_blank_values=True)
+    return base + "?" + urlencode(
+        [(k, "REDACTED" if k.lower() in SECRET_QUERY_KEYS else v) for k, v in pairs]
+    )
+
+
+class SecretQueryFilter(logging.Filter):
+    """Redacts the path in uvicorn access records (args: client, method, path, http, status)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+            client, method, path, http_version, status = args
+            record.args = (client, method, redact_query(path), http_version, status)
+        return True
+
+
+def install_access_log_redaction() -> None:
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, SecretQueryFilter) for f in access.filters):
+        access.addFilter(SecretQueryFilter())
+
+
 def configure_logging(level: int = logging.INFO) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter())
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level)
+    install_access_log_redaction()

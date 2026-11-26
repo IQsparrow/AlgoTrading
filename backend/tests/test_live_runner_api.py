@@ -285,7 +285,7 @@ def test_diagnostics_returns_raw_fields_and_never_the_session(
     )
     api_runtime.sessions.store(token="TOK-DIAG", client="UCC9")
     response = client.get(
-        f"{API}/broker/flattrade/diagnostics?token=35001&exch=NFO", headers=auth_headers
+        f"{API}/broker/flattrade/diagnostics?instrument_token=35001&exch=NFO", headers=auth_headers
     )
     assert response.status_code == 200
     body = response.json()

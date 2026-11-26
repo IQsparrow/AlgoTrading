@@ -67,6 +67,9 @@ def status(user: User = Depends(get_current_user)) -> dict[str, Any]:
             "last_message_at": None
             if feed.last_message_at is None
             else feed.last_message_at.isoformat(),
+            "last_message_age_seconds": None
+            if feed.last_message_at is None
+            else round((now - feed.last_message_at).total_seconds(), 1),
             "stale": feed.is_stale(now),
             "subscriptions": len(feed.subscriptions) + len(feed.depth),
             "last_error": feed.last_error,
@@ -82,7 +85,7 @@ def status(user: User = Depends(get_current_user)) -> dict[str, Any]:
 
 @router.get("/diagnostics")
 def diagnostics(
-    token: str = Query(min_length=1, max_length=20),
+    instrument_token: str = Query(min_length=1, max_length=20),
     exch: str = Query(default="NFO", max_length=8),
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
@@ -91,12 +94,12 @@ def diagnostics(
     del user
     client = get_runtime().client
     now = now_utc()
-    quotes = client.call("GetQuotes", {"exch": exch, "token": token})
+    quotes = client.call("GetQuotes", {"exch": exch, "token": instrument_token})
     series = client.call(
         "TPSeries",
         {
             "exch": exch,
-            "token": token,
+            "token": instrument_token,
             "st": str(int((now - timedelta(hours=2)).timestamp())),
             "et": str(int(now.timestamp())),
             "intrv": "1",
