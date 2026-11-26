@@ -58,7 +58,16 @@ You can finish this project in **any** AI coding tool. The agent + full plan tra
     3. ROLLOVER timing: observed at 09:15, two sessions before the Thursday expiries of 19 Nov and 26 Nov. The docs do not state this rule. Confirm it.
     4. Backtest labels: NET P&L is realized only; FINAL EQUITY includes an open position at its mark (D57). The UI should say so.
     5. Paper margin release was not exercised in the browser. It is covered only by `backend/tests/test_fno_reconcile.py`.
-- **Next:** do not start 1b-c. Open defects 1 to 5 above need a decision first. Decisions D52–D61.
+- **1b-c (real data adapters), 2026-11-26:** code and tests in place; decisions D62 to D65. Not done: a real broker provider (D54 still open), a scheduled daily job (CLI only: `python -m scripts.import_fno`), real-data option pricing, and a browser walk on real files (none exist in the workspace).
+  - Verified: backend 312 tests pass (281 existing plus 31 new), ruff clean. On a throwaway Postgres database (`algo_1bc`, dropped afterwards): migrations reached 0006; the scrip master created 3 contracts and one NIFTY lot row dated 2026-11-26; the bhavcopy fixture created 4 contracts and inserted 5 daily bars; a rerun inserted 0; the lot lookup refuses 2026-11-25. Dev regression: the continuous NIFTY walk reproduces result hash `8e04d1bb...223b0c` (unchanged).
+  - Behaviour to know: importing a scrip master for an underlying turns off its synthetic continuous series until real bars exist. A 15m continuous run for that underlying is refused (D63).
+  - Layouts are unverified against NSE files (D62). Confirm the UDiFF column names against one real bhavcopy file before relying on imports.
+  - The fixtures in `backend/tests/fixtures/fno/` are hand-built in the documented names, not NSE samples.
+  - Test change: the D60 lot test now expects the one-source rule (D63).
+  - No migration added; 0006 is still head (the CHECK already allowed `SCRIP_MASTER`).
+  - Compose now mounts `../data/fno` at `/data/fno`. Recreate the backend (`up -d backend`), because `restart` does not apply new mounts.
+- **Open defects from before 1b-c, still open:** (1) paper futures equity double-counts notional; (2) the default `max_notional` blocks any single NIFTY lot; (3) ROLLOVER timing is not in the docs; (4) NET P&L versus FINAL EQUITY labelling; (5) paper margin release not walked in the browser. 1b-c does not change them.
+- **Next:** stop here. Before any real-data walk, confirm the D62 layouts on a real file, choose a broker (D54), and decide defects 1 and 2. Decisions D52 to D65.
 
 ## 3. How to run (verify before continuing)
 ```bash

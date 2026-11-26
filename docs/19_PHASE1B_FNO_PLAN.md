@@ -81,6 +81,8 @@ Time convention (D59): time to expiry is calendar days / 365 from the bar date. 
 
 ### 1b-c — Real data adapters
 
+Status: partly implemented 2026-11-26 (D62–D65). Not done: a real broker provider (D54 open), a scheduled daily job, real-data option pricing, and a browser walk on real files (none exist in the workspace).
+
 1. `BhavcopyAdapter`: parses user-supplied UDiFF CSV **and** the new `FNO_BC*.DAT`. Column map in one place; reject unknown layouts with a clear error. Files go in `data/fno/bhavcopy/`.
 2. Scrip-master importer → instruments + `instrument_lot_sizes` + snapshot row; idempotent; daily job (asyncio for now, Dramatiq later — D7).
 3. CSV import for F&O intraday bars (extend `CSVAdapter` with contract columns).
