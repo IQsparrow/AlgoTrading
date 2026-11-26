@@ -1,6 +1,6 @@
 # 20 — Live Paper Trading Plan (Phase 1b-d, F&O)
 
-Status: **Build done on FakeBroker and tested (section 9). Real-login checks pending (section 7). No market-hours run yet.**
+Status: **Build done on FakeBroker, fixed after a browser walk with fake ticks (section 10). Real-login checks pending (section 7). The walk found a deployment that stalls after a data gap; decision D89 is needed before any market-hours run.**
 Date of research: 2026-11-26. No Flattrade endpoint was called; facts come from the public docs and public sample code only.
 Decisions: D73 (sub-phase and roadmap change), D74 (provider), D75 (paper-only guardrail), D76 (design choices, proposed).
 
@@ -42,7 +42,7 @@ Decisions: D73 (sub-phase and roadmap change), D74 (provider), D75 (paper-only g
 ### 2.3 WebSocket
 
 - Connect: send `{"t":"a","uid":...,"actid":...,"source":"API","accesstoken":...}`. Acknowledgement `{"t":"ak","s":"Ok"}`. The old `"t":"c"` / `susertoken` payload is replaced (change log).
-- Touchline (LTP and top of book): send `{"t":"t","k":"NSE|22#NFO|<token>"}`. One `tk` acknowledgement per scrip, then `tf` updates with `lp`, `v`, `bp1`, `sp1`, `bq1`, `sq1`, `ft` (feed time), and others. Unsubscribe with `t:"u"`.
+- Touchline (LTP and top of book): send `{"t":"t","k":"NSE|22#NFO|<token>"}`. One `tk` acknowledgement per scrip, then `tf` updates with `lp`, `v`, `bp1`, `sp1`, `bq1`, `sq1`, `ft` (feed time), and others. Unsubscribe with `t:"u"` (the request table in the Pi docs). The Pi docs' curl example for the same call says `"uk"`. The code sends `u`; section 7 asks you to report the reply.
 - Depth (five levels): send `{"t":"d","k":...}`. Acknowledgement `dk`, then `df` updates with `bp1..bp5`, `bq1..bq5`, `sp1..sp5`, `sq1..sq5`. Unsubscribe with `t:"ud"`.
 - Heartbeat: send `{"t":"h"}` every 30 seconds. Reply `hk`.
 - Order and position streams (`t:"o"`, `t:"p"`) exist. This plan does not subscribe to them (D75).
@@ -152,21 +152,36 @@ This settles section 3 items 2, 4, 5, 6 and the static-IP item 1. Nothing here p
 
 **Step 1 - login (settles item 2 and item 1)**
 
-1. Sign in to the app. Click Connect Flattrade, or call `GET /api/v1/broker/flattrade/login-url` with your bearer token.
+1. Sign in to the app. Click Connect Flattrade, or call `GET /api/v1/broker/flattrade/login-url` with your bearer token. From a terminal, get the app token first (this is your app password, not Flattrade's; add `--noproxy '*'` if your shell sets a proxy):
+
+   ```bash
+   TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/auth/login \
+     -H 'Content-Type: application/json' \
+     -d '{"email":"owner@local","password":"<your app password>"}' \
+     | python3 -c 'import sys,json; print(json.load(sys.stdin)["access_token"])')
+   ```
 2. Log in on Flattrade's page with your own client code, password, and PAN or DOB. The app never sees them.
 3. Note the query parameter name in the address bar after the redirect: `request_code` or `code`. Both are accepted.
 4. Expected: the app shows "Flattrade connected for today." If it shows the IP message instead, the key's registered IP is not this machine's outbound IP. Record the IP from `api.ipify.org` and fix the key. No token is printed anywhere.
 
 **Step 2 - scrip master (settles item 5)**
 
-1. Set `FLATTRADE_SCRIP_MASTER_URL_NFO` to the NFO download link from the Pi docs (SCRIP MASTER section, "NSE - Index Derivatives" or "NSE - Equity Derivatives"). Restart the backend.
+1. Open https://pi.flattrade.in/docs and go to the SCRIP MASTER section. Each row has a DOWNLOAD button: use "NSE - Index Derivatives" for index F&O, or "NSE - Equity Derivatives" for stock F&O. The text I could read from that page does not show the URL behind the button, so copy the link from the button (right-click, Copy Link) and set it as `FLATTRADE_SCRIP_MASTER_URL_NFO`. Do not guess the URL. Restart the backend.
+   ```bash
+   curl -L -o /tmp/nfo_master.txt "$FLATTRADE_SCRIP_MASTER_URL_NFO"   # unzip first if the file is a zip
+   cd backend && python -m scripts.inspect_fno_file /tmp/nfo_master.txt
+   ```
 2. Download that file once. Run `cd backend && python -m scripts.inspect_fno_file /path/to/file`.
 3. Record: the column names, the expiry text format, the trading-symbol format, and whether expired contracts are listed. Then change the names in `SCRIP_MASTER_CSV` in `app/fno/layouts.py` to the real ones. Do not guess them.
 
 **Step 3 - read-only calls (settles items 4 and 6)**
 
 1. Pick one current-month NFO future token from the file in step 2.
-2. Call `GET /api/v1/broker/flattrade/diagnostics?token=<token>&exch=NFO` with your bearer token. It makes one GetQuotes and one TPSeries call and returns the raw fields.
+2. Call the diagnostics route with the token from step 1 and the instrument token from step 1 (the `token` column of the NFO master, for example 35001 in the sample). It makes one GetQuotes and one TPSeries call and returns the raw fields. The parameter is `instrument_token`, not `token`, so the access log does not treat it as a secret.
+   ```bash
+   curl -s "http://localhost:8000/api/v1/broker/flattrade/diagnostics?instrument_token=<INSTRUMENT_TOKEN>&exch=NFO" \
+     -H "Authorization: Bearer $TOKEN"
+   ```
 3. Body encoding (item 4): the default is `FLATTRADE_BODY_ENCODING=form`. If the reply is a parameter error, set `json`, restart, and retry. Record which one worked.
 4. Time zone (item 6): compare `quotes.ft`, `quotes.ltt`, and `series_first_rows[0].time` with your watch at the same moment. If they read IST wall clock, the assumption in D78 stands. If they are off by 5 h 30 min, or are UTC, stop and tell me; the one function in `app/live/clock.py` changes after that.
 5. History depth (item 7): note `series_rows` and the first row's time for a 2-hour window.
@@ -198,7 +213,7 @@ Done and tested with `FakeFeedTransport` and the in-memory SQLite fixtures. CI n
 | 2 Daily master | Done. Refreshed from 08:45 IST, retried after a failure. Layout not changed; waits for the real file (step 2) | `app/live/master.py`, `runner.py` |
 | 3 Live bars | Done. Minute bars from ticks, final when the minute ends. A minute with no tick carries the prior close with zero volume (CARRY). A data gap truncates the series and halts with DATA_QUALITY. REAL instruments only | `app/live/bars.py`, `store.py`, `steps.py` |
 | 4 Live prices | Done for futures and pinned or selected options from real premiums. ATM from the live index. Market IV helper (label `market`) is tested but not shown on any screen (chain UI deferred, D61) | `app/live/premium.py`, `market.py`, `steps.py` |
-| 5 Fills | Done. Option buys at the ask, sells at the bid, refused on stale, one-sided, or wide quotes. Stop and target fills still use the level (caveat) | `app/live/fills.py`, engine hook |
+| 5 Fills | Done. Option buys at the ask, sells at the bid, refused on stale, one-sided, or wide quotes. Stop and target fills use the bid or ask inside the bar (D83, shared with the backtest) | `app/live/fills.py`, engine hook |
 | 6 Worker | Done. asyncio task inside the backend, Postgres advisory lock (lock path not exercised on SQLite), session-window checks | `app/live/runner.py`, `runtime.py`, `main.py` |
 | 7 Safety | Done. Feed-stale and token halts block entries only, exits still run, global kill switch, account daily loss limit, entry cut-off 15:00 IST | `steps.py`, `controls.py`, `paper/service.py`, `paper/risk.py` |
 | 8 UI | Done. Connect Flattrade, session and feed status, reconnect banner, global kill switch, live badge, deployment mode, live refresh every 3 s. Browser walk not done | `LiveFeedPanel.tsx`, `PaperPanel.tsx`, `lib/live.ts` |
@@ -207,15 +222,18 @@ Done and tested with `FakeFeedTransport` and the in-memory SQLite fixtures. CI n
 **Deviations and caveats (kept honest)**
 
 1. The client and feed are `FlattradeClient`, `FlattradeFeed`, and `QuoteBook` in `app/live`. They are not a `DataAdapter` subclass. Historical fetch for Flattrade is not built; TPSeries is used only by the diagnostics route.
-2. Stop and target fills on option legs use the level, not the bid. Entries and market exits use the quote (D83).
+2. Option stop and target fills use the bid (long) or ask (short) inside the bar (D83). The backtest has no bid for synthetic premiums and uses the premium open with the same function. A touched level with no usable quote waits for the next bar.
 3. The per-trade loss limit is not enforced (D84).
 4. Continuous live contracts are refused; live deployments use a specific contract (`validate_live_deployment`).
 5. Candles have no per-row source column. The source is the instrument's `data_source` (D82).
-6. Feed subscriptions only grow within a process. There is no unsubscribe yet, so a long session could exceed the feed's limit (unknown, section 3 item 8).
+6. Subscriptions follow the deployments: a stopped or paused contract is unsubscribed on the wire, changes go out while connected, and `LIVE_MAX_SUBSCRIPTIONS` (default 100) refuses a deployment over the cap. The feed's real cap is unknown (section 3 item 8).
 7. The advisory lock is a no-op on SQLite. It is not tested against Postgres in CI.
 8. The layout of `SCRIP_MASTER_CSV` is unchanged. It waits for the real file (step 2).
-9. The browser walk for the new UI is not done in this build.
-10. The market-hours run is not done. Its scope is agreed after the section 7 results.
+9. The browser walk was done with fake ticks only (section 10). There is no real-data walk.
+10. The market-hours run is not done. Its scope is agreed after the section 7 results and the D89 decision.
+11. Pausing a paper-live deployment stops its stepping, including its exits, and a data gap from a pause leaves the deployment stuck (section 10, D89).
+12. The Pi docs disagree on the touchline unsubscribe type (`u` in the table, `uk` in the example). The code sends `u`.
+13. npm audit: 2 critical and 1 high findings remain, all needing a major version (section 10).
 
 **Verification at code commit `2b56a75` (FakeBroker, no network to Flattrade)**
 
@@ -225,3 +243,42 @@ Done and tested with `FakeFeedTransport` and the in-memory SQLite fixtures. CI n
   - `/health` returned 200 with `{"status":"ok"}`. In-container `pytest`: 429 passed.
   - Host `npm ci` rc 0 (8 npm audit findings: 5 moderate, 1 high, 2 critical; not addressed). `npm run lint` rc 0. `npm run test`: 10 files, 91 passed. `npm run build` rc 0.
   - Torn down with `down -v`, clone deleted. The dev stack was not touched.
+
+## 10. Round 2: fixes from the walk, the browser walk, and the audit
+
+**Bugs fixed** (the first four were found by the walk; 5 and 6 by review)
+
+1. `LiveQuoteSnapshot` did not inherit `TimestampMixin`, but migration 0007 makes `created_at` NOT NULL. Every live minute write failed on Postgres and the runner stalled. The SQLite tests build tables from the models, so they never saw it. Fixed in the model. `tests/test_live_lock_postgres.py` now builds the schema from the migrations and writes a live minute with its snapshot.
+2. Live futures looked up lot sizes by underlying only. The scrip master stores lot history per contract, so no entry could be placed on real data. Fixed; `test_a_scrip_master_lot_history_per_contract_is_found_for_a_live_future` covers it.
+3. Loop and step exceptions were swallowed, keeping only the class name. They are now logged with a traceback.
+4. A minute emitted twice in one batch hit the unique constraint. A batch now writes each minute once, the later emission wins.
+5. The option window was never subscribed for option strategies, because they run on the live index and the old code skipped the window for index deployments.
+6. Subscribe frames sent after connect were never sent; only the connect snapshot went out. Changes are now queued and flushed every second, and unsubscribe frames go out when a deployment stops or pauses.
+
+**Other changes**: access-log redaction for `code`, `request_code`, `token`, `jKey`, `access_token`, `accesstoken`, and `api_secret` (D88); the diagnostics parameter is `instrument_token`; option stop and target fills at the bid or ask (D83), shared with the backtest; a subscription cap that refuses a deployment with a clear message (D87); the feed age is measured by the server clock, so the browser clock cannot skew it.
+
+**Browser walk** (fake ticks only). `backend/scripts/live_fake_walk.py` ran its own feed and runner on a simulated IST clock at 60 times real time, against the throwaway database `algo_walk`, which was dropped afterwards. `LIVE_RUNNER_ENABLED` was not changed.
+- Connect status: session connected until 2026-11-26 23:30 UTC (05:00 IST next day); feed CONNECTED; last tick 1 s ago from the server clock.
+- Start: NIFTY-FUT-2026-12-31 deployed in paper-live mode, shown as LIVE PAPER with Step disabled. First entry BUY 50 at 23448.19 (10:40 IST), MARGIN_BLOCK 117,299.75, ledger reconciled with executions.
+- Stop and start: pause sent `u NFO|35001#NSE|26000` and the watch count went 2 to 0; resume sent `t` for both and the count returned to 2.
+- Stale feed: with ticks paused, the banner read "Feed stale: no message within the limit. New entries are blocked.", the feed showed CONNECTED (stale), and a FEED_HALT risk event was recorded. The banner cleared when ticks resumed.
+- Kill switch: on wrote an INFO event "global kill switch on: new entries are blocked on every account"; off wrote the matching event.
+- Entry cut-off: ENTRY_CUTOFF halt recorded at 15:18 IST.
+
+**Finding that blocks a market-hours run (D89).** The pause opened a gap in the 1-minute bars. A DATA_QUALITY halt was recorded at 14:35 IST, and the deployment stopped advancing for the rest of the session: cursor 14:20 IST, data halt at 14:35 IST, processed 0 on every step, position still open. Stops and targets were not evaluated, and the halt never cleared. This follows D82 (no processing past a missing bar) but leaves an open position unmanaged. Not changed in this round; you need to pick an option in D89 first.
+
+**Walk limits.** Fake ticks only. The kill-switch events were stamped with the real clock because the harness did not patch that route; the app has one clock, so this is a harness artefact only.
+
+**Dev stack changes.** `Walk e FUT 2` `max_notional` was reset to 1,000,000 through the risk-profile API (version 1 to 2, recorded as a RISK_PROFILE event), replacing the SQL edit. The dev backend was restarted: migration 0007 is applied to the dev database; the runner is off (`owns_lock` false); `/api/v1/system/kill-switch` returns 200.
+
+**Verification at this round** (FakeBroker and local Postgres; no Flattrade call)
+- `ruff check .` rc 0. `pytest` 454 passed, 2 skipped (the two Postgres tests skip without `TEST_POSTGRES_URL`).
+- Postgres tests on a throwaway database built with `alembic upgrade head`: 2 passed.
+- Frontend: `npm run lint` rc 0; `npm run test` 91 passed; `npm run build` rc 0.
+
+**npm audit** (2 critical, 1 high; none fixed, because the only fixes are major versions)
+- critical `vitest` 2.1.9 (direct, dev-only). Affected below 3.2.6. The vulnerable path needs the vitest UI server listening, which `npm test` does not start.
+- critical `tinypool` 1.1.1 (through vitest, dev-only). Affected below 2.1.2; there is no 1.x fix. It runs test workers only.
+- high `vite` 5.4.21 (direct, dev-only). Affected at 6.4.3 and below; there is no 5.x fix. The production build is static, but the compose frontend runs the dev server on 0.0.0.0:5173, so it is reachable on the LAN while the stack runs.
+- Moderate, shipped to the browser: `react-router-dom` 6.30.6. Its fix is in 7.x.
+- Recommended: upgrade vitest to 3.2.6 or later and vite to a patched 6.x or later as one reviewed change, and bind the dev frontend to 127.0.0.1. Not done without your go.

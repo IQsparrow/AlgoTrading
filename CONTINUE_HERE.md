@@ -83,6 +83,7 @@ You can finish this project in **any** AI coding tool. The agent + full plan tra
   - Not done: real login, scrip master layout, encoding and time-zone checks (docs/20 section 7). Browser walk of the live panel. Market-hours run (waits for your go).
   - To apply on the dev stack when you are ready: add the `FLATTRADE_*` values to `.env` (placeholders in `.env.example`), then `docker compose -f infra/docker-compose.yml up -d backend`. The start command runs `alembic upgrade head`, which applies 0007 to the dev DB. Keep `LIVE_RUNNER_ENABLED=false` until the checklist is done.
   - Caveats: `docs/20` section 9. Not tested against the real server: the WebSocket transport. Not CI-tested: the Postgres advisory lock. npm audit: 8 findings, not addressed.
+  - **Round 2 (after a browser walk with fake ticks):** fixed the snapshot model (`created_at` was missing on Postgres), the per-contract lot lookup, unlogged loop errors, duplicate minutes, the option window, and the subscribe and unsubscribe frames. D83 now uses the bid or ask at the bar, shared with the backtest; D87 caps subscriptions; D88 redacts access logs. Walk results and the audit: `docs/20` section 10. **Open decision: D89** (a pause or data gap freezes an open position; needed before any market-hours run). Dev database at migration 0007; `Walk e FUT 2` `max_notional` reset to 1,000,000 through the API; runner off (`LIVE_RUNNER_ENABLED=false`). Next: your checklist results, then your decision on D89 and your go for the vitest and vite upgrade.
 
 
 ## 3. How to run (verify before continuing)
