@@ -235,6 +235,27 @@ def test_live_bars_produce_the_same_trades_however_they_arrive(db: Session):
     assert report["status"] == "OK"
 
 
+def test_a_scrip_master_lot_history_per_contract_is_found_for_a_live_future(db: Session):
+    """The scrip master stores lot sizes per contract, not per underlying, so the step must look
+    the lot up by the deployment's contract. The fixture above only covers the underlying row."""
+    user = _user(db)
+    fut = _contract(db, "NIFTY-FUT-2027-12-31-P", "35041")
+    db.add(
+        InstrumentLotSize(
+            underlying_symbol="NIFTY",
+            instrument_id=fut.id,
+            effective_from=date(2026, 11, 1),
+            lot_size=50,
+            source="SCRIP_MASTER",
+        )
+    )
+    db.commit()
+    dep = _deploy(db, user, fut, _dsl())
+    write_live_minutes(db, fut, _minutes(_price_path()))
+    step_live(db, _reload(db, dep), now=NOW_END, halt=None, global_kill=False, rules=RULES)
+    assert _orders(db, _reload(db, dep))[0] == ("BUY", 50, Decimal("100"))
+
+
 def test_a_feed_halt_blocks_new_entries_and_places_no_order(db: Session):
     _lot_history(db)
     user = _user(db)

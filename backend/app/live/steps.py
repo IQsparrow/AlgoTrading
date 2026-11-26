@@ -303,7 +303,9 @@ def _build_inputs(
         underlying=underlying,
         no_entry_days_before_expiry=int(str(rate("no_entry_days_before_expiry"))),
         margin_model=margin_model_from_config(),
-        lot_on=(lambda day, iid, name=underlying: lot_on(db, name, day, iid))
+        lot_on=(
+            lambda day, iid, name=underlying, own=instrument.id: lot_on(db, name, day, iid or own)
+        )
         if underlying
         else None,
         lots_override=dep.lots_override,
@@ -368,7 +370,9 @@ def _option_inputs(
         underlying=underlying,
         no_entry_days_before_expiry=int(str(rate("no_entry_days_before_expiry"))),
         margin_model=margin_model_from_config(),
-        lot_on=lambda day, iid, name=underlying: lot_on(db, name, day, iid),
+        lot_on=lambda day, iid, name=underlying: lot_on(
+            db, name, day, contracts.get(iid, iid)
+        ),
         lots_override=dep.lots_override,
         option_pricer=pricer,
         live_fill=_fill_gate(quotes, contracts, tick_by_symbol, rules),

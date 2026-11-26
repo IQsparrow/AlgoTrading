@@ -42,7 +42,7 @@ def write_live_minutes(db: Session, instrument: Instrument, minutes: Iterable[Cl
         raise ValueError(
             f"{instrument.symbol} is not a real live instrument; live bars are not written (D63)"
         )
-    ordered = sorted(minutes, key=lambda m: m.ts_utc)
+    ordered = sorted({m.ts_utc: m for m in minutes}.values(), key=lambda m: m.ts_utc)
     if not ordered:
         return 0
     previous = db.scalar(

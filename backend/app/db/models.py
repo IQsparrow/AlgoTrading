@@ -360,7 +360,7 @@ class SystemControl(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
-class LiveQuoteSnapshot(UUIDMixin, Base):
+class LiveQuoteSnapshot(UUIDMixin, TimestampMixin, Base):
     """Latest real quote received before each minute ended (D83). Never estimated."""
 
     __tablename__ = "live_quote_snapshots"
