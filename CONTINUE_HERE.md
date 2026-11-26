@@ -66,8 +66,18 @@ You can finish this project in **any** AI coding tool. The agent + full plan tra
   - Test change: the D60 lot test now expects the one-source rule (D63).
   - No migration added; 0006 is still head (the CHECK already allowed `SCRIP_MASTER`).
   - Compose now mounts `../data/fno` at `/data/fno`. Recreate the backend (`up -d backend`), because `restart` does not apply new mounts.
-- **Open defects from before 1b-c, still open:** (1) paper futures equity double-counts notional; (2) the default `max_notional` blocks any single NIFTY lot; (3) ROLLOVER timing is not in the docs; (4) NET P&L versus FINAL EQUITY labelling; (5) paper margin release not walked in the browser. 1b-c does not change them.
-- **Next:** stop here. Before any real-data walk, confirm the D62 layouts on a real file, choose a broker (D54), and decide defects 1 and 2. Decisions D52 to D65.
+- **Open defects from before 1b-c, resolved in the money and risk round below:** (1) paper futures equity double-counted notional, now fixed (D70); (2) the default `max_notional` blocked any single NIFTY lot, now margin-bounded for F&O (D66); (3) ROLLOVER timing is documented (D67); (4) NET P&L and FINAL EQUITY labels, now fixed (D68); (5) paper margin release walked in the browser (below).
+- **Money and risk round (2026-11-26), code and walks:**
+  - Equity: one helper for backtest and paper (`app/core/valuation.py`, D70). Walk (a) final equity moved from 4,882,882.31 to 5,000,674.56 (+117,792.25, the open position's margin). Result hash changed from `8e04d1bb...223b0c` to `b9824967...`. Trades and realized P&L (5,225.91) are unchanged.
+  - Paper walk, `Margin walk`, continuous NIFTY 50 IDX, from 10 Nov, 5,000,000 capital: MARGIN_BLOCK 12 Nov 09:30 (-118,726.75), MARGIN_RELEASE 17 Nov 09:15 (+118,726.75) at the rollover, then MARGIN_BLOCK 17 Nov 09:15 (-115,592.50), MARGIN_RELEASE 24 Nov 09:15, MARGIN_BLOCK 24 Nov 09:15 (-117,792.25). Reconciliation: Reconciled. Equity card 4,985,576.16 = cash 4,867,783.91 + blocked margin 117,792.25 + unrealized 0.
+  - Risk editor: the `Margin walk` open-positions limit changed from 10 to 6 in the browser, logged as `RISK_PROFILE` INFO (version 1 to 2). The first save failed validation because the backend returns six decimals; the form now shows two.
+  - Daily NIFTY continuous backtest (1d, FUT NRML, 16 to 25 Nov, 5,000,000): two `ROLLOVER` trades (17 Nov and 24 Nov at 09:15), realized NET P&L 1,440.73, final equity 4,996,889.38. Result hash `3c693f32...`.
+  - Tests added: equity invariants for long and short FUT, long and short EQ, a CE premium margin, simulator and paper parity on equity, and the paper account view; per-contract lots with two expiries; daily entry and expiry fills; API refusals; the risk-profile API; the notional rule for one lot.
+  - Not done: option backtests with real premiums (D72, deferred). Option daily backtests stay refused.
+  - Environment: the frontend container's `npm install` hung after a recreate, and the Vite proxy target `backend:8000` does not resolve from the host. For the browser walk I ran a host-only Vite on port 5174 with a temporary config (deleted after the walk). Check the container's dev server before relying on port 5173.
+  - Inspector: `python -m scripts.inspect_fno_file PATH` prints the delimiter, header, first rows and the matching layout (or the missing names), without importing.
+- **Next:** no real-data walk yet. Confirm the D62 layouts on one real bhavcopy file with the inspector, choose a broker (D54), and decide whether option backtests need real premiums first (D72). Decisions D52 to D72.
+
 
 ## 3. How to run (verify before continuing)
 ```bash

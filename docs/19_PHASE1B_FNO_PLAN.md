@@ -39,7 +39,7 @@ Until real files exist, everything runs on **SYNTHETIC** F&O contracts (labelled
    - Quantity must be a positive multiple of the lot size; reject otherwise (risk event `LOT_SIZE`).
    - Sizing helper returns lots, then qty = lots × lot_size.
 3. **Continuous futures series + rollover**
-   - Rule (configurable, default): roll N=2 trading days before expiry at the next bar's open.
+   - Rule (configurable, default): roll N=2 trading days before expiry at the 09:15 IST open of that session (`roll_days_before_expiry`). The old contract is closed and the new one opened at that open, both legs costed, recorded as `ROLLOVER` (D67). Entries are blocked the day before expiry. Futures expiry exits at the expiry-day close; options settle at 15:30 IST (D59). A roll keeps the number of lots and takes the new contract's lot (D69).
    - Back-adjusted series for **indicator calculation only**; fills always on the real contract price.
    - Rollover = close old contract + open new one, two legs, both costed. Record a `ROLLOVER` event.
 4. **Expiry rules (risk engine, authoritative)**
