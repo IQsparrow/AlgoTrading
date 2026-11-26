@@ -36,7 +36,8 @@ class EndpointNotAllowed(RuntimeError):
 
 
 class LiveDataGap(Exception):
-    """A real premium bar is missing at `ts`. Processing stops before that bar (D82)."""
+    """A real premium bar is missing at `ts`. The engine skips that bar and records a
+    DATA_GAP notice (D89)."""
 
     def __init__(self, symbol: str, ts: object) -> None:
         super().__init__(f"no real premium for {symbol} at {ts}")

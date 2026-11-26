@@ -16,8 +16,17 @@ from app.backtest.costs import IN_EQUITY_INTRADAY_V1
 from app.backtest.exit_fill import STOP, TARGET, ExitFill, exit_fill, exit_reason
 from app.backtest.simulator import SimConfig, simulate
 from app.options.selection import OptionContract
-from app.paper.engine import EXIT, Block, EngineState, Fill, OpenPosition, advance
-from app.paper.risk import RULE_QUOTE, RiskLimits
+from app.paper.engine import (
+    EXIT,
+    FORCE_REASON,
+    Block,
+    EngineState,
+    Fill,
+    Notice,
+    OpenPosition,
+    advance,
+)
+from app.paper.risk import RULE_FORCE_EXIT, RULE_QUOTE, RiskLimits
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 
@@ -46,10 +55,10 @@ def D(value) -> Decimal:
     return Decimal(str(value))
 
 
-def ohlc(start: datetime, rows) -> list[Bar]:
+def ohlc(start: datetime, rows, step: timedelta = STEP) -> list[Bar]:
     return [
         Bar(
-            ts=start + STEP * k,
+            ts=start + step * k,
             open=D(o),
             high=D(h),
             low=D(lo),
@@ -80,7 +89,7 @@ def make_dsl(*, target=None) -> StrategyDSL:
     )
 
 
-def sim_config(live_fill=None) -> SimConfig:
+def sim_config(live_fill=None, **extra) -> SimConfig:
     return SimConfig(
         initial_capital=CAPITAL,
         slippage_bps=D("0"),
@@ -88,6 +97,7 @@ def sim_config(live_fill=None) -> SimConfig:
         tick_size=D("0.05"),
         cost_model=IN_EQUITY_INTRADAY_V1,
         live_fill=live_fill,
+        **extra,
     )
 
 
@@ -244,3 +254,41 @@ def test_a_waiting_exit_keeps_its_level_and_reason_through_a_json_round_trip():
     assert restored.pending.exit_kind == STOP
     assert restored.pending.exit_level == D("99")
     assert restored.pending.exit_reason == "stop loss hit"
+
+
+# Force exit on a held option without a usable quote (D89) ---------------------------------------
+
+
+MINUTE = timedelta(minutes=1)
+
+
+def never_quoted(ts, side, leg):
+    return None, "no two-sided quote before this bar"
+
+
+def test_a_held_option_without_a_usable_quote_is_force_exited_at_the_first_usable_quote():
+    bars = ohlc(DAY1, [(100, 100, 100, 100)] * 10, step=MINUTE)
+    # Quotes are refused on the seven held bars 1-7; the eighth answers during the exit.
+    live = gate(*([(None, "no quote")] * 7), (D("99.8"), None))
+    state = holding(bars[0].ts, stop="50")
+    config = sim_config(live, bar_span=MINUTE, force_exit_after=timedelta(minutes=5))
+    result = advance(make_dsl(), bars, state, config, OPEN, CAPITAL, bars[0].ts)
+
+    alerts = [e for e in result.events if isinstance(e, Notice)]
+    # Silent for six minutes at bar 7 (the quote bar covers one minute): the alert fires there.
+    assert [(a.ts, a.rule, a.decision) for a in alerts] == [(bars[7].ts, RULE_FORCE_EXIT, "ALERT")]
+    forced = exits(result.events)[0]
+    assert forced.price == D("99.8")
+    assert forced.reason == FORCE_REASON
+    assert state.position is None
+
+
+def test_the_force_exit_timer_is_off_when_disabled():
+    bars = ohlc(DAY1, [(100, 100, 100, 100)] * 10, step=MINUTE)
+    state = holding(bars[0].ts, stop="50")
+    config = sim_config(never_quoted, bar_span=MINUTE, force_exit_after=None)
+    result = advance(make_dsl(), bars, state, config, OPEN, CAPITAL, bars[0].ts)
+
+    assert [e for e in result.events if isinstance(e, Notice)] == []
+    assert exits(result.events) == []
+    assert state.position is not None  # still held: no alert, no forced exit

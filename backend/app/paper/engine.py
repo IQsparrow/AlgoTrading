@@ -18,7 +18,7 @@ available bar):
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -44,10 +44,13 @@ from app.fno.continuous import RawQuote
 from app.fno.costs import FnOCostModel
 from app.fno.expiry import entry_blocked
 from app.fno.margin import order_margin
+from app.live.errors import LiveDataGap
 from app.options.pricer import settlement
 from app.options.selection import OptionContract
 from app.paper.risk import (
+    RULE_DATA_GAP,
     RULE_EXPIRY,
+    RULE_FORCE_EXIT,
     RULE_KILL_SWITCH,
     RULE_LOT_SIZE,
     RULE_MARGIN,
@@ -78,8 +81,14 @@ SQUARE_OFF = "MIS square-off at session end"
 STOP_REASON = "stop loss hit"
 TARGET_REASON = "target hit"
 EXIT_REASON = "exit rules satisfied"
+FORCE_REASON = "forced exit: no usable quote"
 ENTRY_REASON = "entry signal"
 COST_FIELDS = ("brokerage", "stt", "exchange_txn", "sebi_fee", "stamp_duty", "gst")
+
+
+def state_holds_position(state_json: dict[str, Any] | None) -> bool:
+    """True when a saved deployment state holds an open position (D89)."""
+    return bool(state_json) and state_json.get("position") is not None
 
 
 def _fill_side(kind: str, position: OpenPosition | None) -> str:
@@ -101,6 +110,31 @@ def _touched(
     if (raw_high >= pos.target) if long_pos else (raw_low <= pos.target):
         return TARGET, pos.target, TARGET_REASON
     return None
+
+
+def _silent_for(
+    state: EngineState, pos: OpenPosition, bar_ts: datetime, span: timedelta | None
+) -> timedelta:
+    """Time since the last usable quote, not counting the bar that quote covered (D89)."""
+    covered_until = (state.last_quote_ts or pos.entry_ts) + (span or timedelta(0))
+    return bar_ts - covered_until
+
+
+def _market_exit(
+    state: EngineState,
+    config: SimConfig,
+    bar: Bar,
+    price: Decimal,
+    reason: str,
+    events: list[Event],
+    cash: Decimal,
+) -> Decimal:
+    pos = state.position
+    if pos is None:
+        return cash
+    if pos.side == "SHORT":
+        return _cover(state, config, bar, buy_fill(price, config), price, reason, events, cash)
+    return _close(state, config, bar, sell_fill(price, config), price, reason, events, cash)
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -203,6 +237,8 @@ class EngineState:
     data_halt_ts: datetime | None = (
         None  # set by the service when a blocking data flag stops processing
     )
+    last_quote_ts: datetime | None = None  # bar of the last usable quote for a held option (D89)
+    force_raised: bool = False  # the force-exit alert was raised for this position (D89)
 
     def to_json(self) -> dict[str, Any]:
         pending = None
@@ -210,9 +246,11 @@ class EngineState:
             pending = {"kind": self.pending.kind, "signal_ts": self.pending.signal_ts.isoformat()}
             if self.pending.option_leg is not None:
                 pending["option_leg"] = self.pending.option_leg.to_json()
-            if self.pending.exit_level is not None:
+            if self.pending.exit_level is not None or self.pending.exit_reason:
                 pending["exit_kind"] = self.pending.exit_kind
-                pending["exit_level"] = str(self.pending.exit_level)
+                pending["exit_level"] = (
+                    None if self.pending.exit_level is None else str(self.pending.exit_level)
+                )
                 pending["exit_reason"] = self.pending.exit_reason
         return {
             "cursor_ts": _iso(self.cursor_ts),
@@ -221,6 +259,8 @@ class EngineState:
             "realized_by_day": {k: str(v) for k, v in sorted(self.realized_by_day.items())},
             "blocked_days": sorted(self.blocked_days),
             "data_halt_ts": _iso(self.data_halt_ts),
+            "last_quote_ts": _iso(self.last_quote_ts),
+            "force_raised": self.force_raised,
         }
 
     @classmethod
@@ -247,6 +287,8 @@ class EngineState:
             realized_by_day={k: Decimal(v) for k, v in data.get("realized_by_day", {}).items()},
             blocked_days=list(data.get("blocked_days", [])),
             data_halt_ts=_dt(data.get("data_halt_ts")),
+            last_quote_ts=_dt(data.get("last_quote_ts")),
+            force_raised=bool(data.get("force_raised", False)),
         )
 
 
@@ -277,7 +319,17 @@ class Block:
     price: Decimal | None = None
 
 
-Event = Fill | Block
+@dataclass(frozen=True)
+class Notice:
+    """A record that places or rejects no order: a skipped data gap or a forced exit (D89)."""
+
+    ts: datetime
+    rule: str
+    reason: str
+    decision: str  # INFO for a skipped gap, ALERT for a forced exit
+
+
+Event = Fill | Block | Notice
 
 
 @dataclass
@@ -336,14 +388,27 @@ def advance(
             elif pending_preview is not None and pending_preview.kind in (ENTER, ENTER_SHORT):
                 active_leg = pending_preview.option_leg
         if active_leg is not None:
-            raw_open, raw_high, raw_low, raw_close = config.option_pricer.ohlc(
-                und_open,
-                und_high,
-                und_low,
-                und_close,
-                bar.ts,
-                active_leg,
-            )
+            try:
+                raw_open, raw_high, raw_low, raw_close = config.option_pricer.ohlc(
+                    und_open,
+                    und_high,
+                    und_low,
+                    und_close,
+                    bar.ts,
+                    active_leg,
+                )
+            except LiveDataGap as gap:
+                events.append(
+                    Notice(
+                        bar.ts,
+                        RULE_DATA_GAP,
+                        f"no stored premium for {gap.symbol} at this bar; the bar is skipped (D89)",
+                        "INFO",
+                    )
+                )
+                state.cursor_ts = bar.ts
+                processed += 1
+                continue
             expiry = active_leg.expiry
         else:
             raw_open, raw_high, raw_low, raw_close = und_open, und_high, und_low, und_close
@@ -398,7 +463,7 @@ def advance(
                         bar,
                         buy_fill(raw_open, config),
                         raw_open,
-                        EXIT_REASON,
+                        pending.exit_reason or EXIT_REASON,
                         events,
                         cash,
                     )
@@ -409,7 +474,7 @@ def advance(
                         bar,
                         sell_fill(raw_open, config),
                         raw_open,
-                        EXIT_REASON,
+                        pending.exit_reason or EXIT_REASON,
                         events,
                         cash,
                     )
@@ -446,43 +511,80 @@ def advance(
         ):
             cash = _roll(state, config, dsl, values, atr_id, i, bar, quote, events, cash)
 
-        # 2. Stop, then target, on bars after the fill bar. An option leg fills at its bid or ask
-        # at the bar's close (D83). A touched level with no usable quote waits for the next bar.
+        # 2. Stop, then target, on bars after the fill bar. An option leg is priced from its bid or
+        # ask at the bar's close (D83). A held option with no usable quote for too long is
+        # force-exited at the first usable quote (D89).
         pos = state.position
+        if pos is None or pos.entry_ts == bar.ts:
+            state.last_quote_ts = None
+            state.force_raised = False
         if pos is not None and pos.entry_ts < bar.ts:
             pos.min_low = min(pos.min_low, raw_low)
             pos.max_high = max(pos.max_high, raw_high)
-            hit = _touched(pos, raw_high, raw_low)
+            long_pos = pos.side != "SHORT"
+            leg = pos.option_leg
+            quote_price: Decimal | None = None
+            quote_reason = ""
+            if leg is not None and config.live_fill is not None:
+                quoted, refused = config.live_fill(close_ts, SELL if long_pos else BUY, leg)
+                if refused is None and quoted is not None:
+                    quote_price = quoted
+                else:
+                    quote_reason = refused or "no quote at the bar"
+                if (
+                    config.force_exit_after is not None
+                    and not state.force_raised
+                    and _silent_for(state, pos, bar.ts, config.bar_span) > config.force_exit_after
+                ):
+                    state.force_raised = True
+                    minutes = int(config.force_exit_after.total_seconds() // 60)
+                    events.append(
+                        Notice(
+                            bar.ts,
+                            RULE_FORCE_EXIT,
+                            f"no usable option quote for over {minutes} min; "
+                            "exit at the first usable quote (D89)",
+                            "ALERT",
+                        )
+                    )
+                    if quote_price is not None:
+                        cash = _market_exit(
+                            state, config, bar, quote_price, FORCE_REASON, events, cash
+                        )
+                    elif state.pending is None:
+                        state.pending = PendingOrder(
+                            kind=EXIT, signal_ts=bar.ts, option_leg=leg, exit_reason=FORCE_REASON
+                        )
+                if quote_price is not None:
+                    state.last_quote_ts = bar.ts
+            pos = state.position  # a forced exit above may have closed the position
+            hit = _touched(pos, raw_high, raw_low) if pos is not None else None
             if hit is not None:
                 kind, level, base = hit
-                long_pos = pos.side != "SHORT"
                 bar_price = raw_open
-                waits = False
-                leg = pos.option_leg
                 if leg is not None and config.live_fill is not None:
-                    quoted, refused = config.live_fill(close_ts, SELL if long_pos else BUY, leg)
-                    if refused is not None or quoted is None:
-                        waits = True
-                        reason_text = refused or "no quote at the bar"
-                        events.append(Block(bar.ts, RULE_QUOTE, reason_text))
-                        state.pending = PendingOrder(
-                            kind=EXIT,
-                            signal_ts=bar.ts,
-                            option_leg=leg,
-                            exit_kind=kind,
-                            exit_level=level,
-                            exit_reason=base,
-                        )
+                    if quote_price is None:
+                        events.append(Block(bar.ts, RULE_QUOTE, quote_reason))
+                        if state.pending is None:
+                            state.pending = PendingOrder(
+                                kind=EXIT,
+                                signal_ts=bar.ts,
+                                option_leg=leg,
+                                exit_kind=kind,
+                                exit_level=level,
+                                exit_reason=base,
+                            )
+                        hit = None
                     else:
-                        bar_price = quoted
-                if not waits:
-                    fill = exit_fill(kind, long_position=long_pos, level=level, bar_price=bar_price)
-                    reason = exit_reason(base, fill.gap_through)
-                    state.pending = None
-                    if long_pos:
-                        cash = _close(state, config, bar, fill.price, level, reason, events, cash)
-                    else:
-                        cash = _cover(state, config, bar, fill.price, level, reason, events, cash)
+                        bar_price = quote_price
+            if hit is not None:
+                fill = exit_fill(kind, long_position=long_pos, level=level, bar_price=bar_price)
+                reason = exit_reason(base, fill.gap_through)
+                state.pending = None
+                if long_pos:
+                    cash = _close(state, config, bar, fill.price, level, reason, events, cash)
+                else:
+                    cash = _cover(state, config, bar, fill.price, level, reason, events, cash)
 
         # 3. Expiry, then MIS square-off. Equity (MIS, no expiry) only takes the second branch.
         if state.position is not None and expiry is not None and day == expiry and last_of_day:

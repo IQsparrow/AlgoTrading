@@ -1,7 +1,8 @@
 """Option premiums from real candles (D82). Same interface as the synthetic pricer, real data.
 
-A premium bar that is not stored raises LiveDataGap. The step then stops before that bar; no
-premium is estimated. Expiry settlement uses intrinsic value from 15:30 IST on expiry (D59).
+A premium bar that is not stored raises LiveDataGap. The engine skips that bar and records a
+DATA_GAP notice (D89); no premium is estimated. Expiry settlement uses intrinsic value from
+15:30 IST on expiry (D59).
 """
 
 from __future__ import annotations

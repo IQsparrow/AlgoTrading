@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from app.backtest.costs import CostBreakdown, CostModel
@@ -78,6 +78,8 @@ class SimConfig:
     daily_bars: bool = False  # one bar per session: decisions are taken on every bar (D71)
     # Live option fills (D83): (fill time, BUY|SELL, leg) -> (price, None) or (None, reason).
     live_fill: LiveFill | None = None
+    bar_span: timedelta | None = None  # live only: the span one bar covers (D89)
+    force_exit_after: timedelta | None = None  # live only: held option without a usable quote (D89)
 
 
 @dataclass

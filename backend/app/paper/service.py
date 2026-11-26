@@ -40,7 +40,7 @@ from app.db.models import (
     User,
 )
 from app.fno.lots import LotSizeError
-from app.paper.engine import AdvanceResult, Block, EngineState, Fill, advance
+from app.paper.engine import AdvanceResult, Block, EngineState, Fill, Notice, advance
 from app.paper.reconcile import ExecRow, LedgerRow, PositionRow, reconcile
 from app.paper.risk import (
     RULE_DATA_QUALITY,
@@ -967,6 +967,18 @@ def _persist_run(
             order = _record_fill(db, dep, account, instrument, ev, ledger)
             order_ids.append(order.id)
             filled += 1
+        elif isinstance(ev, Notice):
+            db.add(
+                RiskEvent(
+                    account_id=account.id,
+                    deployment_id=dep.id,
+                    order_id=None,
+                    rule=ev.rule,
+                    decision=ev.decision,
+                    reason=ev.reason[:255],
+                    ts_utc=ev.ts,
+                )
+            )
         elif ev.side is not None:
             order = _record_reject(db, dep, account, instrument, ev)
             order_ids.append(order.id)

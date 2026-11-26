@@ -24,6 +24,9 @@ RULE_FEED_HALT = "FEED_HALT"  # token missing or expired, or no feed message (D7
 RULE_QUOTE = "QUOTE"  # option quote stale, one-sided, or spread too wide (D83)
 RULE_ENTRY_CUTOFF = "ENTRY_CUTOFF"  # D84
 RULE_GLOBAL_KILL = "GLOBAL_KILL_SWITCH"  # D79
+RULE_PAUSED = "PAUSED"  # D89: entries blocked while paused; exits still run for a held position
+RULE_DATA_GAP = "DATA_GAP"  # D89: a live gap or missing premium was skipped; length in the reason
+RULE_FORCE_EXIT = "FORCE_EXIT_NO_QUOTE"  # D89: held option without a usable quote for too long
 ZERO = Decimal("0")
 
 
