@@ -51,6 +51,7 @@ from app.paper.risk import (
     RULE_LOT_SIZE,
     RULE_MARGIN,
     RULE_MAX_DAILY_LOSS,
+    RULE_QUOTE,
     RULE_SIZING,
     RiskLimits,
     check_entry,
@@ -78,6 +79,13 @@ TARGET_REASON = "target hit"
 EXIT_REASON = "exit rules satisfied"
 ENTRY_REASON = "entry signal"
 COST_FIELDS = ("brokerage", "stt", "exchange_txn", "sebi_fee", "stamp_duty", "gst")
+
+
+def _fill_side(kind: str, position: OpenPosition | None) -> str:
+    """BUY or SELL for a pending order: an entry buys (or sells short); an exit closes the side."""
+    if kind == EXIT:
+        return "BUY" if position is not None and position.side == "SHORT" else "SELL"
+    return "SELL" if kind == ENTER_SHORT else "BUY"
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -319,6 +327,17 @@ def advance(
 
         # 1. A pending order fills at this bar's open. An exit beats a roll on the same open.
         pending, state.pending = state.pending, None
+        if pending is not None and config.live_fill is not None and active_leg is not None:
+            price, reason = config.live_fill(
+                bar.ts, _fill_side(pending.kind, state.position), active_leg
+            )
+            if reason is not None:
+                events.append(Block(bar.ts, RULE_QUOTE, reason))
+                if pending.kind == EXIT:
+                    state.pending = pending  # an exit waits for a usable quote (D83)
+                pending = None
+            else:
+                raw_open = price
         if pending is not None:
             if pending.kind == EXIT and state.position is not None:
                 if state.position.side == "SHORT":
@@ -490,6 +509,10 @@ def advance(
                     elif limits.kill_switch:
                         events.append(
                             Block(bar.ts, RULE_KILL_SWITCH, "kill switch is on; entry not placed")
+                        )
+                    elif limits.entries_halt_rule is not None:
+                        events.append(
+                            Block(bar.ts, limits.entries_halt_rule, limits.entries_halt_reason)
                         )
                     else:
                         chosen = (

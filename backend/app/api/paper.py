@@ -4,7 +4,7 @@ owner-scoped (404 otherwise)."""
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -56,6 +56,7 @@ class DeploymentCreate(BaseModel):
     slippage_bps: str = Field(default="5", pattern=r"^\d{1,3}(\.\d{1,4})?$")
     contract_mode: str = "specific"
     lots: int | None = Field(default=None, ge=1, le=100000)
+    mode: Literal["paper", "paper-live"] = "paper"
 
 
 class DeploymentPatch(BaseModel):
@@ -259,6 +260,7 @@ def create_deployment(
         slippage_bps=Decimal(body.slippage_bps),
         contract_mode=body.contract_mode,
         lots=body.lots,
+        mode=body.mode,
     )
     return _deployment_out(dep)
 

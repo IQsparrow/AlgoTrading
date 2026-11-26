@@ -32,6 +32,7 @@ from app.fno.expiry import entry_blocked
 from app.fno.lots import qty_from_lots
 from app.fno.margin import MarginModel, order_margin
 from app.options.pricer import OptionPricer, settlement
+from app.options.selection import OptionContract
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import (
     Bar,
@@ -53,6 +54,9 @@ class SimulationError(ValueError):
     ignored."""
 
 
+LiveFill = Callable[[datetime, str, OptionContract], tuple[Decimal | None, str | None]]
+
+
 @dataclass(frozen=True)
 class SimConfig:
     initial_capital: Decimal
@@ -71,6 +75,8 @@ class SimConfig:
     lots_override: int | None = None
     option_pricer: OptionPricer | None = None
     daily_bars: bool = False  # one bar per session: decisions are taken on every bar (D71)
+    # Live option fills (D83): (fill time, BUY|SELL, leg) -> (price, None) or (None, reason).
+    live_fill: LiveFill | None = None
 
 
 @dataclass

@@ -20,7 +20,7 @@ from app.backtest.service import BLOCKING_FLAGS, COST_MODELS
 from app.backtest.simulator import SimConfig, SimulationError
 from app.core.errors import DuplicateOrder, NotFoundError, ValidationError
 from app.core.money import money
-from app.core.time import as_utc, now_utc
+from app.core.time import as_utc, now_utc, to_ist
 from app.core.valuation import OpenValue, account_equity
 from app.data.provision import ensure_market_data
 from app.db.models import (
@@ -40,14 +40,21 @@ from app.db.models import (
     User,
 )
 from app.fno.lots import LotSizeError
-from app.paper.engine import Block, EngineState, Fill, advance
+from app.paper.engine import AdvanceResult, Block, EngineState, Fill, advance
 from app.paper.reconcile import ExecRow, LedgerRow, PositionRow, reconcile
-from app.paper.risk import RULE_DATA_QUALITY, RULE_KILL_SWITCH, RULE_LOT_SIZE, RiskLimits
+from app.paper.risk import (
+    RULE_DATA_QUALITY,
+    RULE_KILL_SWITCH,
+    RULE_LOT_SIZE,
+    RULE_MAX_DAILY_LOSS,
+    RiskLimits,
+)
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 from app.strategies.validator import shorts_rejected
 
 PAPER_MODE = "paper"
+LIVE_MODE = "paper-live"  # stepped by the live feed runner only (docs/20, D80)
 ZERO = Decimal("0")
 COST_MODEL_ID = "in_equity_intraday_v1"
 
@@ -430,6 +437,7 @@ def create_deployment(
     slippage_bps: Decimal,
     contract_mode: str = "specific",
     lots: int | None = None,
+    mode: str = PAPER_MODE,
 ) -> PaperDeployment:
     account = _owned_account(db, user, account_id)
     if contract_mode not in ("specific", "continuous"):
@@ -463,6 +471,12 @@ def create_deployment(
     rejected = shorts_rejected(dsl, traded_segment, traded_product)
     if rejected:
         raise ValidationError(rejected)
+    if mode not in (PAPER_MODE, LIVE_MODE):
+        raise ValidationError("mode must be paper or paper-live")
+    if mode == LIVE_MODE:
+        from app.live.steps import validate_live_deployment
+
+        validate_live_deployment(instrument=instrument, dsl=dsl, contract_mode=contract_mode)
     cost_model_id = "in_fno_v1" if traded_segment in ("FUT", "OPT") else COST_MODEL_ID
     existing = db.scalar(
         select(PaperDeployment.id).where(
@@ -478,7 +492,7 @@ def create_deployment(
         account_id=account.id,
         strategy_version_id=version.id,
         instrument_id=instrument.id,
-        mode=PAPER_MODE,
+        mode=mode,
         timeframe=timeframe,
         from_ts=as_utc(from_ts),
         slippage_bps=slippage_bps,
@@ -708,10 +722,31 @@ def _record_block(db: Session, dep: PaperDeployment, account: Account, ev: Block
     )
 
 
+def account_day_loss_halt(
+    db: Session, account: Account, profile: RiskProfile, now: datetime
+) -> tuple[str, str] | None:
+    """Account daily loss limit (D84): today's realized P&L across the account's deployments."""
+    day = to_ist(now).date().isoformat()
+    total = ZERO
+    for dep in db.scalars(
+        select(PaperDeployment).where(PaperDeployment.account_id == account.id)
+    ).all():
+        by_day = (dep.engine_state_json or {}).get("realized_by_day", {})
+        total += Decimal(str(by_day.get(day, "0")))
+    if total < 0 and -total >= profile.max_daily_loss:
+        return RULE_MAX_DAILY_LOSS, "account daily loss limit reached; no new entries today"
+    return None
+
+
 def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, Any]:
     """Process every bar that is now available after the saved cursor. Idempotent: no new bars, no
     new orders."""
     dep, account = _owned_deployment(db, user, deployment_id)
+    if dep.mode == LIVE_MODE:
+        raise ValidationError(
+            "live deployments are stepped by the live feed runner, not manually",
+            details={"deployment_id": dep.id},
+        )
     if not dep.enabled:
         raise ValidationError(
             "deployment is disabled; enable it before stepping", details={"deployment_id": dep.id}
@@ -828,12 +863,15 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
         )
         or 0
     )
+    halt = account_day_loss_halt(db, account, profile, now)
     limits = RiskLimits(
         kill_switch=profile.kill_switch,
         max_order_qty=profile.max_order_qty,
         max_notional=None if traded_segment in ("FUT", "OPT") else profile.max_notional,
         max_open_positions=profile.max_open_positions,
         other_open_positions=int(other_open),
+        entries_halt_rule=halt[0] if halt else None,
+        entries_halt_reason=halt[1] if halt else "",
     )
     cash = ledger_balance(db, account.id)
     if traded_segment in ("FUT", "OPT"):
@@ -878,6 +916,34 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
         db.rollback()
         raise ValidationError(str(exc)) from exc
 
+    return _persist_run(
+        db,
+        dep,
+        account,
+        instrument,
+        state,
+        result,
+        cash,
+        rows=len(rows),
+        bars=len(bars),
+        data_halted_at=data_halted_at,
+    )
+
+
+def _persist_run(
+    db: Session,
+    dep: PaperDeployment,
+    account: Account,
+    instrument: Instrument,
+    state: EngineState,
+    result: AdvanceResult,
+    cash: Decimal,
+    *,
+    rows: int,
+    bars: int,
+    data_halted_at: str | None,
+) -> dict[str, Any]:
+    """Write one engine run: orders, executions, positions, ledger, risk events, saved state."""
     ledger = _Ledger(db, account.id, cash)
     order_ids: list[str] = []
     filled = rejected = blocked = 0
@@ -902,8 +968,8 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
     db.commit()
     return {
         "deployment_id": dep.id,
-        "bars_available": len(rows),
-        "bars_used": len(bars),
+        "bars_available": rows,
+        "bars_used": bars,
         "processed": result.processed,
         "cursor_ts": state.cursor_ts.isoformat() if state.cursor_ts else None,
         "filled": filled,

@@ -13,6 +13,7 @@ SCRIP_MASTER_LOT_SOURCE: Final = "SCRIP_MASTER"  # InstrumentLotSize.source (CHE
 REAL_SOURCES: Final = frozenset({BHAVCOPY_SOURCE, SCRIP_MASTER_SOURCE})
 SYNTHETIC_SOURCE: Final = "synthetic"
 BHAVCOPY_ADAPTER: Final = "bhavcopy"
+REAL_LIVE_SOURCE: Final = "flattrade_live"  # the live NIFTY/BANKNIFTY index fed by ticks (D82)
 
 
 class _Contract(Protocol):

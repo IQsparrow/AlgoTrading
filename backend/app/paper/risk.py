@@ -20,6 +20,10 @@ RULE_DATA_QUALITY = "DATA_QUALITY"
 RULE_LOT_SIZE = "LOT_SIZE"
 RULE_MARGIN = "MARGIN"
 RULE_EXPIRY = "EXPIRY"
+RULE_FEED_HALT = "FEED_HALT"  # token missing or expired, or no feed message (D77, D81)
+RULE_QUOTE = "QUOTE"  # option quote stale, one-sided, or spread too wide (D83)
+RULE_ENTRY_CUTOFF = "ENTRY_CUTOFF"  # D84
+RULE_GLOBAL_KILL = "GLOBAL_KILL_SWITCH"  # D79
 ZERO = Decimal("0")
 
 
@@ -34,6 +38,9 @@ class RiskLimits:
     expiry_blocked: bool = False
     margin_required: Decimal | None = None
     free_cash: Decimal | None = None
+    # A live halt that blocks new entries with its own rule (D77, D81, D84). None when clear.
+    entries_halt_rule: str | None = None
+    entries_halt_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -46,6 +53,8 @@ def check_entry(limits: RiskLimits, qty: int, notional: Decimal) -> RiskVerdict 
     """Return the first rule an entry breaks, or None when the entry may be placed."""
     if limits.kill_switch:
         return RiskVerdict(RULE_KILL_SWITCH, "kill switch is on; new entries are blocked")
+    if limits.entries_halt_rule is not None:
+        return RiskVerdict(limits.entries_halt_rule, limits.entries_halt_reason)
     if qty > limits.max_order_qty:
         return RiskVerdict(
             RULE_MAX_ORDER_QTY, f"quantity {qty} exceeds the limit of {limits.max_order_qty}"
