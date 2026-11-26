@@ -2,7 +2,7 @@
 
 It starts its own feed and runner in this process, against a disposable database:
 - the socket is a scripted tick source (it answers subscribe and unsubscribe frames);
-- the clock is a simulated IST session that runs SPEED times real time;
+- the clock is a simulated IST session that runs WALK_SPEED times real time (default 60);
 - the REST fallback and the scrip-master download are off;
 - LIVE_RUNNER_ENABLED is not changed (the app's own runner stays off); this process owns the loop.
 
@@ -34,7 +34,7 @@ FIXTURE = FIXTURE_DIR / "scrip_master_sample.csv"
 PAUSE_FILE = Path("/tmp/walk_pause")
 WIRE_LOG = Path("/tmp/walk_wire.log")
 SIM_START_IST = datetime(2026, 11, 26, 10, 0)
-SPEED = 60  # simulated seconds per real second
+SPEED = int(os.environ.get("WALK_SPEED", "60"))  # simulated seconds per real second
 TICK_SECONDS = 0.05  # real seconds between frames; each token gets one every ~0.1 s
 START_PRICE = {"26000": 23400.0, "35001": 23450.0}  # NIFTY index; NIFTY 26DEC FUT (walk contract)
 WALK_DSL = {
@@ -150,11 +150,14 @@ def _migrate_and_seed(backend: Path) -> None:
 
 
 def _walk_master_csv(directory: Path) -> str:
-    """The fixture's header with its one NIFTY future renamed to a December expiry, listed today."""
+    """The fixture's header and its NIFTY future and options, renamed to a December expiry."""
     lines = FIXTURE.read_text().splitlines()
-    future = next(line for line in lines[1:] if ",FUT" in line)
-    row = future.replace("NIFTY26NOVFUT", "NIFTY26DECFUT").replace("26NOV2026", "31DEC2026")
-    text = lines[0] + "\n" + row + "\n"
+    derivatives = [line for line in lines[1:] if line.split(",")[-1] in ("FUT", "CE", "PE")]
+    rows = [
+        line.replace("NIFTY26NOV", "NIFTY26DEC").replace("26NOV2026", "31DEC2026")
+        for line in derivatives
+    ]
+    text = lines[0] + "\n" + "\n".join(rows) + "\n"
     (directory / "walk_scrip_master.csv").write_text(text)
     return text
 
