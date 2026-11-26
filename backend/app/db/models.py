@@ -333,7 +333,7 @@ class InstrumentLotSize(UUIDMixin, TimestampMixin, Base):
         # Values mirror LOT_SOURCE in fno/synthetic.py; the migration uses the same literals.
         CheckConstraint("source IN ('SYNTHETIC', 'SCRIP_MASTER')", name="ck_lot_size_source"),
     )
-    underlying_symbol: Mapped[str] = mapped_column(String(50))
+    underlying_symbol: Mapped[str] = mapped_column(String(50), index=True)
     instrument_id: Mapped[str] = mapped_column(String(64), default="")  # "" = underlying-level row
     effective_from: Mapped[date] = mapped_column(Date)
     lot_size: Mapped[int] = mapped_column(Integer)
