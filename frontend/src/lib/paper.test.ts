@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PaperDeployment, PaperStepResult, ReconcileReport } from "../api/types";
 import {
   deploymentStatus,
+  describeInstrument,
   pnlTone,
   reconcileLabel,
   sessionStartIso,
@@ -136,5 +137,54 @@ describe("stepSummary", () => {
 
   it("adds the halt notice when data quality stopped the run", () => {
     expect(stepSummary({ ...result, data_halted_at: "2026-01-06T04:00:00+00:00" })).toContain("Data quality halt");
+  });
+});
+
+describe("describeInstrument", () => {
+  const option = {
+    symbol: "NIFTY-OPT-2026-12-31-24000-CE",
+    segment: "OPT",
+    expiry: "2026-12-31",
+    strike: "24000",
+    option_type: "CE",
+  };
+
+  it("reads an option as underlying, expiry, strike and right", () => {
+    expect(describeInstrument(option, "id-1")).toBe("NIFTY 31 Dec 2026 24000 CE");
+    expect(describeInstrument({ ...option, option_type: "PE", expiry: "2027-01-07" }, "id-1")).toBe(
+      "NIFTY 7 Jan 2027 24000 PE",
+    );
+  });
+
+  it("keeps a decimal strike as sent", () => {
+    expect(describeInstrument({ ...option, strike: "24000.5" }, "id-1")).toBe(
+      "NIFTY 31 Dec 2026 24000.5 CE",
+    );
+  });
+
+  it("shows the symbol for a future or an equity", () => {
+    const future = {
+      symbol: "NIFTY-FUT-2026-12-31",
+      segment: "FUT",
+      expiry: "2026-12-31",
+      strike: null,
+      option_type: null,
+    };
+    expect(describeInstrument(future, "id-2")).toBe("NIFTY-FUT-2026-12-31");
+    const equity = { symbol: "RELIANCE", segment: "EQ", expiry: null, strike: null, option_type: null };
+    expect(describeInstrument(equity, "id-3")).toBe("RELIANCE");
+  });
+
+  it("falls back to the symbol when an option row lacks its strike or right", () => {
+    expect(describeInstrument({ ...option, strike: null }, "id-4")).toBe(option.symbol);
+  });
+
+  it("shows the ID only when the server sent no instrument", () => {
+    expect(describeInstrument(null, "id-5")).toBe("id-5");
+    expect(describeInstrument(undefined, "id-6")).toBe("id-6");
+  });
+
+  it("does not drop an expiry it cannot parse", () => {
+    expect(describeInstrument({ ...option, expiry: "soon" }, "id-7")).toBe("NIFTY soon 24000 CE");
   });
 });

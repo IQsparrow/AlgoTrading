@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -17,6 +18,7 @@ from app.db.models import (
     Account,
     CashLedger,
     Execution,
+    Instrument,
     Order,
     OrderEvent,
     PaperDeployment,
@@ -79,7 +81,17 @@ def _account_out(account: Account) -> dict[str, Any]:
     }
 
 
-def _deployment_out(dep: PaperDeployment) -> dict[str, Any]:
+def _instrument_out(db: Session, instrument_ids: set[str]) -> dict[str, dict[str, Any]]:
+    """Display fields for the instruments a response mentions, in one query."""
+    if not instrument_ids:
+        return {}
+    rows = db.scalars(select(Instrument).where(Instrument.id.in_(instrument_ids))).all()
+    return {row.id: service.instrument_display(row) for row in rows}
+
+
+def _deployment_out(
+    dep: PaperDeployment, instruments: dict[str, dict[str, Any]] | None = None
+) -> dict[str, Any]:
     state = dep.engine_state_json or {}
     position = state.get("position")
     pending = state.get("pending")
@@ -88,6 +100,7 @@ def _deployment_out(dep: PaperDeployment) -> dict[str, Any]:
         "account_id": dep.account_id,
         "strategy_version_id": dep.strategy_version_id,
         "instrument_id": dep.instrument_id,
+        "instrument": (instruments or {}).get(dep.instrument_id),
         "mode": dep.mode,
         "timeframe": dep.timeframe,
         "from_ts": _iso(dep.from_ts),
@@ -107,12 +120,15 @@ def _deployment_out(dep: PaperDeployment) -> dict[str, Any]:
     }
 
 
-def _order_out(order: Order) -> dict[str, Any]:
+def _order_out(
+    order: Order, instruments: dict[str, dict[str, Any]] | None = None
+) -> dict[str, Any]:
     return {
         "id": order.id,
         "account_id": order.account_id,
         "deployment_id": order.deployment_id,
         "instrument_id": order.instrument_id,
+        "instrument": (instruments or {}).get(order.instrument_id),
         "mode": order.mode,
         "side": order.side,
         "order_type": order.order_type,
@@ -229,7 +245,9 @@ def get_ledger(
 def get_orders(
     account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> list[dict[str, Any]]:
-    return [_order_out(o) for o in service.list_orders(db, user, account_id)]
+    orders = service.list_orders(db, user, account_id)
+    instruments = _instrument_out(db, {o.instrument_id for o in orders})
+    return [_order_out(o, instruments) for o in orders]
 
 
 @router.get("/paper/accounts/{account_id}/risk-events")
@@ -243,7 +261,9 @@ def get_risk_events(
 def get_deployments(
     account_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> list[dict[str, Any]]:
-    return [_deployment_out(d) for d in service.list_deployments(db, user, account_id)]
+    deployments = service.list_deployments(db, user, account_id)
+    instruments = _instrument_out(db, {d.instrument_id for d in deployments})
+    return [_deployment_out(d, instruments) for d in deployments]
 
 
 @router.post("/paper/deployments")
@@ -262,7 +282,7 @@ def create_deployment(
         lots=body.lots,
         mode=body.mode,
     )
-    return _deployment_out(dep)
+    return _deployment_out(dep, _instrument_out(db, {dep.instrument_id}))
 
 
 @router.patch("/paper/deployments/{deployment_id}")
@@ -272,7 +292,8 @@ def patch_deployment(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    return _deployment_out(service.set_deployment_enabled(db, user, deployment_id, body.enabled))
+    dep = service.set_deployment_enabled(db, user, deployment_id, body.enabled)
+    return _deployment_out(dep, _instrument_out(db, {dep.instrument_id}))
 
 
 @router.post("/paper/deployments/{deployment_id}/step")
@@ -291,7 +312,7 @@ def get_order(
     events: list[OrderEvent] = detail["events"]
     executions: list[Execution] = detail["executions"]
     return {
-        **_order_out(order),
+        **_order_out(order, _instrument_out(db, {order.instrument_id})),
         "events": [
             {
                 "seq": e.seq,

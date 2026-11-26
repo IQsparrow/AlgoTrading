@@ -1,4 +1,40 @@
-import type { PaperDeployment, PaperStepResult, ReconcileReport } from "../api/types";
+import type {
+  InstrumentDisplay,
+  PaperDeployment,
+  PaperStepResult,
+  ReconcileReport,
+} from "../api/types";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "31 Dec 2026" from an ISO date, without depending on the machine's locale. */
+function expiryLabel(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (match === null) {
+    return iso;
+  }
+  return `${Number(match[3])} ${MONTHS[Number(match[2]) - 1] ?? match[2]} ${match[1]}`;
+}
+
+/**
+ * What a table shows for an instrument. An option reads as underlying, expiry, strike and CE or
+ * PE; everything else shows its symbol. The ID is the last resort, when the server sent no name.
+ */
+export function describeInstrument(
+  instrument: InstrumentDisplay | null | undefined,
+  fallbackId: string,
+): string {
+  if (instrument === null || instrument === undefined) {
+    return fallbackId;
+  }
+  if (instrument.segment !== "OPT" || instrument.strike === null || instrument.option_type === null) {
+    return instrument.symbol;
+  }
+  const parts = instrument.symbol.split("-");
+  const underlying = parts[0] ?? instrument.symbol;
+  const expiry = instrument.expiry === null ? "" : `${expiryLabel(instrument.expiry)} `;
+  return `${underlying} ${expiry}${instrument.strike} ${instrument.option_type}`;
+}
 
 /** Regular NSE session open in IST. Paper deployments start from this time on the chosen date. */
 export const SESSION_START_IST = "09:15:00";

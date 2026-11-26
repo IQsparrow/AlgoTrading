@@ -240,8 +240,18 @@ export interface PaperAccount {
   created_at: string;
 }
 
+/** How a table names a contract (docs/20): symbol, expiry, strike and CE or PE. */
+export interface InstrumentDisplay {
+  symbol: string;
+  segment: string;
+  expiry: string | null;
+  strike: string | null;
+  option_type: string | null;
+}
+
 export interface PaperPosition {
   instrument_id: string;
+  instrument?: InstrumentDisplay | null;
   net_qty: number;
   avg_price: string;
   mark_price: string;
@@ -278,6 +288,7 @@ export interface PaperDeployment {
   account_id: string;
   strategy_version_id: string;
   instrument_id: string;
+  instrument?: InstrumentDisplay | null;
   mode: string;
   timeframe: Timeframe;
   from_ts: string;
@@ -313,6 +324,7 @@ export interface PaperOrder {
   account_id: string;
   deployment_id: string | null;
   instrument_id: string;
+  instrument?: InstrumentDisplay | null;
   mode: string;
   side: "BUY" | "SELL" | string;
   order_type: string;

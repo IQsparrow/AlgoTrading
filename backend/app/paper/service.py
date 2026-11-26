@@ -199,6 +199,17 @@ def _blocked_margin(db: Session, account_id: str, instrument_id: str) -> Decimal
     return last.margin
 
 
+def instrument_display(row: Instrument) -> dict[str, Any]:
+    """What a table needs to name a contract: symbol, expiry, strike and CE or PE."""
+    return {
+        "symbol": row.symbol,
+        "segment": row.segment,
+        "expiry": None if row.expiry_date is None else row.expiry_date.isoformat(),
+        "strike": None if row.strike is None else format(row.strike.normalize(), "f"),
+        "option_type": row.option_type,
+    }
+
+
 def account_view(db: Session, user: User, account_id: str) -> dict[str, Any]:
     account = _owned_account(db, user, account_id)
     profile = _profile(db, account.id)
@@ -211,6 +222,12 @@ def account_view(db: Session, user: User, account_id: str) -> dict[str, Any]:
         ).all()
     )
     realized_total = sum((p.realized_pnl for p in positions), ZERO)
+    names = {
+        row.id: row
+        for row in db.scalars(
+            select(Instrument).where(Instrument.id.in_({p.instrument_id for p in positions}))
+        )
+    }
     valued: list[OpenValue] = []
     open_rows: list[dict[str, Any]] = []
     for p in positions:
@@ -219,9 +236,11 @@ def account_view(db: Session, user: User, account_id: str) -> dict[str, Any]:
         mark = _mark(db, p)
         margin = _blocked_margin(db, account.id, p.instrument_id)
         valued.append(OpenValue(p.net_qty, p.avg_price, mark, margin))
+        named = names.get(p.instrument_id)
         open_rows.append(
             {
                 "instrument_id": p.instrument_id,
+                "instrument": None if named is None else instrument_display(named),
                 "net_qty": p.net_qty,
                 "avg_price": str(p.avg_price),
                 "mark_price": str(mark),

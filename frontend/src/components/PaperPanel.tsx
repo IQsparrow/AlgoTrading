@@ -38,6 +38,7 @@ import { LIVE_MODE, LIVE_POLL_MS, canManuallyStep, liveModeBadge } from "../lib/
 import { formatAsOf, instrumentsUrl } from "../lib/market";
 import {
   deploymentStatus,
+  describeInstrument,
   pnlTone,
   reconcileLabel,
   sessionStartIso,
@@ -297,7 +298,6 @@ export function PaperPanel() {
     }
   };
 
-  const symbolFor = (id: string) => (instrument?.id === id ? instrument.symbol : id);
   const versionLabel = (id: string) => versions.find((v) => v.id === id)?.label ?? id;
 
   return (
@@ -396,7 +396,7 @@ export function PaperPanel() {
                 <tbody>
                   {data.view.positions.map((p) => (
                     <tr key={p.instrument_id}>
-                      <td>{symbolFor(p.instrument_id)}</td>
+                      <td>{describeInstrument(p.instrument, p.instrument_id)}</td>
                       <td className="num">{p.net_qty}</td>
                       <td className="num">{p.avg_price}</td>
                       <td className="num">{p.mark_price}</td>
@@ -524,7 +524,7 @@ export function PaperPanel() {
                   {data.deployments.map((dep) => (
                     <tr key={dep.id}>
                       <td>
-                        {symbolFor(dep.instrument_id)}
+                        {describeInstrument(dep.instrument, dep.instrument_id)}
                         {liveModeBadge(dep.mode) !== null && (
                           <span className="live-badge">{liveModeBadge(dep.mode)}</span>
                         )}
@@ -572,7 +572,7 @@ export function PaperPanel() {
                   {data.orders.map((o) => (
                     <tr key={o.id}>
                       <td>{ist(o.decided_ts)}</td>
-                      <td>{symbolFor(o.instrument_id)}</td>
+                      <td>{describeInstrument(o.instrument, o.instrument_id)}</td>
                       <td>{o.side}</td>
                       <td className="num">{o.qty}</td>
                       <td className="num">{o.ref_price ?? "--"}</td>
@@ -593,7 +593,8 @@ export function PaperPanel() {
               <div className="paper-detail">
                 <div className="paper-head">
                   <h4>
-                    {detail.side} {detail.qty} {symbolFor(detail.instrument_id)}: {detail.status}
+                    {detail.side} {detail.qty}{" "}
+                    {describeInstrument(detail.instrument, detail.instrument_id)}: {detail.status}
                   </h4>
                   <button type="button" onClick={() => setDetail(null)}>
                     Close
