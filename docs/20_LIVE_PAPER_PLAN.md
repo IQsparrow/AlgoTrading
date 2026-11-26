@@ -192,15 +192,19 @@ Send me: the parameter name from step 1, the IP result, the file layout from ste
 
 ## 8. VPS deploy note (Mumbai, D5)
 
-The same compose file runs on a Mumbai VPS without edits. What changes is the `.env` and the keys.
+- The VPS runs the production override on top of the same base file. What changes is the `.env` and the keys.
 
 - Use a **separate production API key** (D76). Its redirect URL and its registered static IP are the VPS values, not the dev ones.
 - `.env`: `FLATTRADE_REDIRECT_URL=https://<your-domain>/api/v1/broker/flattrade/callback`, `FRONTEND_URL=https://<your-domain>/`, `FLATTRADE_EXPECTED_IP=<VPS public IP>`, `LIVE_RUNNER_ENABLED=true`, a strong `JWT_SECRET`.
 - Check the VPS egress IP with `curl -s https://api.ipify.org` on the VPS. It must equal the registered primary IP. If the login shows the IP message, that comparison is the first thing to check.
 - Run **one** backend process (D80). Do not add `--workers`. The token and the runner both live in that process.
-- Deploy: `docker compose -f infra/docker-compose.yml up -d --build`.
-- The compose file runs the Vite dev server for the frontend. Before this faces the internet, put a TLS reverse proxy in front of it and use a production build. That is not in this change (caveat).
-- The callback's one-time code appears in the uvicorn access log. It expires within minutes and is single-use. To keep it out of the log, run uvicorn with `--no-access-log`. The compose file is not changed for this.
+- Deploy: `docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml --env-file .env up -d --build`. Do not use the dev file alone on the VPS.
+- Dev and production. The dev file runs the Vite dev server, published on `127.0.0.1:5173` only. The production override (`infra/docker-compose.prod.yml`) runs no dev server, no `--reload`, and no source mounts. The frontend is the built bundle served by nginx (`frontend/Dockerfile.prod`, `frontend/nginx.conf`), which proxies `/api` and `/health` to the backend on the compose network. Only `127.0.0.1:8080` is published; db, redis and backend are not published.
+- TLS. Put a host reverse proxy with TLS and your domain in front of `127.0.0.1:8080`. The TLS proxy is not part of this change.
+- Seed. `scripts.seed` creates `owner@local` with the password `changeme` when no user exists. The production override does not run it. There is no registration or CLI path to create the VPS owner yet; that is an open item before the first login (section 11).
+- `.env` on the VPS. Set `ENVIRONMENT` and `DEBUG` to production values, a strong `JWT_SECRET`, and your own `POSTGRES_PASSWORD`. The example file has development values.
+- The callback's one-time code is redacted in the uvicorn access log (D88). Keep access logging on; do not add `--no-access-log`. The redaction is tested with uvicorn's own formatter.
+- Live gap settings (D89): `LIVE_GAP_FORCE_EXIT_MIN=5` and `LIVE_GAP_FORCE_EXIT_ON=true`, both in `.env.example`. `LIVE_RUNNER_ENABLED` stays `false` until the checklist is done.
 - Keep the host clock on NTP. Storage is UTC and sessions are IST, so the host time zone does not matter.
 
 ## 9. Build status (FakeBroker)
@@ -282,3 +286,29 @@ Done and tested with `FakeFeedTransport` and the in-memory SQLite fixtures. CI n
 - high `vite` 5.4.21 (direct, dev-only). Affected at 6.4.3 and below; there is no 5.x fix. The production build is static, but the compose frontend runs the dev server on 0.0.0.0:5173, so it is reachable on the LAN while the stack runs.
 - Moderate, shipped to the browser: `react-router-dom` 6.30.6. Its fix is in 7.x.
 - Recommended: upgrade vitest to 3.2.6 or later and vite to a patched 6.x or later as one reviewed change, and bind the dev frontend to 127.0.0.1. Not done without your go.
+
+## 11. Round 3: D89 live gaps, migration drift, frontend upgrade, loopback and production override
+
+**D89 (approved and built).** Pause blocks new entries only; a held contract stays subscribed. A live gap or a missing premium bar is skipped and recorded as a `DATA_GAP` event with its length in session minutes. Processing continues from the next bar, and stops and targets use the D83 gap-through rule on that bar. A held option with no usable quote for longer than `LIVE_GAP_FORCE_EXIT_MIN` raises a `FORCE_EXIT_NO_QUOTE` alert and exits at the first usable quote (`LIVE_GAP_FORCE_EXIT_ON`, default on). The backtest keeps D50. See D89 and the D83 note in `docs/11_DECISION_LOG.md`.
+
+**Commits (in order)**
+- `b2a4a22` feat(paper): engine skips live gaps, emits notices, runs the force-exit timer, and gates held option bars once each.
+- `a2b9ea6` feat(live): steps record gaps; a paused deployment that holds a position keeps its subscription and keeps stepping for exits; the option lot lookup is a named helper keyed by contract, tested with two expiries and two lots.
+- `d003845` fix(db): migration `0008_backtest_json_drift` converts six backtest JSONB columns to JSON (lossless; the downgrade restores JSONB). The lot index created in 0005 is declared on the model. `alembic check` is clean.
+- `d8764c8` chore(frontend): vitest 2.1.9 to 3.2.7 (`^3.2.6`) and vite 5.4.21 to 6.4.6 (`^6.4.4`), dev dependencies only.
+- `d5aa748` chore(infra): the dev frontend publishes on `127.0.0.1:5173`; the production override and the static frontend image are added.
+
+**Verification at `d5aa748`**
+- Backend: `ruff check .` rc 0. `pytest` 463 passed, 0 skipped, with the Postgres-gated tests on a throwaway database built by `alembic upgrade head` (before this round: 454 passed, 2 skipped). The migration test runs upgrade, downgrade, and upgrade with a clean compare.
+- `alembic check`: no new upgrade operations (before: six JSON type changes and one index).
+- Frontend: `npm run lint` rc 0; `npm run test` 91 passed; `npm run build` rc 0.
+- Fresh clone of `d5aa748` under `$HOME`, isolated project `algofresh`, ports 15433/16380/18000/15173: migrations 0001 to 0008 applied, seed complete, `/health` 200, `alembic check` clean, in-container `pytest` 463 passed including the Postgres tests, frontend container `npm ci`, lint, test (91), and build rc 0. Then the production override in project `algoprod`: static `/` and an SPA route return 200 on `127.0.0.1:8080`; `/health` returns 200 through nginx to the backend; db, redis and backend publish no ports; the backend logs show no seed and no reloader. Both projects were torn down with `down -v` and the clone was deleted.
+- The production frontend image was also checked standalone: nginx starts, serves the bundle, and sends `X-Content-Type-Options` and `X-Frame-Options`.
+
+**npm audit (after the upgrade):** 5 advisories (3 moderate, 2 critical) in total. `npm audit --omit=dev` lists one: `react-router-dom` 6.x (moderate, shipped to the browser; the fix is in 7.x). The rest are dev-only, through vitest 3.2 (`tinypool`, `@vitest/mocker`). Not changed: the fixes are major upgrades.
+
+**Open items (need your decision)**
+1. VPS owner account. There is no registration or CLI path, and the seed hard-codes `changeme`. Recommended: a prompt-based owner script (password read with no echo) run once on the VPS. Not built.
+2. The dev containers started before `d5aa748` still publish the frontend on all interfaces. `docker compose -f infra/docker-compose.yml up -d frontend` applies the loopback binding. Not run.
+3. The dev file still publishes db (5433), redis (6380) and backend (8000) on all interfaces. Only the frontend moved to loopback in this round.
+4. `react-router-dom` upgrade to 7.x (major) is not done.
