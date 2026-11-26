@@ -21,6 +21,7 @@ export interface DeploymentRequest {
   slippage_bps: string;
   contract_mode?: string;
   lots?: number;
+  mode?: string;
 }
 
 export function listAccounts(): Promise<PaperAccount[]> {

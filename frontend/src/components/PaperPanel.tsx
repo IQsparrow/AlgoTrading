@@ -32,7 +32,9 @@ import type {
   ReconcileReport,
 } from "../api/types";
 import { InstrumentPicker } from "./InstrumentPicker";
+import { LiveFeedPanel } from "./LiveFeedPanel";
 import { ivNote } from "../lib/backtest";
+import { LIVE_MODE, LIVE_POLL_MS, canManuallyStep, liveModeBadge } from "../lib/live";
 import { formatAsOf, instrumentsUrl } from "../lib/market";
 import {
   deploymentStatus,
@@ -106,6 +108,7 @@ export function PaperPanel() {
   const [depVersionId, setDepVersionId] = useState("");
   const [depDate, setDepDate] = useState("");
   const [depSlippage, setDepSlippage] = useState(DEFAULT_SLIPPAGE);
+  const [depMode, setDepMode] = useState<"paper" | "paper-live">("paper");
 
   // Accounts, instruments, and every saved strategy version (labelled by strategy name and version).
   useEffect(() => {
@@ -164,6 +167,20 @@ export function PaperPanel() {
       active = false;
     };
   }, [accountId]);
+
+  // Open live accounts refresh so P&L at mark and fills stay current (docs/20 section 5).
+  const hasLive = data?.deployments.some((d) => d.mode === LIVE_MODE) ?? false;
+  useEffect(() => {
+    if (!accountId || !hasLive) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      loadAccount(accountId)
+        .then(setData)
+        .catch(() => undefined);
+    }, LIVE_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [accountId, hasLive]);
 
   /** Runs one action on the selected account, then reloads its data (reconciliation included). */
   const runAction = async (task: () => Promise<string | void>) => {
@@ -248,6 +265,7 @@ export function PaperPanel() {
         from_ts: start.value,
         slippage_bps: depSlippage.trim(),
         contract_mode: contractMode,
+        mode: depMode,
         ...(lots.trim() ? { lots: Number(lots) } : {}),
       });
       return "Deployment created. Step it to process bars.";
@@ -284,6 +302,7 @@ export function PaperPanel() {
 
   return (
     <div className="paper">
+      <LiveFeedPanel />
       <section className="paper-section">
         <h2>Paper accounts</h2>
         <div className="bt-form">
@@ -432,6 +451,17 @@ export function PaperPanel() {
               </label>
               <InstrumentPicker label="Instrument" selected={instrument} onSelect={setInstrument} />
               <label>
+                Deployment mode
+                <select
+                  aria-label="Deployment mode"
+                  value={depMode}
+                  onChange={(e) => setDepMode(e.target.value as "paper" | "paper-live")}
+                >
+                  <option value="paper">paper (manual steps)</option>
+                  <option value="paper-live">paper-live (Flattrade data, paper fills)</option>
+                </select>
+              </label>
+              <label>
                 Contract
                 <select aria-label="Contract mode" value={contractMode} onChange={(e) => setContractMode(e.target.value)}>
                   <option value="specific">specific</option>
@@ -455,6 +485,11 @@ export function PaperPanel() {
                 />
               </label>
             </div>
+            {depMode === LIVE_MODE && (
+              <p className="muted">
+                Live paper: real market data, paper fills only. No real orders are placed.
+              </p>
+            )}
             <div className="studio-row">
               <button type="button" onClick={onDeploy} disabled={busy}>
                 Deploy strategy
@@ -488,14 +523,19 @@ export function PaperPanel() {
                 <tbody>
                   {data.deployments.map((dep) => (
                     <tr key={dep.id}>
-                      <td>{symbolFor(dep.instrument_id)}</td>
+                      <td>
+                        {symbolFor(dep.instrument_id)}
+                        {liveModeBadge(dep.mode) !== null && (
+                          <span className="live-badge">{liveModeBadge(dep.mode)}</span>
+                        )}
+                      </td>
                       <td>{versionLabel(dep.strategy_version_id)}</td>
                       <td>{deploymentStatus(dep)}</td>
                       <td>{ist(dep.cursor_ts)}</td>
                       <td>{stepResults[dep.id] ? stepSummary(stepResults[dep.id]) : "--"}</td>
                       <td>
                         <div className="paper-actions">
-                          <button type="button" onClick={() => void onStep(dep)} disabled={busy || !dep.enabled}>
+                          <button type="button" onClick={() => void onStep(dep)} disabled={busy || !dep.enabled || !canManuallyStep(dep.mode)}>
                             Step
                           </button>
                           <button type="button" onClick={() => void onToggle(dep)} disabled={busy}>

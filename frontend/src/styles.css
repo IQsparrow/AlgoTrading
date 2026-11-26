@@ -739,6 +739,29 @@ input[type="date"] {
   gap: 8px;
 }
 
+/* Live paper (1b-d): badge, reconnect banner, and the status list. */
+.live-badge {
+  margin-left: 0.5rem;
+  padding: 0 0.4rem;
+  border-radius: 4px;
+  background: #1d4ed8;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.live-banner {
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #b45309;
+  background: #fef3c7;
+}
+
+.live-status {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+}
+
 .paper-actions {
   display: flex;
   gap: 6px;
