@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -17,6 +18,7 @@ from typing import Any, Protocol
 from app.live.quotes import QUOTE_KINDS, Quote, QuoteBook
 
 HEARTBEAT_SECONDS = 30
+FLUSH_SECONDS = 1.0  # queued subscribe and unsubscribe frames go out at this cadence
 MAX_BACKOFF_SECONDS = 60
 NO_TOKEN_POLL_SECONDS = 5
 
@@ -98,16 +100,35 @@ class FlattradeFeed:
         self.subscriptions: set[str] = set()
         self.depth: set[str] = set()
         self.sent: list[str] = []  # frames sent on the current transport; used by tests
+        self._lock = threading.Lock()  # the runner changes subscriptions from a worker thread
+        self._outbox: list[tuple[str, str]] = []  # (frame kind, key) queued while connected
 
     def subscribe(self, keys: Iterable[tuple[str, str]], *, depth: bool = False) -> None:
-        target = self.depth if depth else self.subscriptions
-        target.update(subscription_key(e, t) for e, t in keys)
+        kind = "d" if depth else "t"
+        with self._lock:
+            target = self.depth if depth else self.subscriptions
+            for exchange, token in keys:
+                key = subscription_key(exchange, token)
+                if key not in target:
+                    target.add(key)
+                    self._queue(kind, key)
 
     def unsubscribe(self, keys: Iterable[tuple[str, str]]) -> None:
-        for exchange, token in keys:
-            key = subscription_key(exchange, token)
-            self.subscriptions.discard(key)
-            self.depth.discard(key)
+        """Stop a contract on the wire too: the next flush sends the unsubscribe frame."""
+        with self._lock:
+            for exchange, token in keys:
+                key = subscription_key(exchange, token)
+                if key in self.subscriptions:
+                    self.subscriptions.discard(key)
+                    self._queue("u", key)
+                if key in self.depth:
+                    self.depth.discard(key)
+                    self._queue("ud", key)
+
+    def _queue(self, kind: str, key: str) -> None:
+        # Not connected: nothing is queued, because the next connect sends the full set.
+        if self.state == "CONNECTED":
+            self._outbox.append((kind, key))
 
     def connect_frame(self, uid: str, token: str) -> str:
         return json.dumps(
@@ -115,12 +136,27 @@ class FlattradeFeed:
         )
 
     def subscribe_frames(self) -> list[str]:
-        frames: list[str] = []
-        if self.subscriptions:
-            frames.append(json.dumps({"t": "t", "k": "#".join(sorted(self.subscriptions))}))
-        if self.depth:
-            frames.append(json.dumps({"t": "d", "k": "#".join(sorted(self.depth))}))
+        """The full set for a new connection. A snapshot supersedes any queued change."""
+        with self._lock:
+            self._outbox.clear()
+            frames: list[str] = []
+            if self.subscriptions:
+                frames.append(json.dumps({"t": "t", "k": "#".join(sorted(self.subscriptions))}))
+            if self.depth:
+                frames.append(json.dumps({"t": "d", "k": "#".join(sorted(self.depth))}))
         return frames
+
+    def drain_frames(self) -> list[str]:
+        """Queued changes as frames, in order. Consecutive changes of one kind share a frame."""
+        with self._lock:
+            queued, self._outbox = self._outbox, []
+        grouped: list[tuple[str, list[str]]] = []
+        for kind, key in queued:
+            if grouped and grouped[-1][0] == kind:
+                grouped[-1][1].append(key)
+            else:
+                grouped.append((kind, [key]))
+        return [json.dumps({"t": kind, "k": "#".join(keys)}) for kind, keys in grouped]
 
     def is_stale(self, now: datetime) -> bool:
         """No message of any kind for longer than the limit, or not connected (D77)."""
@@ -183,11 +219,13 @@ class FlattradeFeed:
         for frame in self.subscribe_frames():
             await self._send(transport, frame)
         heartbeat = asyncio.create_task(self._heartbeat(transport, stop))
+        flush = asyncio.create_task(self._flush_loop(transport, stop))
         try:
             while not stop.is_set() and self.state == "CONNECTED":
                 self.on_frame(await transport.recv(), self._clock())
         finally:
             heartbeat.cancel()
+            flush.cancel()
 
     async def _send(self, transport: FeedTransport, text: str) -> None:
         self.sent.append(text)
@@ -197,6 +235,12 @@ class FlattradeFeed:
         while not stop.is_set():
             await asyncio.sleep(self._heartbeat_seconds)
             await self._send(transport, json.dumps({"t": "h"}))
+
+    async def _flush_loop(self, transport: FeedTransport, stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            for frame in self.drain_frames():
+                await self._send(transport, frame)
+            await asyncio.sleep(FLUSH_SECONDS)
 
     async def _sleep_unless_stopped(self, stop: asyncio.Event, seconds: float) -> None:
         try:

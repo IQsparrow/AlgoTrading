@@ -8,6 +8,7 @@ that have closed, and step every enabled paper-live deployment. Halts apply to n
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from typing import Any
@@ -19,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.sessions import is_market_open, is_trading_day
 from app.core.time import as_utc, now_utc, to_ist
-from app.db.models import Instrument, PaperDeployment, RiskEvent
+from app.db.models import Instrument, PaperDeployment, RiskEvent, StrategyVersion
 from app.fno.rates import strike_step
 from app.live.bars import ClosedMinute, MinuteBuilder
 from app.live.controls import global_kill_on
@@ -34,17 +35,18 @@ from app.live.quotes import Quote, QuoteBook, QuoteRules
 from app.live.session import SessionStore
 from app.live.steps import LiveHalt, live_halt, step_live
 from app.live.store import write_live_minutes
+from app.live.subscriptions import CHAIN_EXPIRIES, CHAIN_WIDTH
 from app.options.selection import atm_strike
+from app.strategies.dsl import StrategyDSL
 
 LOCK_KEY = 811_002_026  # Postgres advisory lock for the single live runner (D80)
-CHAIN_WIDTH = 10  # strikes each side of the index subscribed for option strategies
-CHAIN_EXPIRIES = 2
 FALLBACK_MAX_KEYS = 10  # REST quote fallback calls per loop
 FALLBACK_FRESH_SECONDS = 2
 MASTER_REFRESH_AT = time(8, 45)  # IST; the day's NFO master is imported before the session
 PAPER_LIVE = "paper-live"
 
 QuoteFetch = Callable[[str, str], dict[str, Any]]
+logger = logging.getLogger(__name__)
 
 
 def _cutoff(value: str) -> time:
@@ -77,6 +79,7 @@ class LiveRunner:
         self._clock = clock
         self._feed: FlattradeFeed | None = None
         self._watch: dict[tuple[str, str], tuple[str, MinuteBuilder]] = {}
+        self._subscribed: set[tuple[str, str]] = set()
         self._closed: dict[str, list[ClosedMinute]] = {}
         self._last_halt: dict[str, str] = {}
         self._lock_conn: Connection | None = None
@@ -203,6 +206,7 @@ class LiveRunner:
         except Exception as exc:  # isolate one deployment from the others; recorded below
             db.rollback()
             self.last_error = f"{dep.id}: {type(exc).__name__}"
+            logger.exception("live step failed for deployment %s", dep.id)
             return {"error": type(exc).__name__}
         self._record_halt(db, dep, halt, now)
         return result
@@ -253,16 +257,25 @@ class LiveRunner:
         ).all()
         for dep in deployments:
             instrument = db.get(Instrument, dep.instrument_id)
-            if instrument is None:
+            version = db.get(StrategyVersion, dep.strategy_version_id)
+            if instrument is None or version is None:
                 continue
             wanted.append(instrument)
-            if instrument.segment == "IDX" or instrument.underlying_symbol is None:
+            if instrument.underlying_symbol is None:
                 continue
             index = live_index_instrument(db, instrument.underlying_symbol)
             wanted.append(index)
-            wanted.extend(self._option_window(db, index, today))
-        keys = self.watch(wanted)
-        self._feed.subscribe(keys)
+            # An option strategy runs on the live index, so the window must come from the index.
+            if StrategyDSL.model_validate(version.dsl_json).option is not None:
+                wanted.extend(self._option_window(db, index, today))
+        keys = set(self.watch(wanted))
+        stale = self._subscribed - keys
+        if stale:
+            self._feed.unsubscribe(sorted(stale))
+            for key in stale:
+                self._watch.pop(key, None)
+        self._feed.subscribe(sorted(keys))
+        self._subscribed = keys
 
     def _option_window(self, db: Session, index: Instrument, today: date) -> list[Instrument]:
         underlying = index.underlying_symbol or ""
@@ -327,6 +340,7 @@ class LiveRunner:
                 await asyncio.to_thread(self.run_once, self._clock())
             except Exception as exc:  # the loop keeps running; the error is in status
                 self.last_error = type(exc).__name__
+                logger.exception("live runner loop failed")
             try:
                 await asyncio.wait_for(stop.wait(), timeout=interval)
             except TimeoutError:
@@ -337,6 +351,7 @@ class LiveRunner:
             "owns_lock": self.owns_lock,
             "last_run_at": None if self.last_run_at is None else self.last_run_at.isoformat(),
             "watching": len(self._watch),
+            "subscribed": len(self._subscribed),
             "last_error": self.last_error,
             "last_summary": self.last_summary,
         }

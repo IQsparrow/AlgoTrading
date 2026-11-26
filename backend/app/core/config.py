@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     flattrade_scrip_master_url_nfo: str = ""  # set after the checklist confirms the URL
     # Feed and quote limits (D77)
     feed_stale_seconds: int = 10
+    live_max_subscriptions: int = 100  # the feed's own cap is unknown (docs/20 s3 item 8)
     quote_max_age_option_seconds: int = 60
     quote_max_age_future_seconds: int = 15
     spread_max_pct: Decimal = Decimal("2")

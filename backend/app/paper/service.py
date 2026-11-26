@@ -475,8 +475,10 @@ def create_deployment(
         raise ValidationError("mode must be paper or paper-live")
     if mode == LIVE_MODE:
         from app.live.steps import validate_live_deployment
+        from app.live.subscriptions import require_capacity
 
         validate_live_deployment(instrument=instrument, dsl=dsl, contract_mode=contract_mode)
+        require_capacity(db, instrument=instrument, is_option=dsl.option is not None)
     cost_model_id = "in_fno_v1" if traded_segment in ("FUT", "OPT") else COST_MODEL_ID
     existing = db.scalar(
         select(PaperDeployment.id).where(
@@ -523,6 +525,19 @@ def set_deployment_enabled(
     db: Session, user: User, deployment_id: str, enabled: bool
 ) -> PaperDeployment:
     dep, _ = _owned_deployment(db, user, deployment_id)
+    if enabled and dep.mode == LIVE_MODE:
+        from app.live.subscriptions import require_capacity
+
+        instrument = db.get(Instrument, dep.instrument_id)
+        version = db.get(StrategyVersion, dep.strategy_version_id)
+        if instrument is not None and version is not None:
+            dsl = StrategyDSL.model_validate(version.dsl_json)
+            require_capacity(
+                db,
+                instrument=instrument,
+                is_option=dsl.option is not None,
+                exclude_deployment_id=dep.id,
+            )
     dep.enabled = enabled
     db.commit()
     db.refresh(dep)
