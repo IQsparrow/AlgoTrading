@@ -12,9 +12,7 @@ from decimal import Decimal
 
 from app.core.money import price
 from app.fno.rates import (
-    RATES_AS_OF,
-    RATES_CAVEAT,
-    RATES_STATUS,
+    FNO_RATES,
     dividend_yield,
     placeholder_iv,
     rate,
@@ -105,8 +103,8 @@ def build_chain(
 
 def chain_meta() -> dict[str, str]:
     return {
-        "rates_as_of": RATES_AS_OF.isoformat(),
-        "rates_status": RATES_STATUS,
-        "caveat": RATES_CAVEAT,
+        "rates_as_of": str(FNO_RATES["rates_as_of"]),
+        "rates_status": str(FNO_RATES["status"]),
+        "caveat": str(FNO_RATES["caveat"]),
         "iv_source": "assumed",
     }

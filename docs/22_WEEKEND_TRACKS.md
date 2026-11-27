@@ -67,7 +67,7 @@ Agent for all: `frontend-dev`. Skill: `ui-component`. Read `docs/16_CHART_INTERA
 | ID | Screen | Waits for |
 |---|---|---|
 | B-20 | Connections: add broker, enter keys, test, connect, status | **Ready** — contract below |
-| B-21 | Settings: charges and margin tables, alert channels | A-05 API |
+| B-21 | Settings: charges and margin (rate sets) | **Ready** — contract below |
 | B-22 | Signal sources (outside signals) | **Ready** — contract below (manual paper orders wait for A-08) |
 | B-23 | AI assistant panel | **Ready** — contract below |
 | B-24 | Forex workspace | A-12 API |
@@ -143,6 +143,30 @@ Screen behaviour:
 - Explain timing next to the buttons: "A signal is decided when the current bar closes and fills at the next bar's open."
 - Show a PAPER badge; these are paper trades only.
 
+### B-21 Charges and margin — API contract (A-05 done, D97)
+
+Base `/api/v1`, app bearer token. Reads are open to every user; writes are owner only (`403 FORBIDDEN` otherwise).
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /rates` | – | `{rates_as_of,status:"RATES_TO_REVIEW"|"REVIEWED",caveat,rate_set:{version,label}|null,values,builtin_values,fields:[{key,label,kind:"amount"|"fraction"|"fraction_map",group:"fno"|"equity_intraday"|"margin"}]}` |
+| `GET /rate-sets` | – | `{items:[RateSet]}` newest first |
+| `POST /rate-sets` | `{label,values,rates_as_of:"YYYY-MM-DD",note?}` | `201 RateSet` (a DRAFT) |
+| `PATCH /rate-sets/{id}` | `{label?,values?,rates_as_of?,note?}` — drafts only | `RateSet` |
+| `DELETE /rate-sets/{id}` | – drafts only | `204` |
+| `POST /rate-sets/{id}/activate` | `{reviewed: bool}` | `RateSet` (ACTIVE; the previous one becomes ARCHIVED) |
+| `POST /rate-sets/use-builtin` | – | the `GET /rates` meta, back on built-in rates |
+
+`RateSet` = `{id,version,label,status:"DRAFT"|"ACTIVE"|"ARCHIVED",reviewed,rates_as_of,note,values,created_at,activated_at}`.
+`values` shape: top-level F&O keys as strings (`"gst": "0.18"`), `equity_intraday: {key: "…"}`, `margin_pct: {"NIFTY": "0.10", "DEFAULT": "0.15"}`. Send only values that differ from `builtin_values`. All numbers are strings; never send a float.
+
+Screen behaviour (Settings → Charges and margin):
+- Show the rates in force with a clear banner: "Built-in placeholder rates" or "Rate set v3 — label", the as-of date, and the `status` (a warning style for `RATES_TO_REVIEW`, with the `caveat` text).
+- A form built from `fields`, grouped F&O / Equity intraday / Margin. Show each fraction also as a percent beside the input (display only; send the fraction string). Margin is an editable table of underlying → fraction with a required DEFAULT row. Highlight values that differ from `builtin_values`.
+- Flow: New rate set (prefilled from the values in force) → Save draft → Activate, with a confirm that says "These rates apply to every user from the next fill. Stored results keep the rates they were made with." and a checkbox "I checked these against the exchange and broker schedules" (sends `reviewed`).
+- History table of rate sets (version, label, status, as-of, activated). ACTIVE and ARCHIVED sets are read-only. A "Use built-in rates" button with a confirm.
+- Members see everything read-only.
+
 ## Track A tasks (Claude)
 
 | ID | Task |
@@ -151,7 +175,7 @@ Screen behaviour:
 | A-02 ✅ | Broker connections: per-user, credentials encrypted at rest, Connections API (list, create, test, connect, disconnect); `.env` keys become a fallback |
 | A-03 ✅ | Per-user ownership audit + owner/member roles (D95): every account, strategy, connection, alert setting scoped to its user; tests |
 | A-04 ✅ | Broker-neutral live stack (D92): runner/runtime/API use `LiveStack`; conformance kit; example broker in tests. **No Dhan/Zerodha-specific work**: add a broker later with `docs/24_ADDING_A_BROKER.md` |
-| A-05 | Charges and margin as stored, versioned settings per broker/segment; API |
+| A-05 ✅ | Charges and margin as stored, versioned rate sets (D97); API |
 | A-06 ✅ | Signal-source plug point (D96): strategy rules, webhook, Telegram reader all feed the same risk-checked order path |
 | A-07 | Strategy features: multi-leg options, trailing stop, partial exit, time rules, per-trade loss limit |
 | A-08 | Manual paper orders |

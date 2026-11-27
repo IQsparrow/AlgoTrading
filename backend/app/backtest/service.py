@@ -18,7 +18,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.backtest.costs import IN_EQUITY_INTRADAY_V1, CostModel
+from app.backtest.costs import IN_EQUITY_INTRADAY_V1, CostModel, equity_cost_model
 from app.backtest.metrics import compute_metrics
 from app.backtest.simulator import SimConfig, SimResult, SimulationError, TradeRecord, simulate
 from app.core.errors import AppError, NotFoundError, ValidationError
@@ -321,7 +321,7 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
             lots_override=params.lots,
         )
     else:
-        cost_model = COST_MODELS.get(params.cost_model_id)
+        cost_model = equity_cost_model(params.cost_model_id)
         if cost_model is None:
             raise ValidationError(
                 "unknown cost model",

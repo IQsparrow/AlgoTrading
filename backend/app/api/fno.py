@@ -18,7 +18,7 @@ from app.core.time import as_utc, now_utc, to_ist
 from app.db.base import get_db
 from app.db.models import Instrument, User
 from app.fno.catalog import upsert_synthetic_contracts
-from app.fno.rates import RATES_AS_OF, RATES_CAVEAT, RATES_STATUS, strike_step
+from app.fno.rates import FNO_RATES, strike_step
 from app.fno.series import load_continuous
 from app.fno.synthetic import SOURCE, contracts_between, synthetic_window
 from app.fno.underlyings import resolve_underlying
@@ -52,9 +52,9 @@ def list_expiries(
     return {
         "underlying": name,
         "data_source": SOURCE,
-        "rates_as_of": RATES_AS_OF.isoformat(),
-        "rates_status": RATES_STATUS,
-        "caveat": RATES_CAVEAT,
+        "rates_as_of": str(FNO_RATES["rates_as_of"]),
+        "rates_status": str(FNO_RATES["status"]),
+        "caveat": str(FNO_RATES["caveat"]),
         "expiries": [
             {
                 "expiry": spec.expiry.isoformat(),
@@ -100,8 +100,8 @@ def continuous(
         "timeframe": timeframe,
         "data_source": SOURCE,
         "adjustment": "prefix_consistent",
-        "rates_status": RATES_STATUS,
-        "caveat": RATES_CAVEAT,
+        "rates_status": str(FNO_RATES["status"]),
+        "caveat": str(FNO_RATES["caveat"]),
         "bars": [
             {
                 "ts": b.ts.isoformat(),
@@ -189,8 +189,8 @@ def live_option_chain(
         "atm_strike": str(chain.atm),
         "data_source": "flattrade_live",
         "iv_source": "market",
-        "rates_as_of": RATES_AS_OF.isoformat(),
-        "rates_status": RATES_STATUS,
-        "caveat": RATES_CAVEAT,
+        "rates_as_of": str(FNO_RATES["rates_as_of"]),
+        "rates_status": str(FNO_RATES["status"]),
+        "caveat": str(FNO_RATES["caveat"]),
         "rows": [row.to_json() for row in chain.rows],
     }

@@ -13,7 +13,7 @@ from typing import Literal
 
 from app.backtest.costs import CostBreakdown, Side
 from app.core.money import money
-from app.fno.rates import FNO_RATES, rate
+from app.fno.rates import FNO_RATES, rate, rate_set_tag
 
 ZERO = Decimal("0")
 Segment = Literal["FUT", "OPT"]
@@ -34,6 +34,7 @@ class FnOCostModel:
     sebi_rate: Decimal
     stamp_buy_rate: Decimal
     gst_rate: Decimal
+    rate_set: str = ""  # which owner rate set was in force; "" = built-in placeholders (D97)
 
     def leg(
         self, side: Side, turnover: Decimal, *, intrinsic: Decimal | None = None
@@ -65,7 +66,9 @@ class FnOCostModel:
         )
 
     def to_json(self) -> dict[str, str]:
+        tag = {"rate_set": self.rate_set} if self.rate_set else {}
         return {
+            **tag,
             "model_id": self.model_id,
             "segment": self.segment,
             "rates_as_of": self.rates_as_of,
@@ -100,6 +103,7 @@ def fno_cost_model(segment: Segment) -> FnOCostModel:
         sebi_rate=rate("sebi"),
         stamp_buy_rate=rate(stamp_key),
         gst_rate=rate("gst"),
+        rate_set=rate_set_tag(),
     )
 
 

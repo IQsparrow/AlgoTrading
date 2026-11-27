@@ -19,7 +19,8 @@ from sqlalchemy.orm import Session
 
 from app.alerts.events import kill_switch
 from app.alerts.service import notify
-from app.backtest.service import BLOCKING_FLAGS, COST_MODELS
+from app.backtest.costs import equity_cost_model
+from app.backtest.service import BLOCKING_FLAGS
 from app.backtest.simulator import SimConfig, SimulationError
 from app.core.errors import DuplicateOrder, NotFoundError, ValidationError
 from app.core.money import money
@@ -824,7 +825,7 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
 
         cost_model = fno_cost_model("OPT" if traded_segment == "OPT" else "FUT")
     else:
-        cost_model = COST_MODELS.get(dep.cost_model_id)
+        cost_model = equity_cost_model(dep.cost_model_id)
     if cost_model is None:
         raise ValidationError("unknown cost model", details={"cost_model": dep.cost_model_id})
 

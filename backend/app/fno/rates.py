@@ -9,8 +9,10 @@ been stored on a run.
 
 from __future__ import annotations
 
+import copy
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
+from typing import Any
 
 RATES_AS_OF = date(2026, 11, 25)
 RATES_STATUS = "RATES_TO_REVIEW"
@@ -35,6 +37,16 @@ FNO_RATES: dict[str, object] = {
     "stamp_buy_fut": "0.00002",
     "stamp_buy_opt": "0.00003",
     "gst": "0.18",
+    # Equity intraday (MIS) charges, the `in_equity_intraday_v1` model (D38).
+    "equity_intraday": {
+        "brokerage_rate": "0.0003",
+        "brokerage_cap": "20",
+        "stt_sell_rate": "0.00025",
+        "exchange_rate": "0.0000297",
+        "sebi_rate": "0.000001",
+        "stamp_buy_rate": "0.00003",
+        "gst_rate": "0.18",
+    },
     "margin_pct": {
         "NIFTY": "0.10",
         "BANKNIFTY": "0.12",
@@ -84,6 +96,171 @@ FNO_RATES: dict[str, object] = {
         "DEFAULT": "10",
     },
 }
+
+
+_BUILTIN: dict[str, object] = copy.deepcopy(FNO_RATES)
+
+# What an owner may change through a rate set (D97). Everything else in FNO_RATES shapes the
+# synthetic data and the contract calendar, so it stays in code.
+FRACTION_KEYS: tuple[tuple[str, str], ...] = (
+    ("stt_fut_sell", "STT on futures, sell side (fraction of contract value)"),
+    ("stt_opt_sell_premium", "STT on options, sell side (fraction of premium)"),
+    ("stt_opt_exercise_intrinsic", "STT on exercised options (fraction of intrinsic value)"),
+    ("exchange_fut", "Exchange transaction charge, futures (fraction)"),
+    ("exchange_opt", "Exchange transaction charge, options (fraction of premium)"),
+    ("sebi", "SEBI turnover fee (fraction)"),
+    ("stamp_buy_fut", "Stamp duty on futures, buy side (fraction)"),
+    ("stamp_buy_opt", "Stamp duty on options, buy side (fraction)"),
+    ("gst", "GST on brokerage, exchange and SEBI charges (fraction)"),
+)
+AMOUNT_KEYS: tuple[tuple[str, str], ...] = (
+    ("brokerage_flat_inr", "F&O brokerage per order (INR)"),
+    ("brokerage_cap_inr", "F&O brokerage cap per order (INR)"),
+)
+EQUITY_FRACTION_KEYS: tuple[tuple[str, str], ...] = (
+    ("brokerage_rate", "Equity intraday brokerage (fraction of turnover)"),
+    ("stt_sell_rate", "Equity intraday STT, sell side (fraction)"),
+    ("exchange_rate", "Equity exchange transaction charge (fraction)"),
+    ("sebi_rate", "Equity SEBI turnover fee (fraction)"),
+    ("stamp_buy_rate", "Equity stamp duty, buy side (fraction)"),
+    ("gst_rate", "Equity GST on brokerage, exchange and SEBI charges (fraction)"),
+)
+EQUITY_AMOUNT_KEYS: tuple[tuple[str, str], ...] = (
+    ("brokerage_cap", "Equity intraday brokerage cap per order (INR)"),
+)
+MAX_AMOUNT = Decimal("100000")
+REVIEWED = "REVIEWED"
+REVIEWED_CAVEAT = (
+    "Rates were entered and marked as reviewed by the server owner. They are still estimates: "
+    "check them against the current exchange and broker schedules."
+)
+
+
+def _decimal(value: object) -> Decimal | None:
+    if isinstance(value, bool | float):
+        return None  # floats are refused: pass a string (Decimal money rule)
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    return number if number.is_finite() else None
+
+
+def _check(
+    values: dict[str, Any],
+    fractions: tuple[tuple[str, str], ...],
+    amounts: tuple[tuple[str, str], ...],
+    prefix: str,
+    problems: list[str],
+) -> None:
+    known = {k for k, _ in fractions} | {k for k, _ in amounts}
+    for key in sorted(set(values) - known):
+        problems.append(f"{prefix}{key}: not an editable rate")
+    for key, _ in fractions:
+        if key in values:
+            number = _decimal(values[key])
+            if number is None or not Decimal(0) <= number <= Decimal(1):
+                problems.append(f"{prefix}{key}: must be a fraction from 0 to 1, as a string")
+    for key, _ in amounts:
+        if key in values:
+            number = _decimal(values[key])
+            if number is None or not Decimal(0) <= number <= MAX_AMOUNT:
+                problems.append(f"{prefix}{key}: must be an amount from 0 to {MAX_AMOUNT}")
+
+
+def rate_set_problems(values: dict[str, Any]) -> list[str]:
+    """Why a rate set's values are not acceptable. An empty list means they are."""
+    problems: list[str] = []
+    top = {k: v for k, v in values.items() if k not in ("margin_pct", "equity_intraday")}
+    _check(top, FRACTION_KEYS, AMOUNT_KEYS, "", problems)
+    equity = values.get("equity_intraday", {})
+    if not isinstance(equity, dict):
+        problems.append("equity_intraday: must be a map")
+    else:
+        _check(equity, EQUITY_FRACTION_KEYS, EQUITY_AMOUNT_KEYS, "equity_intraday.", problems)
+    margin = values.get("margin_pct")
+    if margin is not None:
+        if not isinstance(margin, dict) or "DEFAULT" not in margin:
+            problems.append("margin_pct: must be a map with a DEFAULT entry")
+        else:
+            for name, raw in margin.items():
+                number = _decimal(raw)
+                ok_name = isinstance(name, str) and 0 < len(name) <= 32 and name == name.upper()
+                if not ok_name:
+                    problems.append(f"margin_pct.{name}: underlying names are upper case")
+                if number is None or not Decimal(0) < number <= Decimal(1):
+                    problems.append(f"margin_pct.{name}: must be a fraction above 0, up to 1")
+    return problems
+
+
+def editable_values(source: dict[str, object] | None = None) -> dict[str, Any]:
+    """The editable part of the rates in force (or of `source`), as plain strings."""
+    data = FNO_RATES if source is None else source
+    out: dict[str, Any] = {k: str(data[k]) for k, _ in (*FRACTION_KEYS, *AMOUNT_KEYS)}
+    equity = data["equity_intraday"]
+    margin = data["margin_pct"]
+    assert isinstance(equity, dict) and isinstance(margin, dict)
+    out["equity_intraday"] = {k: str(v) for k, v in equity.items()}
+    out["margin_pct"] = {k: str(v) for k, v in margin.items()}
+    return out
+
+
+def builtin_values() -> dict[str, Any]:
+    return editable_values(_BUILTIN)
+
+
+def apply_rate_set(
+    values: dict[str, Any] | None,
+    *,
+    version: int | None = None,
+    label: str = "",
+    as_of: str | None = None,
+    reviewed: bool = False,
+) -> None:
+    """Put a rate set in force for this process, or the built-in placeholders with `None`.
+
+    `FNO_RATES` is changed in place so every reader sees the new rates at once. One backend
+    process serves the app (D80), so there is one set of rates in force at a time."""
+    fresh = copy.deepcopy(_BUILTIN)
+    if values is not None:
+        problems = rate_set_problems(values)
+        if problems:
+            raise ValueError("; ".join(problems))
+        for key, value in values.items():
+            if key == "equity_intraday":
+                table = fresh["equity_intraday"]
+                assert isinstance(table, dict)
+                table.update({k: str(v) for k, v in value.items()})
+            elif key == "margin_pct":
+                fresh["margin_pct"] = {k: str(v) for k, v in value.items()}
+            else:
+                fresh[key] = str(value)
+        fresh["rates_as_of"] = as_of or RATES_AS_OF.isoformat()
+        fresh["status"] = REVIEWED if reviewed else RATES_STATUS
+        fresh["caveat"] = REVIEWED_CAVEAT if reviewed else RATES_CAVEAT
+        fresh["rate_set"] = {"version": version, "label": label}
+    FNO_RATES.clear()
+    FNO_RATES.update(fresh)
+
+
+def rates_meta() -> dict[str, Any]:
+    """Which rates are in force and how far they can be trusted. Shown wherever costs are."""
+    rate_set = FNO_RATES.get("rate_set")
+    return {
+        "rates_as_of": str(FNO_RATES["rates_as_of"]),
+        "status": str(FNO_RATES["status"]),
+        "caveat": str(FNO_RATES["caveat"]),
+        "rate_set": rate_set if isinstance(rate_set, dict) else None,
+    }
+
+
+def rate_set_tag() -> str:
+    """"" for the built-in placeholders, else a short tag stored with every cost and margin
+    model so a result shows which rates produced it."""
+    rate_set = FNO_RATES.get("rate_set")
+    if not isinstance(rate_set, dict):
+        return ""
+    return f"v{rate_set['version']} {rate_set['label']}".strip()
 
 
 def _table(key: str) -> dict[str, object]:

@@ -469,3 +469,25 @@ class ExternalSignal(UUIDMixin, TimestampMixin, Base):
     bar_ts: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     note: Mapped[str] = mapped_column(String(200), default="")
     dedupe_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class RateSet(UUIDMixin, TimestampMixin, Base):
+    """A versioned set of charge and margin rates entered by the server owner (D97).
+
+    DRAFT can be edited. ACTIVE is in force and can no longer be edited; ARCHIVED was in force
+    before. To change active rates, create a new set and activate it, so every stored result
+    keeps pointing at the exact rates that produced it."""
+
+    __tablename__ = "rate_sets"
+    __table_args__ = (
+        CheckConstraint("status IN ('DRAFT', 'ACTIVE', 'ARCHIVED')", name="ck_rate_set_status"),
+    )
+    version: Mapped[int] = mapped_column(Integer, unique=True)
+    label: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="DRAFT")
+    reviewed: Mapped[bool] = mapped_column(Boolean, default=False)
+    rates_as_of: Mapped[date] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(String(500), default="")
+    values: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

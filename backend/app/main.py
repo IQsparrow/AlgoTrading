@@ -27,6 +27,7 @@ from app.api import (
     instruments,
     live,
     paper,
+    rates,
     signals,
     strategies,
     system,
@@ -48,6 +49,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         from app.db.base import SessionLocal
 
         assert_production_ready(settings, SessionLocal)
+    _load_rates()
     if not settings.live_runner_enabled:
         yield
         return
@@ -69,6 +71,21 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         stop.set()
         await asyncio.gather(*tasks, return_exceptions=True)
         runtime.runner.release_lock()
+
+
+def _load_rates() -> None:
+    """Put the owner's active rate set in force (D97). A database that is not ready yet (first
+    start before migrations) leaves the built-in rates in place."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.db.base import SessionLocal
+    from app.fno import rate_sets
+
+    try:
+        with SessionLocal() as db:
+            rate_sets.load_active(db)
+    except SQLAlchemyError:
+        logging.getLogger(__name__).warning("rate sets not loaded; using built-in rates")
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
@@ -106,6 +123,7 @@ app.include_router(live.router, prefix="/api/v1")
 app.include_router(strategies.router, prefix="/api/v1")
 app.include_router(backtests.router, prefix="/api/v1")
 app.include_router(paper.router, prefix="/api/v1")
+app.include_router(rates.router, prefix="/api/v1")
 app.include_router(signals.router, prefix="/api/v1")
 app.include_router(fno.router, prefix="/api/v1")
 app.include_router(broker.router, prefix="/api/v1")

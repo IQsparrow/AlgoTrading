@@ -62,6 +62,7 @@ class CostModel:
     sebi_rate: Decimal  # SEBI turnover fee, both sides
     stamp_buy_rate: Decimal  # stamp duty, buy side only (intraday)
     gst_rate: Decimal  # GST on brokerage + exchange + SEBI fee
+    rate_set: str = ""  # which owner rate set was in force; "" = built-in rates (D97)
 
     def leg(self, side: Side, turnover: Decimal) -> CostBreakdown:
         brokerage = money(min(turnover * self.brokerage_rate, self.brokerage_cap))
@@ -80,7 +81,9 @@ class CostModel:
         )
 
     def to_json(self) -> dict[str, str]:
+        tag = {"rate_set": self.rate_set} if self.rate_set else {}
         return {
+            **tag,
             "model_id": self.model_id,
             "brokerage_rate": str(self.brokerage_rate),
             "brokerage_cap": str(self.brokerage_cap),
@@ -104,3 +107,24 @@ IN_EQUITY_INTRADAY_V1 = CostModel(
 )
 
 DEFAULT_COST_MODEL = IN_EQUITY_INTRADAY_V1
+
+
+def equity_cost_model(model_id: str) -> CostModel | None:
+    """The equity model with the rates in force now (D97), or None for an unknown id."""
+    if model_id != IN_EQUITY_INTRADAY_V1.model_id:
+        return None
+    from app.fno.rates import FNO_RATES, rate_set_tag
+
+    table = FNO_RATES["equity_intraday"]
+    assert isinstance(table, dict)
+    return CostModel(
+        model_id=model_id,
+        brokerage_rate=Decimal(str(table["brokerage_rate"])),
+        brokerage_cap=Decimal(str(table["brokerage_cap"])),
+        stt_sell_rate=Decimal(str(table["stt_sell_rate"])),
+        exchange_rate=Decimal(str(table["exchange_rate"])),
+        sebi_rate=Decimal(str(table["sebi_rate"])),
+        stamp_buy_rate=Decimal(str(table["stamp_buy_rate"])),
+        gst_rate=Decimal(str(table["gst_rate"])),
+        rate_set=rate_set_tag(),
+    )
