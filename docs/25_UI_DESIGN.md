@@ -1,5 +1,7 @@
 # 25 — UI Design (final, whole app)
 
+**Status: approved by the owner on 2026-11-28, including the Midnight theme (section 4).** Changes to this design go through a change request in `docs/00_VISION.md` §6.
+
 This is the design every screen follows. Visual reference: the design canvas "Algo Platform UI Design" (link in `CONTINUE_HERE.md`). Where the canvas and this file differ, this file wins. API contracts are in `docs/22_WEEKEND_TRACKS.md`.
 
 ## 1. Design principles
