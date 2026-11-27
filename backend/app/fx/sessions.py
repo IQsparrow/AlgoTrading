@@ -71,7 +71,8 @@ def active_sessions(ts: datetime) -> list[str]:
 
 
 def rollovers_between(start: datetime, end: datetime) -> list[date]:
-    """Trading days whose 17:00 New York rollover falls in (start, end]: one per night held."""
+    """Trading days whose 17:00 New York rollover falls strictly between the two times: one per
+    night held. A position opened or closed exactly at the rollover does not hold through it."""
     if end <= start:
         return []
     days: list[date] = []
@@ -79,7 +80,7 @@ def rollovers_between(start: datetime, end: datetime) -> list[date]:
     last = _ny(end).date()
     while day <= last:
         moment = NEW_YORK.localize(datetime.combine(day, ROLLOVER))
-        if start < moment <= end and day.weekday() < 5:
+        if start < moment < end and day.weekday() < 5:
             days.append(day)
         day += timedelta(days=1)
     return days

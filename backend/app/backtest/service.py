@@ -84,6 +84,7 @@ class BacktestParams:
     cost_model_id: str
     contract_mode: str = "specific"
     lots: int | None = None
+    fx: dict[str, Any] | None = None  # Forex run options (account currency, leverage, costs)
 
 
 def _jsonable(value: Any) -> Any:
@@ -240,9 +241,15 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
     instrument = db.get(Instrument, params.instrument_id)
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": params.instrument_id})
-    from app.fx.pairs import refuse_trading
+    from app.fx.pairs import is_fx, refuse_fx_only_rules
 
-    refuse_trading(instrument, "a backtest")
+    if is_fx(instrument):
+        from app.fx.backtest_service import run_fx_backtest
+
+        return run_fx_backtest(db, user, params, version, dsl, instrument)
+    if params.fx is not None:
+        raise ValidationError("Forex options were sent for an instrument that is not a pair")
+    refuse_fx_only_rules(instrument, dsl.context.market_sessions)
     from app.options.run import bars_from_rows, pricer_for, underlying_rows
 
     try:

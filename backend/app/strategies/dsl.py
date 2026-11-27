@@ -32,6 +32,8 @@ DSL_SCHEMA_VERSION = "1.0"
 DSL_SCHEMA_VERSION_SHORTS = "1.1"
 DSL_SCHEMA_VERSION_OPTIONS = "1.2"
 DSL_SCHEMA_VERSION_TIME_EXIT = "1.3"
+DSL_SCHEMA_VERSION_FX_SESSIONS = "1.4"
+MarketSession = Literal["sydney", "tokyo", "london", "new_york"]
 MAX_GROUP_DEPTH = 4
 MAX_CONDITIONS_PER_GROUP = 20
 MAX_INDICATORS = 12
@@ -101,6 +103,17 @@ class Context(StrictModel):
     timeframe: Timeframe
     session_filter: SessionFilter | None = None
     exit_time: HHMM | None = None
+    # Forex only (v1.4): entries are decided only while one of these centres is in business
+    # hours. Exits are not filtered.
+    market_sessions: list[MarketSession] | None = Field(default=None, min_length=1, max_length=4)
+
+    @model_validator(mode="after")
+    def _sessions_unique(self) -> Context:
+        if self.market_sessions is not None and len(set(self.market_sessions)) != len(
+            self.market_sessions
+        ):
+            raise ValueError("market_sessions must not repeat a session")
+        return self
 
     @model_validator(mode="after")
     def _exit_after_session_start(self) -> Context:
@@ -206,9 +219,10 @@ class OptionSelector(StrictModel):
 
 class StrategyDSL(StrictModel):
     """v1.0 is long-only. v1.1 adds shorts. v1.2 adds an option selector. v1.3 adds a time exit
-    (and may use shorts and the option selector). Older documents stay valid."""
+    (and may use shorts and the option selector). v1.4 adds Forex market sessions (and may use
+    everything before it). Older documents stay valid."""
 
-    dsl_schema_version: Literal["1.0", "1.1", "1.2", "1.3"]
+    dsl_schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4"]
     meta: Meta
     context: Context
     indicators: list[IndicatorSpec] = Field(default_factory=list, max_length=MAX_INDICATORS)
@@ -228,11 +242,13 @@ class StrategyDSL(StrictModel):
             )
         if (self.short_entry is None) != (self.short_exit is None):
             raise ValueError("short_entry and short_exit must both be set")
-        if self.option is not None and self.dsl_schema_version not in ("1.2", "1.3"):
+        if self.option is not None and self.dsl_schema_version not in ("1.2", "1.3", "1.4"):
             raise ValueError(
                 "option selector requires dsl_schema_version 1.2; stored 1.0 and 1.1 documents "
                 "stay unchanged"
             )
-        if self.context.exit_time is not None and self.dsl_schema_version != "1.3":
+        if self.context.exit_time is not None and self.dsl_schema_version not in ("1.3", "1.4"):
             raise ValueError("exit_time requires dsl_schema_version 1.3")
+        if self.context.market_sessions is not None and self.dsl_schema_version != "1.4":
+            raise ValueError("market_sessions requires dsl_schema_version 1.4")
         return self

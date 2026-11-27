@@ -510,7 +510,7 @@ def test_backtests_and_paper_trading_on_a_pair_are_refused_for_now(client, auth_
         },
         headers=auth_headers,
     )
-    assert deploy.status_code == 422 and deploy.json()["error"]["code"] == "FOREX_NOT_READY"
+    assert deploy.status_code == 422 and deploy.json()["error"]["code"] == "FOREX_NOT_AVAILABLE"
     from app.fx.pairs import ForexNotReady, refuse_trading
 
     with pytest.raises(ForexNotReady):

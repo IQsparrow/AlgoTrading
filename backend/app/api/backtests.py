@@ -33,6 +33,9 @@ class BacktestCreate(BaseModel):
     cost_model: str = "in_equity_intraday_v1"
     contract_mode: str = "specific"
     lots: int | None = Field(default=None, ge=1, le=100000)
+    # Forex pairs only: {account_currency, leverage, max_lots, flatten_before_weekend,
+    # stop_out_level, cost_model:{...}}. Numbers as strings.
+    fx: dict[str, Any] | None = None
 
 
 def _run_out(run: BacktestRun) -> dict[str, Any]:
@@ -81,6 +84,7 @@ def create_backtest(
             cost_model_id=body.cost_model,
             contract_mode=body.contract_mode,
             lots=body.lots,
+            fx=body.fx,
         ),
     )
     return _run_out(run)

@@ -220,7 +220,7 @@ UI-01 is accepted (`d5ff2a4`). Left from its report, to do in the tasks named: o
 - UI: show "This account already runs a deployment on this instrument" with a link that selects it.
 
 ### B-24 Forex workspace — API contract, part 1 (A-12 done for P2.1 and P2.3, D104)
-Forex is **simulation only** and lives in its own workspace with a `GLOBAL-SIM` badge (docs/17). Backtests and paper trading on a pair are refused with `FOREX_NOT_READY` until P2.5; build charts, the pair list and the two calculators now.
+Forex is **simulation only** and lives in its own workspace with a `GLOBAL-SIM` badge (docs/17). Forex **backtests work** (part 2 below). Forex **paper trading is not part of this platform** (D105): a paper deployment on a pair is refused with `FOREX_NOT_AVAILABLE`, so never offer a pair in the Deployments screen.
 
 | Route | Who | Returns |
 |---|---|---|
@@ -241,6 +241,19 @@ Forex is **simulation only** and lives in its own workspace with a `GLOBAL-SIM` 
 - `POST /fx/estimate-costs` body `{instrument_id, side:"BUY"|"SELL", lots, entry_ts, exit_ts, account_currency, model:{spread_pips?, slippage_pips?, commission_per_lot?, commission_currency?, swap_long_pips?, swap_short_pips?, max_spread_pips?}}`. Response `{symbol, account_currency, spread_pips_used, costs:{spread, slippage, commission, swap, nights, charged, total}, model, model_hash}`. `swap` negative means a credit.
 - UI rules: a separate **Forex** group in the sidebar; the `GLOBAL-SIM` badge replaces the PAPER badge inside it; every figure from `fx_synthetic` data is labelled SYNTHETIC; say "Simulation only. No orders are sent to any broker."
 
+### B-24 Forex workspace — API contract, part 2: backtests and strategy sessions (D105)
+- **Run:** the normal `POST /api/v1/backtests` with a pair's `instrument_id` and an optional `fx` object: `{account_currency:"USD", leverage:"30", max_lots?, flatten_before_weekend:false, stop_out_level:"0.5", cost_model:{spread_pips?, slippage_pips?, commission_per_lot?, commission_currency?, swap_long_pips?, swap_short_pips?, max_spread_pips?}}`. Numbers **as strings**. `slippage_bps`, `cost_model`, `contract_mode` and `lots` are ignored for a pair. Sending `fx` for an Indian instrument is a 422.
+- **Result:** the same routes and shape as an Indian run. Differences to render:
+  - `config`: `symbol, account_currency, leverage, max_lots, flatten_before_weekend, stop_out_level, pip_size, contract_size, sizing_note`. All money in the result is in `account_currency`: show that code, never ₹ by default.
+  - `cost_model`: the Forex fields plus `model_id:"fx_sim_v1"` and `model_hash`.
+  - `costs_itemized`: `{commission, swap, total, spread, slippage, total_with_spread}`. `total` (commission + swap) is what was charged on top of the fills and equals `metrics.total_costs`. `spread` and `slippage` are already inside the fill prices: show them as "included in fills". A negative `swap` is a credit.
+  - `data_snapshot.data_source`: label the whole result SYNTHETIC when it is `fx_synthetic`.
+  - `GET /backtests/{id}/trades`: `qty` is units of the base currency; show lots = qty / 100000 (2 decimals). Per-trade Forex costs are under `costs_json.fx` if that route returns it; otherwise use the report trades.
+  - Exit reasons add `closed before the weekend`, `stop out: equity below the margin level` and `end of test`.
+- **Sizing in the rules means, for a pair:** `fixed_qty` = lots; `percent_capital` = position value as a percent of equity (100 = unleveraged); `risk_per_trade` = percent of equity lost at the stop. Show `config.sizing_note` near the size.
+- **Strategy rules, schema version 1.4:** `context.market_sessions`: a list from `sydney, tokyo, london, new_york`; entries are decided only while one of them is in business hours. It requires `dsl_schema_version: "1.4"`. A strategy that uses it is refused on an Indian instrument. The form editor must keep the field when it syncs with the JSON, and should offer it only in the Forex workspace.
+- **Errors to show as they come:** `BACKTEST_REFUSED` "no rate to convert X to Y" (the account currency cannot be reached from the stored pairs); the data-quality refusal is the same as for Indian runs.
+
 ## Track A tasks (Claude)
 
 | ID | Task |
@@ -256,7 +269,7 @@ Forex is **simulation only** and lives in its own workspace with a `GLOBAL-SIM` 
 | A-09 | Telegram signal reader v1 (paper only) |
 | A-10 ✅ | AI framework (provider contract, encrypted key, logging, budget) + AI-1 idea → DSL draft with validator repair loop + AI-2 explain backtest (`docs/09` §5) |
 | A-11 | Backtest extras: real premiums when present, parameter sweep, compare |
-| A-12 | Forex simulation P2.1–P2.3 (P2.1 and P2.3 done, D104; P2.2 is frontend) |
+| A-12 | Forex simulation: P2.1, P2.3, P2.4 and the backtest half of P2.5 done (D104, D105). Paper trading dropped (D105). P2.2 and P2.6 are frontend (B-24) |
 | A-13 | Strategy-import plug point (for later bot analysis) |
 
 ## Monday (owner)

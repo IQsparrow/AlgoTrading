@@ -67,16 +67,25 @@ def is_fx(instrument: Instrument) -> bool:
 
 
 class ForexNotReady(ValidationError):
-    code = "FOREX_NOT_READY"
+    code = "FOREX_NOT_AVAILABLE"
 
 
 def refuse_trading(instrument: Instrument, what: str) -> None:
-    """Forex backtests and paper trading need the spread-aware fill and cost path (docs/17
-    P2.5). Until that exists they are refused, so Indian costs are never applied to a pair."""
+    """Forex paper trading is not part of this platform (D105): a broker's demo account does
+    that job. Refused, so Indian fills and charges are never applied to a pair."""
     if is_fx(instrument):
         raise ForexNotReady(
-            f"{what} for Forex pairs is not built yet (docs/17 step P2.5); "
-            "charts, data and the size calculator are available"
+            f"{what} is not available for Forex pairs; use a backtest here, "
+            "or a broker's demo account to practise on live prices"
+        )
+
+
+def refuse_fx_only_rules(instrument: Instrument, market_sessions: object) -> None:
+    """Forex market sessions mean nothing on an Indian instrument: refuse, never ignore."""
+    if market_sessions and not is_fx(instrument):
+        raise ValidationError(
+            "this strategy uses Forex market sessions; run it on a Forex pair",
+            details={"market_sessions": market_sessions},
         )
 
 

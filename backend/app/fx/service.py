@@ -158,9 +158,7 @@ def clear_bars(db: Session, instrument_id: str) -> int:
     used = db.scalar(select(func.count(Order.id)).where(Order.instrument_id == instrument.id))
     if int(used or 0) > 0:
         raise ValidationError("this pair has orders; its bars cannot be cleared")
-    removed = db.scalar(
-        select(func.count(Candle.id)).where(Candle.instrument_id == instrument.id)
-    )
+    removed = db.scalar(select(func.count(Candle.id)).where(Candle.instrument_id == instrument.id))
     db.execute(delete(Candle).where(Candle.instrument_id == instrument.id))
     instrument.data_source = ""
     db.commit()
