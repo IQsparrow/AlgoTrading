@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_owner
 from app.core.time import now_utc
 from app.db.base import get_db
 from app.db.models import User
@@ -33,7 +33,7 @@ def get_global_kill(
 @router.put("/kill-switch")
 def put_global_kill(
     body: GlobalKillBody,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     return {"enabled": set_global_kill(db, user, body.enabled, now_utc())}

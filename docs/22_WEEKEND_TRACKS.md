@@ -71,6 +71,7 @@ Agent for all: `frontend-dev`. Skill: `ui-component`. Read `docs/16_CHART_INTERA
 | B-22 | Signal sources and manual paper orders | A-06, A-08 API |
 | B-23 | AI assistant panel | **Ready** — contract below |
 | B-24 | Forex workspace | A-12 API |
+| B-25 | Users and account screen | **Ready** — `GET /auth/me` → `{id,email,role}`; `POST /auth/password` `{current_password,new_password}` → 204; owner only: `GET /users` → `{items:[{id,email,role,is_active,created_at}]}`, `POST /users` `{email,password (≥12 chars),role?}`, `PATCH /users/{id}` `{role?,is_active?,password?}`. Hide owner-only controls (ingest, global kill switch write, test alert, live broker login/logout, Set live, Users) when `role` is `member`; a `403 FORBIDDEN` means owner only |
 
 ### B-20 Connections screen — API contract (A-01/A-02 done, D90/D91)
 
@@ -127,7 +128,7 @@ Screens:
 |---|---|
 | A-01 ✅ | Broker contract (`app/brokers`): one interface, capability list, registry; Flattrade moved behind it with no behaviour change |
 | A-02 ✅ | Broker connections: per-user, credentials encrypted at rest, Connections API (list, create, test, connect, disconnect); `.env` keys become a fallback |
-| A-03 | Per-user ownership audit: every account, strategy, connection, alert setting scoped to its user; tests |
+| A-03 ✅ | Per-user ownership audit + owner/member roles (D95): every account, strategy, connection, alert setting scoped to its user; tests |
 | A-04 ✅ | Broker-neutral live stack (D92): runner/runtime/API use `LiveStack`; conformance kit; example broker in tests. **No Dhan/Zerodha-specific work**: add a broker later with `docs/24_ADDING_A_BROKER.md` |
 | A-05 | Charges and margin as stored, versioned settings per broker/segment; API |
 | A-06 | Signal-source plug point: strategy rules, webhook, Telegram reader all feed the same risk-checked order path |

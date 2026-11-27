@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends
 
 from app.alerts.events import check_alert
 from app.alerts.service import get_alerts
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_owner
 from app.core.config import get_settings
 from app.db.models import User
 
@@ -28,7 +28,7 @@ def alert_status(user: User = Depends(get_current_user)) -> dict[str, Any]:
 
 
 @router.post("/test")
-def send_test_alert(user: User = Depends(get_current_user)) -> dict[str, Any]:
+def send_test_alert(user: User = Depends(require_owner)) -> dict[str, Any]:
     """Send one test alert on every configured channel and report each result."""
     del user
     service = get_alerts()

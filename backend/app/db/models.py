@@ -32,10 +32,19 @@ MONEY = Numeric(20, 6)  # Decimal money — never float (D8)
 VOLUME = Numeric(24, 6)  # Traded quantity / open interest
 
 
+ROLE_OWNER = "owner"
+ROLE_MEMBER = "member"
+ROLES = (ROLE_OWNER, ROLE_MEMBER)
+
+
 class User(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint("role IN ('owner', 'member')", name="ck_users_role"),)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+    # owner: runs this server (live feed, ingest, global kill switch, users). member: own data only.
+    role: Mapped[str] = mapped_column(String(16), default="member")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     accounts: Mapped[list[Account]] = relationship(back_populates="user")
 
 

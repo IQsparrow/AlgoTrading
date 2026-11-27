@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_owner
 from app.core.errors import NotFoundError
 from app.core.time import as_utc
 from app.data.registry import get_adapter
@@ -60,7 +60,7 @@ def _iso(dt: datetime) -> str:
 @router.post("")
 def start_ingest(
     body: IngestRequest,
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_owner),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     instrument = db.get(Instrument, body.instrument_id)

@@ -29,6 +29,7 @@ from app.api import (
     paper,
     strategies,
     system,
+    users,
 )
 from app.core.config import get_settings
 from app.core.errors import AppError
@@ -108,6 +109,7 @@ app.include_router(fno.router, prefix="/api/v1")
 app.include_router(broker.router, prefix="/api/v1")
 app.include_router(brokers.router, prefix="/api/v1")
 app.include_router(system.router, prefix="/api/v1")
+app.include_router(users.router, prefix="/api/v1")
 
 
 @app.get("/")

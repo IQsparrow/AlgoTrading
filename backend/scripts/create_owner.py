@@ -17,12 +17,9 @@ from collections.abc import Callable
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.security import hash_password
+from app.core.security import MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH, hash_password
 from app.db.base import SessionLocal
-from app.db.models import User
-
-MIN_PASSWORD_LENGTH = 12
-MAX_PASSWORD_BYTES = 72  # bcrypt uses at most 72 bytes
+from app.db.models import ROLE_OWNER, User
 
 
 class OwnerError(Exception):
@@ -51,7 +48,7 @@ def set_owner(db: Session, email: str, password: str, *, reset: bool) -> str:
         user.password_hash = hash_password(password)
         db.commit()
         return "reset"
-    db.add(User(email=email, password_hash=hash_password(password)))
+    db.add(User(email=email, password_hash=hash_password(password), role=ROLE_OWNER))
     db.commit()
     return "created"
 

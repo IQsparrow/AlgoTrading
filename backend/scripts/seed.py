@@ -64,7 +64,9 @@ def main() -> None:
     db = SessionLocal()
     try:
         if db.query(User).count() == 0:
-            user = User(email="owner@local", password_hash=hash_password("changeme"))
+            user = User(
+                email="owner@local", password_hash=hash_password("changeme"), role="owner"
+            )
             db.add(user)
             db.flush()
 

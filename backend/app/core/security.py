@@ -16,6 +16,19 @@ settings = get_settings()
 _pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
+MIN_PASSWORD_LENGTH = 12
+MAX_PASSWORD_BYTES = 72  # bcrypt uses at most 72 bytes
+
+
+def password_problem(password: str) -> str | None:
+    """Why a new password is not acceptable, or None."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"the password must be at least {MIN_PASSWORD_LENGTH} characters"
+    if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        return f"the password must be at most {MAX_PASSWORD_BYTES} bytes"
+    return None
+
+
 def hash_password(password: str) -> str:
     return _pwd.hash(password)
 

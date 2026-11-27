@@ -43,6 +43,13 @@ class AuthError(AppError):
     http_status = 401
 
 
+class Forbidden(AppError):
+    """Signed in, but this action belongs to the server owner."""
+
+    code = "FORBIDDEN"
+    http_status = 403
+
+
 class RiskRejected(AppError):
     code = "RISK_REJECTED"
     http_status = 409

@@ -14,9 +14,9 @@ from sqlalchemy.orm import Session
 from app.brokers import crypto, registry
 from app.brokers.contract import BrokerCredentials, BrokerDescriptor, CheckResult
 from app.core.config import get_settings
-from app.core.errors import NotFoundError, ValidationError
+from app.core.errors import Forbidden, NotFoundError, ValidationError
 from app.core.time import now_utc
-from app.db.models import BrokerConnection, User
+from app.db.models import ROLE_OWNER, BrokerConnection, User
 
 MAX_LABEL = 64
 MAX_VALUE = 2000
@@ -172,8 +172,11 @@ def delete_connection(db: Session, user: User, connection_id: str) -> None:
 
 
 def set_live(db: Session, user: User, connection_id: str, live: bool) -> BrokerConnection:
-    """At most one live connection per user."""
+    """At most one live connection per user. Only an owner's connection can be live, because
+    the live feed is shared by the whole server (D80, D95)."""
     connection = get_connection(db, user, connection_id)
+    if live and user.role != ROLE_OWNER:
+        raise Forbidden("only the server owner can choose the live market-data connection")
     if live:
         for other in list_connections(db, user):
             if other.id != connection.id and other.is_live:
@@ -203,10 +206,16 @@ def check_connection(db: Session, user: User, connection_id: str) -> CheckResult
 
 def live_connection(db: Session) -> BrokerConnection | None:
     """The connection that feeds the live runner. One feed per backend process (D80), so with
-    several users the most recently chosen live connection wins."""
+    several owners the most recently chosen live connection wins. A member's or an inactive
+    user's connection never feeds it."""
     return db.scalar(
         select(BrokerConnection)
-        .where(BrokerConnection.is_live.is_(True))
+        .join(User, User.id == BrokerConnection.user_id)
+        .where(
+            BrokerConnection.is_live.is_(True),
+            User.role == ROLE_OWNER,
+            User.is_active.is_(True),
+        )
         .order_by(BrokerConnection.live_since.desc())
         .limit(1)
     )

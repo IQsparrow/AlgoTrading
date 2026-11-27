@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_owner
 from app.brokers import service as connections
 from app.core.config import get_settings
 from app.core.errors import AppError, ValidationError
@@ -33,7 +33,7 @@ router = APIRouter(prefix="/broker", tags=["broker"])
 @router.get("/live/login-url")
 @router.get("/flattrade/login-url")
 def login_url(
-    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    user: User = Depends(require_owner), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     """Login URL of the live broker connection, or of the .env keys when none is live."""
     del user
@@ -112,7 +112,7 @@ def status(user: User = Depends(get_current_user)) -> dict[str, Any]:
 def diagnostics(
     instrument_token: str = Query(min_length=1, max_length=20),
     exch: str = Query(default="NFO", max_length=8),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_owner),
 ) -> dict[str, Any]:
     """Read-only check for the real-login checklist (docs/20 section 7). Two documented market-data
     calls; the raw timestamps are returned so the time zone can be judged. Never the session."""
@@ -126,7 +126,7 @@ def diagnostics(
 
 @router.post("/live/logout")
 @router.post("/flattrade/logout")
-def logout(user: User = Depends(get_current_user)) -> dict[str, Any]:
+def logout(user: User = Depends(require_owner)) -> dict[str, Any]:
     del user
     get_runtime().sessions.clear()
     return {"connected": False}

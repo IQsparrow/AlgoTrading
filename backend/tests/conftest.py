@@ -64,7 +64,7 @@ def client(session_factory) -> Iterator[TestClient]:
 
 @pytest.fixture
 def user(db: Session) -> User:
-    u = User(email="tester@local", password_hash="not-used-in-these-tests")
+    u = User(email="tester@local", password_hash="not-used-in-these-tests", role="owner")
     db.add(u)
     db.commit()
     db.refresh(u)
