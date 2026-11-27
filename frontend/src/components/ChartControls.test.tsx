@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Toolbar } from "./Toolbar";
 import { ReplayBar } from "./ReplayBar";
 import { IndicatorBar } from "./IndicatorBar";
@@ -67,6 +67,10 @@ describe("Indicators and Chart context", () => {
 });
 
 describe("Watchlist states", () => {
+  beforeEach(() => {
+    window.localStorage.setItem("algo.watchlists.v1", JSON.stringify({ version: 1, seeded: true, activeId: "l1", lists: [{ id: "l1", name: "My watchlist", items: [] }] }));
+  });
+  afterEach(() => window.localStorage.clear());
   it("keeps search, segment selection and instrument selection", async () => {
     vi.useFakeTimers(); const select = vi.fn();
     const item = { id: "nifty", symbol: "NIFTY 50", name: "Nifty index", segment: "IDX", data_source: "synthetic" };
@@ -74,7 +78,7 @@ describe("Watchlist states", () => {
     render(<Watchlist selectedId="nifty" onSelect={select} />);
     expect(screen.getByLabelText("Loading instruments")).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(0));
-    fireEvent.click(screen.getByRole("button", { name: /NIFTY 50/ })); expect(select).toHaveBeenCalledWith(item);
+    fireEvent.click(screen.getByRole("button", { name: /^NIFTY 50/ })); expect(select).toHaveBeenCalledWith(item);
     fireEvent.change(screen.getByLabelText("Search instruments"), { target: { value: "NIFTY" } });
     await act(() => vi.advanceTimersByTimeAsync(250));
     expect(vi.mocked(apiRequest).mock.calls.some(([path]) => String(path).includes("NIFTY"))).toBe(true);

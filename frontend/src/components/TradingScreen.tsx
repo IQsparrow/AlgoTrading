@@ -79,6 +79,7 @@ function fetchCandles(
 
 export function TradingScreen({ role = null }: { role?: string | null }) {
   const [watchlistOpen, setWatchlistOpen] = useState(true);
+  const [searchSignal, setSearchSignal] = useState(0);
   const [contextOpen, setContextOpen] = useState(false);
   const [instrument, setInstrument] = useState<Instrument | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>("1d");
@@ -533,14 +534,14 @@ export function TradingScreen({ role = null }: { role?: string | null }) {
 
   return (
     <div className={`trading chart-screen ${watchlistOpen ? "watchlist-open" : ""} ${contextOpen ? "context-open" : ""}`}>
-      <div className="chart-watchlist"><Watchlist selectedId={instrumentId} onSelect={selectInstrument} /></div>
+      <div className="chart-watchlist"><Watchlist selectedId={instrumentId} onSelect={selectInstrument} focusSearchSignal={searchSignal} /></div>
 
       <section className="main-pane">
         <div className={`chart-toolbar-wrap ${replay ? "chart-replaying" : ""}`}>
         <div className="chart-rail-actions">
           <Button title="Search instruments" aria-label="Search instruments" onClick={() => {
             setWatchlistOpen(true);
-            window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".chart-screen .search")?.focus());
+            setSearchSignal((n) => n + 1);
           }}><Search size={18} aria-hidden="true" /></Button>
           <Button aria-label="Toggle watchlist" title="Toggle watchlist" aria-pressed={watchlistOpen}
             onClick={() => setWatchlistOpen((open) => !open)}><PanelLeft size={18} aria-hidden="true" /></Button>

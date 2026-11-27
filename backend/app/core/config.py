@@ -73,6 +73,12 @@ class Settings(BaseSettings):
     alert_throttle_seconds: int = 300  # one alert per event type and subject in this window
     alert_daily_summary: bool = False  # send the daily paper-live summary after 15:30 IST
 
+    # Telegram signal reader (D107, docs/27). Off by default. Each user's bot token is saved in
+    # the app, encrypted; it is not the alerts bot token above.
+    telegram_reader_enabled: bool = False
+    telegram_poll_seconds: int = 5
+    telegram_max_message_age_seconds: int = 120  # an older message is logged and dropped
+
 
 @lru_cache
 def get_settings() -> Settings:

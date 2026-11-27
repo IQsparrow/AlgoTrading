@@ -31,7 +31,7 @@ from app.db.models import AICall, AIConnection, User
 
 DEFAULT_MONTHLY_TOKENS = 2_000_000
 MAX_MONTHLY_TOKENS = 500_000_000
-USE_CASES = ("strategy_draft", "explain_backtest")
+USE_CASES = ("strategy_draft", "explain_backtest", "telegram_parse")
 CONFIG_KEYS = ("monthly_token_budget", *(f"model_{name}" for name in USE_CASES))
 
 

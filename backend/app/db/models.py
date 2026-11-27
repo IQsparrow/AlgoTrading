@@ -12,6 +12,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -515,3 +516,92 @@ class FxPair(UUIDMixin, TimestampMixin, Base):
     quote_precision: Mapped[int] = mapped_column(Integer)  # decimals in a quoted price
     contract_size: Mapped[int] = mapped_column(Integer, default=100000)  # units in 1 standard lot
     typical_spread_pips: Mapped[Decimal] = mapped_column(MONEY)  # used when data has no spread
+
+
+# ---------------------------------------------------------------------------
+# Telegram signal reader (D107, docs/27). Paper only: a message can only become an outside signal.
+# ---------------------------------------------------------------------------
+
+
+class TelegramConnection(UUIDMixin, TimestampMixin, Base):
+    """A user's Telegram reader credentials, encrypted like broker keys (D91). One per user.
+
+    `account_key` is a non-secret id of the Telegram account (for a bot, its numeric id); it is
+    unique so that two users never read with the same account. `cursor` is the reader's position.
+    state: ok | unauthorized | conflict | unreadable | error."""
+
+    __tablename__ = "telegram_connections"
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_telegram_connection_user"),
+        UniqueConstraint("account_key", name="uq_telegram_connection_account"),
+    )
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    reader_id: Mapped[str] = mapped_column(String(32))
+    secrets_encrypted: Mapped[str] = mapped_column(Text, default="")
+    account_key: Mapped[str] = mapped_column(String(64))
+    account_name: Mapped[str] = mapped_column(String(64), default="")
+    cursor: Mapped[str] = mapped_column(String(64), default="")
+    state: Mapped[str] = mapped_column(String(16), default="ok")
+    last_error: Mapped[str] = mapped_column(String(200), default="")
+    failures: Mapped[int] = mapped_column(Integer, default=0)
+    last_poll_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TelegramChat(UUIDMixin, TimestampMixin, Base):
+    """A chat the reader has seen a message from, so the user can pick it. The title is outside
+    text: shown as plain text only."""
+
+    __tablename__ = "telegram_chats"
+    __table_args__ = (
+        UniqueConstraint("connection_id", "chat_id", name="uq_telegram_chat_connection_chat"),
+    )
+    connection_id: Mapped[str] = mapped_column(ForeignKey("telegram_connections.id"), index=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger)
+    title: Mapped[str] = mapped_column(String(120), default="")
+    kind: Mapped[str] = mapped_column(String(16), default="")
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TelegramLink(UUIDMixin, TimestampMixin, Base):
+    """One chat feeding one outside-signal paper deployment, with the user's parse rules."""
+
+    __tablename__ = "telegram_links"
+    __table_args__ = (
+        UniqueConstraint("user_id", "chat_id", "deployment_id", name="uq_telegram_link_target"),
+    )
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    connection_id: Mapped[str] = mapped_column(ForeignKey("telegram_connections.id"), index=True)
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("paper_deployments.id"), index=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger)
+    label: Mapped[str] = mapped_column(String(64), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    rules: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    status_note: Mapped[str] = mapped_column(String(200), default="")
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TelegramMessage(UUIDMixin, TimestampMixin, Base):
+    """One message read for one link: a short excerpt and what it became. The full text, the
+    sender and media are not kept. Rows are pruned (30 days, newest 500 per link)."""
+
+    __tablename__ = "telegram_messages"
+    __table_args__ = (
+        UniqueConstraint(
+            "link_id", "chat_id", "message_id", "edit_version", name="uq_telegram_message_read"
+        ),
+    )
+    link_id: Mapped[str] = mapped_column(ForeignKey("telegram_links.id"), index=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger)
+    message_id: Mapped[int] = mapped_column(BigInteger)
+    edit_version: Mapped[int] = mapped_column(BigInteger, default=0)  # 0 = the original
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    edited: Mapped[bool] = mapped_column(Boolean, default=False)
+    forwarded: Mapped[bool] = mapped_column(Boolean, default=False)
+    excerpt: Mapped[str] = mapped_column(String(120), default="")
+    outcome: Mapped[str] = mapped_column(String(24))
+    action: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    detail: Mapped[str] = mapped_column(String(200), default="")
+    signal_id: Mapped[str | None] = mapped_column(String, nullable=True)

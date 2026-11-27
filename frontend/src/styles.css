@@ -1725,7 +1725,7 @@ body {
 
 @media (max-width: 767px) {
   .chart-screen { flex-direction: column; overflow-y: auto; }
-  .chart-screen .chart-watchlist { width: 100%; max-height: 240px; }
+  .chart-screen .chart-watchlist { width: 100%; max-height: 320px; }
   .chart-screen .watchlist { width: 100%; border-right: 0; border-bottom: 1px solid var(--border); }
   .chart-screen .main-pane { flex: none; overflow: visible; }
   .chart-toolbar-wrap { padding: 12px; }
@@ -1892,3 +1892,16 @@ body {
 @media (max-width: 767px) {
   .fx-chart { height: 300px; }
 }
+
+/* B-04 saved watchlists */
+.watch-lists { display: grid; gap: 8px; }
+.watch-list-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.watch-name-form { display: grid; gap: 8px; }
+.watch-saved { display: flex; flex-direction: column; gap: 4px; max-height: 240px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.watch-item { display: flex; align-items: stretch; gap: 4px; min-width: 0; }
+.watch-item .instrument-row { flex: 1; min-width: 0; }
+.watch-item-actions { display: flex; gap: 2px; }
+.watch-item .ui-button { min-height: 32px; padding: 2px 6px; }
+.chart-screen .watch-item .ui-button { min-height: 36px; }
+
+.chart-screen .watchlist { overflow-y: auto; }
