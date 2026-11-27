@@ -275,6 +275,7 @@ def account_view(db: Session, user: User, account_id: str) -> dict[str, Any]:
             "max_notional": str(profile.max_notional),
             "max_open_positions": profile.max_open_positions,
             "max_daily_loss": str(profile.max_daily_loss),
+            "max_trade_loss": str(profile.max_trade_loss),
             "version": profile.version,
         },
         "positions": open_rows,
@@ -294,9 +295,12 @@ def update_risk_profile(
     max_order_qty: int,
     max_notional: Decimal,
     max_open_positions: int,
+    max_trade_loss: Decimal | None = None,
+    max_daily_loss: Decimal | None = None,
 ) -> RiskProfile:
-    """Edit the limits enforced on paper entries. Each change is an INFO risk event. The daily and
-    per-trade loss limits are not enforced in M6 (D49), so they are not editable here."""
+    """Edit the limits enforced on paper entries. Each change is an INFO risk event. The two loss
+    limits are optional here: left out, they keep their value. `max_trade_loss` 0 means no
+    per-trade limit (D100)."""
     account = _owned_account(db, user, account_id)
     profile = _profile(db, account.id)
     if profile.version != expected_version:
@@ -305,12 +309,16 @@ def update_risk_profile(
             details={"version": profile.version},
         )
     new_notional = money(max_notional)
+    new_trade_loss = profile.max_trade_loss if max_trade_loss is None else money(max_trade_loss)
+    new_daily_loss = profile.max_daily_loss if max_daily_loss is None else money(max_daily_loss)
     changes = [
         f"{name} {old} -> {new}"
         for name, old, new in (
             ("max_order_qty", profile.max_order_qty, max_order_qty),
             ("max_notional", profile.max_notional, new_notional),
             ("max_open_positions", profile.max_open_positions, max_open_positions),
+            ("max_trade_loss", profile.max_trade_loss, new_trade_loss),
+            ("max_daily_loss", profile.max_daily_loss, new_daily_loss),
         )
         if old != new
     ]
@@ -319,6 +327,8 @@ def update_risk_profile(
         profile.max_order_qty = max_order_qty
         profile.max_notional = new_notional
         profile.max_open_positions = max_open_positions
+        profile.max_trade_loss = new_trade_loss
+        profile.max_daily_loss = new_daily_loss
         profile.version += 1
         db.add(
             RiskEvent(
@@ -919,6 +929,7 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
         other_open_positions=int(other_open),
         entries_halt_rule=day_loss_halt[0] if day_loss_halt else None,
         entries_halt_reason=day_loss_halt[1] if day_loss_halt else "",
+        max_trade_loss=profile.max_trade_loss if profile.max_trade_loss > 0 else None,
     )
     cash = ledger_balance(db, account.id)
     if traded_segment in ("FUT", "OPT"):

@@ -181,6 +181,13 @@ Screen behaviour (Settings → Charges and margin):
 - History table of rate sets (version, label, status, as-of, activated). ACTIVE and ARCHIVED sets are read-only. A "Use built-in rates" button with a confirm.
 - Members see everything read-only.
 
+### Strategy and risk changes for the UI (D99–D101)
+
+- **Strategy form**: `context.exit_time` ("Exit all positions at", HH:MM IST, optional; needs `dsl_schema_version` "1.3"; set the version automatically when the field is filled). `risk.trailing_stop`: an on/off switch, method (percent / ATR) and value; ATR needs an ATR indicator and is disabled when an option selector is set. Remove any "trailing stops are not supported" text.
+- **Exit reasons** now include `trailing stop hit` and `time exit` (show them like the others in trades, orders and "Exits by reason").
+- **Risk limits form**: `PATCH /paper/accounts/{id}/risk-profile` accepts optional `max_trade_loss` (0 = no limit) and `max_daily_loss`; the account view returns both. Label: "Max loss per trade (at the stop)". A blocked entry shows the risk event `MAX_TRADE_LOSS`.
+- **Templates**: a third template, "Manual and outside signals" (category `signals`). In the new-deployment drawer, when "Outside signals" is chosen, suggest it.
+
 ## Track A tasks (Claude)
 
 | ID | Task |
@@ -191,8 +198,8 @@ Screen behaviour (Settings → Charges and margin):
 | A-04 ✅ | Broker-neutral live stack (D92): runner/runtime/API use `LiveStack`; conformance kit; example broker in tests. **No Dhan/Zerodha-specific work**: add a broker later with `docs/24_ADDING_A_BROKER.md` |
 | A-05 ✅ | Charges and margin as stored, versioned rate sets (D97); API |
 | A-06 ✅ | Signal-source plug point (D96): strategy rules, webhook, Telegram reader all feed the same risk-checked order path |
-| A-07 | Strategy features: multi-leg options, trailing stop, partial exit, time rules, per-trade loss limit |
-| A-08 | Manual paper orders |
+| A-07 ✅ (part) | Trailing stop, time exit (DSL 1.3), per-trade loss limit (D99, D100). Multi-leg options and partial exits deferred (D101) |
+| A-08 ✅ | Manual paper trading = outside-signal deployment + the "Manual and outside signals" template (D101) |
 | A-09 | Telegram signal reader v1 (paper only) |
 | A-10 ✅ | AI framework (provider contract, encrypted key, logging, budget) + AI-1 idea → DSL draft with validator repair loop + AI-2 explain backtest (`docs/09` §5) |
 | A-11 | Backtest extras: real premiums when present, parameter sweep, compare |

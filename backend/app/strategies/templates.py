@@ -99,6 +99,50 @@ TEMPLATES: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "id": "manual_signals",
+        "name": "Manual and outside signals (risk settings only)",
+        "category": "signals",
+        "description": (
+            "For a deployment whose signals come from outside: your own Enter and Exit buttons, "
+            "a webhook, or later a Telegram reader. The entry and exit rules below never fire and "
+            "are not used; this strategy supplies the timeframe, the entry session, the time "
+            "exit, the position size, the stop and the trailing stop. Deploy it with "
+            "\"Signals come from: outside signals\"."
+        ),
+        "dsl_json": {
+            "dsl_schema_version": "1.3",
+            "meta": {
+                "name": "Manual and outside signals",
+                "description": "Risk settings for trades entered by hand or by an outside signal.",
+            },
+            "context": {
+                "timeframe": "5m",
+                "session_filter": {"start": "09:20", "end": "15:00"},
+                "exit_time": "15:15",
+            },
+            "indicators": [],
+            "entry": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": "<", "right": {"const": "0"}}
+                ],
+            },
+            "exit": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": "<", "right": {"const": "0"}}
+                ],
+            },
+            "risk": {
+                "position_sizing": {"method": "percent_capital", "value": "10"},
+                "stop_loss": {"method": "percent", "value": "1"},
+                "trailing_stop": {"enabled": True, "method": "percent", "value": "1"},
+            },
+        },
+    },
 ]
 
 

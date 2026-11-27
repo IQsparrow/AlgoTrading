@@ -54,7 +54,7 @@ class RiskProfile(UUIDMixin, TimestampMixin, Base):
     max_order_qty: Mapped[int] = mapped_column(default=1000)
     max_notional: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("1000000"))
     max_open_positions: Mapped[int] = mapped_column(default=10)
-    max_trade_loss: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("5000"))
+    max_trade_loss: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))  # 0 = no limit
     max_daily_loss: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("20000"))
     kill_switch: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(default=1)

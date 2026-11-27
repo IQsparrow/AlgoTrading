@@ -86,6 +86,7 @@ def system_prompt() -> str:
         f"<example name=\"{t['name']}\">\n{t['description']}\n"
         f"{json.dumps(t['dsl_json'], indent=2)}\n</example>"
         for t in list_templates()
+        if t["category"] != "signals"  # that one has no real rules, so it is no model to follow
     )
     return f"""You help the owner of a personal trading-research platform for the Indian market \
 (NSE equities, index futures and index options) turn a trading idea written in plain words into \

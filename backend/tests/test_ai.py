@@ -308,8 +308,8 @@ def test_the_prompt_reference_covers_every_indicator_and_every_template_validate
         assert f"- {name}:" in reference
     prompt = system_prompt()
     for template in list_templates():
-        assert template["name"] in prompt
         assert validate_dsl(template["dsl_json"]).valid
+        assert (template["name"] in prompt) is (template["category"] != "signals")
 
 
 # ---------------------------------------------------------------- explain backtest

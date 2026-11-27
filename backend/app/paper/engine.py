@@ -42,6 +42,7 @@ from app.backtest.simulator import (
     stop_reason,
     time_exit_due,
 )
+from app.core.money import money
 from app.core.time import as_utc, to_ist
 from app.fno.continuous import RawQuote
 from app.fno.costs import FnOCostModel
@@ -775,6 +776,7 @@ def _enter(
         ),
         plan.qty,
         notional,
+        planned_loss=money(abs(fill - plan.stop) * plan.qty),
     )
     if verdict is not None:
         events.append(

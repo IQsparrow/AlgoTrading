@@ -45,6 +45,9 @@ class RiskProfileBody(BaseModel):
     max_order_qty: int = Field(ge=1, le=1_000_000)
     max_notional: Decimal = Field(gt=0, le=Decimal("1000000000000"))
     max_open_positions: int = Field(ge=1, le=100)
+    # Optional: left out, the value is kept. max_trade_loss 0 = no per-trade limit (D100).
+    max_trade_loss: Decimal | None = Field(default=None, ge=0, le=Decimal("1000000000000"))
+    max_daily_loss: Decimal | None = Field(default=None, gt=0, le=Decimal("1000000000000"))
 
 
 class KillSwitchBody(BaseModel):
@@ -237,6 +240,8 @@ def patch_risk_profile(
         max_order_qty=body.max_order_qty,
         max_notional=body.max_notional,
         max_open_positions=body.max_open_positions,
+        max_trade_loss=body.max_trade_loss,
+        max_daily_loss=body.max_daily_loss,
     )
     return {
         "account_id": account_id,
@@ -244,6 +249,8 @@ def patch_risk_profile(
             "max_order_qty": profile.max_order_qty,
             "max_notional": str(profile.max_notional),
             "max_open_positions": profile.max_open_positions,
+            "max_trade_loss": str(profile.max_trade_loss),
+            "max_daily_loss": str(profile.max_daily_loss),
             "version": profile.version,
         },
     }

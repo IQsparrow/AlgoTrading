@@ -15,6 +15,7 @@ RULE_MAX_ORDER_QTY = "MAX_ORDER_QTY"
 RULE_MAX_NOTIONAL = "MAX_NOTIONAL"
 RULE_MAX_OPEN_POSITIONS = "MAX_OPEN_POSITIONS"
 RULE_MAX_DAILY_LOSS = "MAX_DAILY_LOSS"
+RULE_MAX_TRADE_LOSS = "MAX_TRADE_LOSS"  # D100: planned loss at the stop exceeds the limit
 RULE_SIZING = "SIZING"
 RULE_DATA_QUALITY = "DATA_QUALITY"
 RULE_LOT_SIZE = "LOT_SIZE"
@@ -44,6 +45,8 @@ class RiskLimits:
     # A live halt that blocks new entries with its own rule (D77, D81, D84). None when clear.
     entries_halt_rule: str | None = None
     entries_halt_reason: str = ""
+    # Largest loss one trade may plan for: quantity x distance to the stop. None = no limit (D100).
+    max_trade_loss: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -52,8 +55,12 @@ class RiskVerdict:
     reason: str
 
 
-def check_entry(limits: RiskLimits, qty: int, notional: Decimal) -> RiskVerdict | None:
-    """Return the first rule an entry breaks, or None when the entry may be placed."""
+def check_entry(
+    limits: RiskLimits, qty: int, notional: Decimal, planned_loss: Decimal | None = None
+) -> RiskVerdict | None:
+    """Return the first rule an entry breaks, or None when the entry may be placed.
+
+    `planned_loss` is the loss if the trade is stopped out at its stop level, before costs."""
     if limits.kill_switch:
         return RiskVerdict(RULE_KILL_SWITCH, "kill switch is on; new entries are blocked")
     if limits.entries_halt_rule is not None:
@@ -69,6 +76,16 @@ def check_entry(limits: RiskLimits, qty: int, notional: Decimal) -> RiskVerdict 
     if limits.other_open_positions + 1 > limits.max_open_positions:
         return RiskVerdict(
             RULE_MAX_OPEN_POSITIONS, f"max open positions ({limits.max_open_positions}) reached"
+        )
+    if (
+        limits.max_trade_loss is not None
+        and planned_loss is not None
+        and planned_loss > limits.max_trade_loss
+    ):
+        return RiskVerdict(
+            RULE_MAX_TRADE_LOSS,
+            f"planned loss at the stop {planned_loss} exceeds the per-trade limit of "
+            f"{limits.max_trade_loss}",
         )
     if limits.expiry_blocked:
         return RiskVerdict(RULE_EXPIRY, "new entries are blocked this close to expiry")

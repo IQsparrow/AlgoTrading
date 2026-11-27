@@ -265,6 +265,7 @@ def step_live(
         other_open_positions=_other_open(db, account.id, instrument.id),
         entries_halt_rule=chosen.rule if chosen else None,
         entries_halt_reason=chosen.reason if chosen else "",
+        max_trade_loss=profile.max_trade_loss if profile.max_trade_loss > 0 else None,
     )
     cash = ledger_balance(db, account.id)
     from_ts = subscription_start(db, dep, instrument, now)
