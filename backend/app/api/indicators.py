@@ -6,7 +6,7 @@ Series rows are [ts_utc_iso, value_string | null]; `null` marks warm-up bars.
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime
@@ -45,7 +45,7 @@ def get_indicator(
     limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict:
+) -> dict[str, Any]:
     instrument = db.get(Instrument, instrument_id)
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": instrument_id})

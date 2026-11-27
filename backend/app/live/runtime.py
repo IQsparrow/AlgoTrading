@@ -34,7 +34,8 @@ _runtime: LiveRuntime | None = None
 
 
 def _session() -> Session:
-    return db_base.SessionLocal()
+    session: Session = db_base.SessionLocal()
+    return session
 
 
 def _credentials(sessions: SessionStore) -> tuple[str, str] | None:
@@ -46,7 +47,8 @@ def _credentials(sessions: SessionStore) -> tuple[str, str] | None:
 
 def _fetch_quote(client: FlattradeClient) -> Any:
     def fetch(exchange: str, token: str) -> dict[str, Any]:
-        return client.call("GetQuotes", {"exch": exchange, "token": token})
+        quote: dict[str, Any] = client.call("GetQuotes", {"exch": exchange, "token": token})
+        return quote
 
     return fetch
 

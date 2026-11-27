@@ -9,9 +9,10 @@ exactly where the last step committed.
 
 from __future__ import annotations
 
-from datetime import datetime
+from collections.abc import Callable
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -54,6 +55,11 @@ from app.paper.risk import (
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 from app.strategies.validator import shorts_rejected
+
+if TYPE_CHECKING:
+    from app.backtest.costs import CostModel
+    from app.fno.costs import FnOCostModel
+
 
 PAPER_MODE = "paper"
 LIVE_MODE = "paper-live"  # stepped by the live feed runner only (docs/20, D80)
@@ -808,6 +814,7 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
         if option_pricer is not None
         else ("FUT" if dep.contract_mode == "continuous" else instrument.segment)
     )
+    cost_model: CostModel | FnOCostModel | None
     if dep.cost_model_id == "in_fno_v1":
         from app.fno.costs import fno_cost_model
 
@@ -900,21 +907,27 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
         )
         or 0
     )
-    halt = account_day_loss_halt(db, account, profile, now)
+    day_loss_halt = account_day_loss_halt(db, account, profile, now)
     limits = RiskLimits(
         kill_switch=profile.kill_switch,
         max_order_qty=profile.max_order_qty,
         max_notional=None if traded_segment in ("FUT", "OPT") else profile.max_notional,
         max_open_positions=profile.max_open_positions,
         other_open_positions=int(other_open),
-        entries_halt_rule=halt[0] if halt else None,
-        entries_halt_reason=halt[1] if halt else "",
+        entries_halt_rule=day_loss_halt[0] if day_loss_halt else None,
+        entries_halt_reason=day_loss_halt[1] if day_loss_halt else "",
     )
     cash = ledger_balance(db, account.id)
     if traded_segment in ("FUT", "OPT"):
         from app.fno.catalog import lot_on
         from app.fno.margin import margin_model_from_config
         from app.fno.rates import configured_lot_size, rate
+
+        lot_for_underlying: Callable[[date, str], int] | None = None
+        if fno_underlying:
+
+            def lot_for_underlying(day: date, iid: str, name: str = fno_underlying) -> int:
+                return lot_on(db, name, day, iid)
 
         config = SimConfig(
             initial_capital=cash,
@@ -929,9 +942,7 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
             no_entry_days_before_expiry=int(str(rate("no_entry_days_before_expiry"))),
             margin_model=margin_model_from_config(),
             quotes=fno_quotes,
-            lot_on=(lambda day, iid, name=fno_underlying: lot_on(db, name, day, iid))
-            if fno_underlying
-            else None,
+            lot_on=lot_for_underlying,
             lots_override=dep.lots_override,
             option_pricer=option_pricer,
         )

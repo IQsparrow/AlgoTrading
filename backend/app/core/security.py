@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import cast
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -35,6 +36,6 @@ def decode_token(token: str) -> str:
         sub = payload.get("sub")
         if not sub:
             raise AuthError("invalid token: no subject")
-        return sub
+        return cast(str, sub)  # jose payload is untyped
     except JWTError as exc:
         raise AuthError("invalid or expired token") from exc

@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import threading
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -103,12 +104,13 @@ def _advance(db: Session, instrument: Instrument, now: datetime, current: dateti
     return len(touched)
 
 
-def _minute_rows(instrument_id: str):
+def _minute_rows(instrument_id: str) -> Select[Any]:
     return select(Candle).where(Candle.instrument_id == instrument_id, Candle.timeframe == "1m")
 
 
 def _latest_1m(db: Session, instrument_id: str) -> Candle | None:
-    return db.scalar(_minute_rows(instrument_id).order_by(Candle.ts_utc.desc()).limit(1))
+    row = db.scalar(_minute_rows(instrument_id).order_by(Candle.ts_utc.desc()).limit(1))
+    return cast(Candle | None, row)  # the statement selects Candle entities
 
 
 def _prior_1m(db: Session, instrument_id: str, before: datetime) -> Candle | None:
@@ -118,7 +120,7 @@ def _prior_1m(db: Session, instrument_id: str, before: datetime) -> Candle | Non
         .order_by(Candle.ts_utc.desc())
         .limit(1)
     )
-    return db.scalar(stmt)
+    return cast(Candle | None, db.scalar(stmt))  # the statement selects Candle entities
 
 
 def _upsert(db: Session, instrument_id: str, timeframe: str, bar: RawBar) -> None:

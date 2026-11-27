@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -73,7 +74,9 @@ app.add_middleware(
 
 
 @app.middleware("http")
-async def correlation_middleware(request: Request, call_next):
+async def correlation_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
     set_correlation_id(request.headers.get("x-correlation-id"))
     return await call_next(request)
 
@@ -100,5 +103,5 @@ app.include_router(system.router, prefix="/api/v1")
 
 
 @app.get("/")
-def root() -> dict:
+def root() -> dict[str, Any]:
     return {"app": settings.app_name, "phase": "1", "mode": "paper-only"}

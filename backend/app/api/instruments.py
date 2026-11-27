@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -16,7 +17,7 @@ from app.db.models import Instrument, User
 router = APIRouter(prefix="/instruments", tags=["market-data"])
 
 
-def serialize_instrument(i: Instrument) -> dict:
+def serialize_instrument(i: Instrument) -> dict[str, Any]:
     return {
         "id": i.id,
         "symbol": i.symbol,
@@ -44,7 +45,7 @@ def list_instruments(
     limit: int = Query(100, ge=1, le=500),
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     stmt = select(Instrument).where(Instrument.active.is_(True))
     if segment:
         stmt = stmt.where(Instrument.segment == segment.strip().upper())
@@ -65,7 +66,7 @@ def get_instrument(
     instrument_id: str,
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict:
+) -> dict[str, Any]:
     instrument = db.get(Instrument, instrument_id)
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": instrument_id})

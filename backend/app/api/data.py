@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
@@ -37,7 +37,7 @@ class IngestRequest(BaseModel):
         return self
 
 
-def serialize_job(job: IngestionJob) -> dict:
+def serialize_job(job: IngestionJob) -> dict[str, Any]:
     return {
         "id": job.id,
         "source": job.source,
@@ -62,7 +62,7 @@ def start_ingest(
     body: IngestRequest,
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict:
+) -> dict[str, Any]:
     instrument = db.get(Instrument, body.instrument_id)
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": body.instrument_id})
@@ -76,7 +76,7 @@ def get_ingest_job(
     job_id: str,
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict:
+) -> dict[str, Any]:
     job = db.get(IngestionJob, job_id)
     if job is None:
         raise NotFoundError("ingestion job not found", details={"job_id": job_id})

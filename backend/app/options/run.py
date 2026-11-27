@@ -8,12 +8,14 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import cast
 
 from app.core.time import as_utc, now_utc, to_ist
 from app.data.synthetic import SyntheticAdapter, build_history
 from app.db.models import Candle, Instrument
 from app.fno.underlyings import resolve_underlying
 from app.options.pricer import OptionPricer
+from app.options.pricing import Right
 from app.options.selection import OptionContract, Selection, option_symbol
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
@@ -51,7 +53,7 @@ def pricer_for(dsl: StrategyDSL, instrument: Instrument, contract_mode: str) -> 
         key,
         pinned=OptionContract(
             underlying=key,
-            right=right,
+            right=cast(Right, right),  # checked to be CE or PE above
             strike=instrument.strike,
             expiry=instrument.expiry_date,
             symbol=instrument.symbol

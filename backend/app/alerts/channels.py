@@ -28,7 +28,8 @@ class AlertSendError(Exception):
 
 
 class AlertChannel(Protocol):
-    name: str
+    @property
+    def name(self) -> str: ...
 
     def send(self, subject: str, body: str) -> None: ...
 

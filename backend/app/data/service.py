@@ -3,6 +3,7 @@ record."""
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -108,7 +109,7 @@ def _insert_new(
     return len(new_rows)
 
 
-def _record_failure(db: Session, base: dict, message: str) -> IngestionJob:
+def _record_failure(db: Session, base: dict[str, Any], message: str) -> IngestionJob:
     job = IngestionJob(**base, status="FAILED", rows_ingested=0, error=message[:500])
     db.add(job)
     db.commit()

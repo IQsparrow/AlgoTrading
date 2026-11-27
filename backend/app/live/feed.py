@@ -53,7 +53,7 @@ def parse_frame(text: str) -> Frame:
 
 def backoff_seconds(attempt: int) -> int:
     """1, 2, 4, ... seconds, capped at 60. Deterministic on purpose (D65)."""
-    return min(MAX_BACKOFF_SECONDS, 2 ** max(0, attempt))
+    return int(min(MAX_BACKOFF_SECONDS, 2 ** max(0, attempt)))
 
 
 def subscription_key(exchange: str, token: str) -> str:

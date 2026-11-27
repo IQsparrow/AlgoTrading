@@ -272,6 +272,7 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
         raise ValidationError("in_fno_v1 is only for FUT and OPT")
 
     now = now_utc()
+    cost_model: CostModel | FnOCostModel | None
     if option_pricer is not None:
         cost_model = fno_cost_model("OPT")
         rows = underlying_rows(option_pricer.underlying, timeframe, params.to_ts, now)
@@ -407,11 +408,8 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
         )
     )
     for seq, t in enumerate(result.trades, start=1):
-        trade_instrument = (
-            t.instrument_id
-            if t.instrument_id and db.get(Instrument, t.instrument_id)
-            else instrument.id
-        )
+        known = db.get(Instrument, t.instrument_id) if t.instrument_id else None
+        trade_instrument = t.instrument_id if t.instrument_id and known else instrument.id
         db.add(
             BacktestTrade(
                 run_id=run.id,

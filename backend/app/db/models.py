@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
     JSON,
@@ -107,7 +108,7 @@ class IngestionJob(UUIDMixin, TimestampMixin, Base):
     to_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(16))  # SUCCEEDED / FAILED
     rows_ingested: Mapped[int] = mapped_column(default=0)
-    quality_report_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    quality_report_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     error: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
 
@@ -129,7 +130,7 @@ class StrategyVersion(UUIDMixin, TimestampMixin, Base):
     __table_args__ = (UniqueConstraint("strategy_id", "version_int", name="uq_strategy_version"),)
     strategy_id: Mapped[str] = mapped_column(ForeignKey("strategies.id"), index=True)
     version_int: Mapped[int] = mapped_column()
-    dsl_json: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    dsl_json: Mapped[dict[str, Any]] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     dsl_schema_version: Mapped[str] = mapped_column(String(8))
     validated: Mapped[bool] = mapped_column(Boolean, default=True)
 
@@ -151,10 +152,10 @@ class BacktestRun(UUIDMixin, TimestampMixin, Base):
     from_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     to_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(16), default="SUCCEEDED")
-    cost_model_json: Mapped[dict] = mapped_column(JSON)
-    config_json: Mapped[dict] = mapped_column(JSON)
-    data_snapshot_json: Mapped[dict] = mapped_column(JSON)
-    report_json: Mapped[dict] = mapped_column(JSON)
+    cost_model_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    data_snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    report_json: Mapped[dict[str, Any]] = mapped_column(JSON)
     result_sha256: Mapped[str] = mapped_column(String(64))
     finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
@@ -174,7 +175,7 @@ class BacktestMetric(UUIDMixin, Base):
     exposure: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     turnover: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     sharpe_like: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
-    metrics_json: Mapped[dict] = mapped_column(JSON)
+    metrics_json: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
 class BacktestTrade(UUIDMixin, Base):
@@ -194,7 +195,7 @@ class BacktestTrade(UUIDMixin, Base):
     pnl: Mapped[Decimal] = mapped_column(MONEY)  # net of costs
     mae: Mapped[Decimal] = mapped_column(MONEY)
     mfe: Mapped[Decimal] = mapped_column(MONEY)
-    costs_json: Mapped[dict] = mapped_column(JSON)
+    costs_json: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
 # ---------------------------------------------------------------------------
@@ -225,7 +226,9 @@ class PaperDeployment(UUIDMixin, TimestampMixin, Base):
     slippage_bps: Mapped[Decimal] = mapped_column(MONEY)
     cost_model_id: Mapped[str] = mapped_column(String(64))
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    engine_state_json: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    engine_state_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql")
+    )
     # specific = this instrument; continuous = stitch the underlying's futures (1b-a).
     contract_mode: Mapped[str] = mapped_column(String(16), default="specific")
     lots_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -257,7 +260,7 @@ class OrderEvent(Base):
     seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     order_id: Mapped[str] = mapped_column(ForeignKey("orders.id"), index=True)
     event_type: Mapped[str] = mapped_column(String(24))
-    payload_json: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    payload_json: Mapped[dict[str, Any]] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
     ts_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

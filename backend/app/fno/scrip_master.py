@@ -114,7 +114,7 @@ class ScripImport:
     snapshot: str = ""  # created | updated | unchanged
 
 
-def _latest_contract_lot(db: Session, instrument_id: str) -> InstrumentLotSize | None:
+def _latest_contract_lot(db: Session, instrument_id: str | None) -> InstrumentLotSize | None:
     return db.scalar(
         select(InstrumentLotSize)
         .where(

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import DateTime, create_engine
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.core.config import get_settings
 from app.core.time import now_utc
@@ -15,7 +17,7 @@ from app.core.time import now_utc
 settings = get_settings()
 
 _engine: Engine | None = None
-_SessionLocal: sessionmaker | None = None
+_SessionLocal: sessionmaker[Session] | None = None
 
 
 def _init() -> None:
@@ -26,7 +28,7 @@ def _init() -> None:
         _SessionLocal = sessionmaker(bind=_engine, autoflush=False, autocommit=False, future=True)
 
 
-def __getattr__(name: str):
+def __getattr__(name: str) -> Any:
     # Module-level lazy access for `engine` and `SessionLocal`.
     if name == "engine":
         _init()
@@ -49,7 +51,7 @@ class TimestampMixin:
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
 
-def get_db():
+def get_db() -> Iterator[Session]:
     _init()
     assert _SessionLocal is not None
     db = _SessionLocal()

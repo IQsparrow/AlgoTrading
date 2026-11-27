@@ -11,7 +11,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import select, text
 from sqlalchemy.engine import Connection, Engine
@@ -157,7 +157,7 @@ class LiveRunner:
         self.last_run_at = now
         db = self._session_factory()
         try:
-            if not self.ensure_lock(db.get_bind()):
+            if not self.ensure_lock(cast(Engine, db.get_bind())):
                 return {"skipped": "another process holds the live runner lock"}
             self._maybe_refresh_master(db, now)
             self._maybe_send_summary(db, now)

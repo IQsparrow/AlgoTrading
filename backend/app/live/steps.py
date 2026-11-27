@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -43,6 +43,7 @@ from app.live.fills import FillQuote, option_fill_price
 from app.live.master import live_index_instrument, require_listed
 from app.live.premium import LiveOptionPricer, PremiumBar
 from app.live.quotes import QuoteRules
+from app.options.pricing import Right
 from app.options.run import bars_from_rows
 from app.options.selection import OptionContract, Selection
 from app.paper.engine import EngineState, Notice, advance
@@ -382,6 +383,14 @@ def _build_inputs(
         raise ValidationError("paper-live supports futures and options")
     rows = _candles(db, instrument.id, dep.timeframe, now)
     underlying = instrument.underlying_symbol or ""
+    lot_for_underlying: Callable[[date, str], int] | None = None
+    if underlying:
+
+        def lot_for_underlying(
+            day: date, iid: str, name: str = underlying, own: str = instrument.id
+        ) -> int:
+            return lot_on(db, name, day, iid or own)
+
     config = SimConfig(
         initial_capital=cash,
         slippage_bps=dep.slippage_bps,
@@ -394,11 +403,7 @@ def _build_inputs(
         underlying=underlying,
         no_entry_days_before_expiry=int(str(rate("no_entry_days_before_expiry"))),
         margin_model=margin_model_from_config(),
-        lot_on=(
-            lambda day, iid, name=underlying, own=instrument.id: lot_on(db, name, day, iid or own)
-        )
-        if underlying
-        else None,
+        lot_on=lot_for_underlying,
         lots_override=dep.lots_override,
     )
     return config, bars_from_rows(rows), len(rows)
@@ -443,7 +448,7 @@ def _option_inputs(
         index = live_index_instrument(db, underlying)
         pinned = OptionContract(
             underlying=underlying,
-            right=instrument.option_type,
+            right=cast(Right, instrument.option_type),  # checked to be CE or PE above
             strike=instrument.strike,
             expiry=instrument.expiry_date,
             symbol=instrument.symbol,

@@ -111,7 +111,7 @@ def _condition(cond: Condition, values: Values, i: int) -> bool:
             _operand(cond.left, values, i - 1),
             _operand(cond.right, values, i - 1),
         )
-        if None in (cur_left, cur_right, prev_left, prev_right):
+        if cur_left is None or cur_right is None or prev_left is None or prev_right is None:
             return False
         if cond.direction == "above":
             return prev_left <= prev_right and cur_left > cur_right

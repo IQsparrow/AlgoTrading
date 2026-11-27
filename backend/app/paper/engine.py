@@ -18,11 +18,11 @@ available bar):
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Final, cast
 
-from app.backtest.costs import CostBreakdown
+from app.backtest.costs import CostBreakdown, Side
 from app.backtest.exit_fill import STOP, TARGET, exit_fill, exit_reason
 from app.backtest.simulator import (
     SimConfig,
@@ -75,8 +75,8 @@ ZERO = Decimal("0")
 ENTER = "ENTER"
 ENTER_SHORT = "ENTER_SHORT"
 EXIT = "EXIT"
-BUY = "BUY"
-SELL = "SELL"
+BUY: Final = "BUY"
+SELL: Final = "SELL"
 SQUARE_OFF = "MIS square-off at session end"
 STOP_REASON = "stop loss hit"
 TARGET_REASON = "target hit"
@@ -88,7 +88,7 @@ COST_FIELDS = ("brokerage", "stt", "exchange_txn", "sebi_fee", "stamp_duty", "gs
 
 def state_holds_position(state_json: dict[str, Any] | None) -> bool:
     """True when a saved deployment state holds an open position (D89)."""
-    return bool(state_json) and state_json.get("position") is not None
+    return state_json is not None and state_json.get("position") is not None
 
 
 def _fill_side(kind: str, position: OpenPosition | None) -> str:
@@ -245,7 +245,7 @@ class EngineState:
     gap_end: datetime | None = None  # end of the last skipped bar
 
     def to_json(self) -> dict[str, Any]:
-        pending = None
+        pending: dict[str, Any] | None = None
         if self.pending is not None:
             pending = {"kind": self.pending.kind, "signal_ts": self.pending.signal_ts.isoformat()}
             if self.pending.option_leg is not None:
@@ -391,15 +391,17 @@ def advance(
         und_open, und_high, und_low, und_close = raw_ohlc(bar, config)
         quote = config.quotes.get(bar.ts) if config.quotes is not None else None
         pending_preview = state.pending
-        active_leg = None
-        if config.option_pricer is not None:
+        active_leg: OptionContract | None = None
+        pricer = config.option_pricer
+        if pricer is not None:
             if state.position is not None and state.position.option_leg is not None:
                 active_leg = state.position.option_leg
             elif pending_preview is not None and pending_preview.kind in (ENTER, ENTER_SHORT):
                 active_leg = pending_preview.option_leg
-        if active_leg is not None:
+        expiry: date | None
+        if active_leg is not None and pricer is not None:
             try:
-                raw_open, raw_high, raw_low, raw_close = config.option_pricer.ohlc(
+                raw_open, raw_high, raw_low, raw_close = pricer.ohlc(
                     und_open,
                     und_high,
                     und_low,
@@ -443,25 +445,25 @@ def advance(
                     state.pending = pending  # an exit waits for a usable quote (D83)
                 pending = None
             else:
-                raw_open = price
+                raw_open = cast(Decimal, price)  # the gate gives a price when it gives no reason
         if pending is not None:
-            waiting_stop = pending.exit_level is not None
-            if pending.kind == EXIT and state.position is not None and waiting_stop:
+            waiting_level = pending.exit_level
+            if pending.kind == EXIT and state.position is not None and waiting_level is not None:
                 long_exit = state.position.side != "SHORT"
                 fill = exit_fill(
                     pending.exit_kind,
                     long_position=long_exit,
-                    level=pending.exit_level,
+                    level=waiting_level,
                     bar_price=raw_open,
                 )
                 reason = exit_reason(pending.exit_reason, fill.gap_through)
                 if long_exit:
                     cash = _close(
-                        state, config, bar, fill.price, pending.exit_level, reason, events, cash
+                        state, config, bar, fill.price, waiting_level, reason, events, cash
                     )
                 else:
                     cash = _cover(
-                        state, config, bar, fill.price, pending.exit_level, reason, events, cash
+                        state, config, bar, fill.price, waiting_level, reason, events, cash
                     )
             elif pending.kind == EXIT and state.position is not None:
                 if state.position.side == "SHORT":
@@ -723,7 +725,7 @@ def _enter(
     option_leg: OptionContract | None = None,
 ) -> Decimal:
     ref = bar.open if raw_open is None else raw_open
-    entry_side = SELL if side == "SHORT" else BUY
+    entry_side: Side = SELL if side == "SHORT" else BUY
     fill = sell_fill(ref, config) if side == "SHORT" else buy_fill(ref, config)
     plan, reason = plan_entry(
         dsl,
@@ -917,7 +919,7 @@ def _roll(
             cash,
         )
         fill = sell_fill(quote.roll_to_open, config)
-        entry_side = SELL
+        entry_side: Side = SELL
     else:
         cash = _close(
             state,

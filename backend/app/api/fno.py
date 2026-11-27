@@ -4,6 +4,7 @@ No scrape of nseindia.com."""
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
@@ -42,7 +43,7 @@ def list_expiries(
     underlying: str,
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict:
+) -> dict[str, Any]:
     name = _underlying_or_400(underlying)
     upsert_synthetic_contracts(db, to_ist(now_utc()).date())
     db.commit()
@@ -74,7 +75,7 @@ def continuous(
     to_ts: datetime | None = None,
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict:
+) -> dict[str, Any]:
     name = _underlying_or_400(underlying)
     instrument = db.scalar(select(Instrument).where(Instrument.symbol == name))
     if instrument is None:
@@ -120,7 +121,7 @@ def option_chain(
     expiry: date,
     as_of: date,
     _: User = Depends(get_current_user),
-) -> dict:
+) -> dict[str, Any]:
     """Strike chain priced from the underlying close on `as_of`. Later bars are not used."""
     name = _underlying_or_400(underlying)
     if as_of > expiry:
@@ -156,7 +157,7 @@ def live_option_expiries(
     underlying: str,
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict:
+) -> dict[str, Any]:
     """Expiries of the real option contracts in the scrip master. Read only."""
     name = _underlying_or_400(underlying)
     days = live_expiries(db, name, to_ist(now_utc()).date())
@@ -169,7 +170,7 @@ def live_option_chain(
     expiry: date,
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict:
+) -> dict[str, Any]:
     """The chain from stored real quotes. Nothing is estimated; a contract with no usable quote
     shows its stored bid, ask and last price and no IV or Greeks."""
     name = _underlying_or_400(underlying)

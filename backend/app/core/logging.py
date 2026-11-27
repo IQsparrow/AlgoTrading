@@ -7,6 +7,7 @@ import logging
 import sys
 import uuid
 from contextvars import ContextVar
+from typing import cast
 from urllib.parse import parse_qsl, urlencode
 
 _correlation_id: ContextVar[str] = ContextVar("correlation_id", default="-")
@@ -58,7 +59,7 @@ class SecretQueryFilter(logging.Filter):
         args = record.args
         if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
             client, method, path, http_version, status = args
-            record.args = (client, method, redact_query(path), http_version, status)
+            record.args = (client, method, redact_query(cast(str, path)), http_version, status)
         return True
 
 

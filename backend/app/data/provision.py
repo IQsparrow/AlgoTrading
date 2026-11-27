@@ -6,13 +6,14 @@ never touched.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.data.service import run_ingestion
 from app.data.synthetic import SyntheticAdapter
-from app.data.timeframes import INTERVAL_SECONDS
+from app.data.timeframes import INTERVAL_SECONDS, Timeframe
 from app.db.models import Candle, Instrument
 from app.fno.feed import FutureSyntheticAdapter
 from app.fno.real_contracts import REAL_LIVE_SOURCE, is_real_fno
@@ -31,13 +32,13 @@ def synthetic_adapter(
     instrument: Instrument, now: datetime
 ) -> SyntheticAdapter | FutureSyntheticAdapter:
     """The synthetic adapter that generates this instrument's history."""
-    is_future = instrument.segment == "FUT" and instrument.expiry_date is not None
-    if is_future and instrument.underlying_symbol:
+    expiry = instrument.expiry_date
+    if instrument.segment == "FUT" and expiry is not None and instrument.underlying_symbol:
         return FutureSyntheticAdapter(
             ContractSpec(
                 symbol=instrument.symbol,
                 underlying=instrument.underlying_symbol,
-                expiry=instrument.expiry_date,
+                expiry=expiry,
                 series="monthly" if "-FUT-M-" in instrument.symbol else "weekly",
                 lot_size=instrument.lot_size,
                 tick_size=instrument.tick_size,
@@ -52,7 +53,9 @@ def provision_synthetic(db: Session, instrument: Instrument, now: datetime) -> N
     decide (see ensure_market_data and scripts/regen_synthetic.py)."""
     adapter = synthetic_adapter(instrument, now)
     for timeframe in INTERVAL_SECONDS:
-        run_ingestion(db, adapter, instrument, timeframe, WINDOW_START, WINDOW_END)
+        run_ingestion(
+            db, adapter, instrument, cast(Timeframe, timeframe), WINDOW_START, WINDOW_END
+        )  # keys of INTERVAL_SECONDS are the Timeframe literals
 
 
 def ensure_market_data(db: Session, instrument: Instrument, now: datetime) -> bool:

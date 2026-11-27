@@ -46,6 +46,7 @@ class LiveOptionPricer(OptionPricer):
         self._premiums = dict(premiums)
 
     def select(self, decision_close: Decimal, decision_date: object) -> OptionContract:
+        # the base selector takes a date; the live loop passes the bar's date as `object`
         contract = super().select(decision_close, decision_date)  # type: ignore[arg-type]
         return _listed(contract)
 

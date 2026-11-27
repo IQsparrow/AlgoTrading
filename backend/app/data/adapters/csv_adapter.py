@@ -10,7 +10,7 @@ import re
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 from app.core.errors import NotFoundError, ValidationError
 from app.core.money import price
@@ -79,7 +79,7 @@ def parse_csv(fh: IO[str], contract: str | None = None) -> FetchResult:
     return FetchResult(bars=bars, rejected_rows=rejected)
 
 
-def _row_to_bar(row: dict) -> RawBar:
+def _row_to_bar(row: dict[str, Any]) -> RawBar:
     ts = datetime.fromisoformat(row["timestamp"].strip())
     if ts.tzinfo is None:
         ts = IST.localize(ts)

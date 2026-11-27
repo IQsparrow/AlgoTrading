@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
-from app.backtest.costs import CostBreakdown, CostModel
+from app.backtest.costs import CostBreakdown, CostModel, Side
 from app.backtest.exit_fill import STOP, TARGET, ExitFill, exit_fill, exit_reason
 from app.core.time import to_ist
 from app.core.valuation import OpenValue, account_equity
@@ -98,7 +98,7 @@ class _Open:
     side: str = "LONG"
     instrument_id: str = ""
     margin: Decimal = ZERO
-    option_leg: object | None = None
+    option_leg: OptionContract | None = None
     entry_costs: CostBreakdown | None = None
 
 
@@ -478,7 +478,7 @@ def plan_entry(
             spot=spot,
         )
     risk = dsl.risk
-    methods = {risk.stop_loss.method}
+    methods: set[str] = {risk.stop_loss.method}
     if risk.target is not None:
         methods.add(risk.target.method)
     atr: Decimal | None = None
@@ -539,7 +539,7 @@ def _plan_extended(
     """Sizing for shorts, margin, a lot-size history, or an explicit lot count. Equity longs do not
     use this."""
     risk = dsl.risk
-    methods = {risk.stop_loss.method}
+    methods: set[str] = {risk.stop_loss.method}
     if risk.target is not None:
         methods.add(risk.target.method)
     atr: Decimal | None = None
@@ -554,7 +554,7 @@ def _plan_extended(
     if side == "SHORT":
         stop = _tick_down(fill + distance, tick)
         per_unit = stop - fill
-        entry_side = "SELL"
+        entry_side: Side = "SELL"
     else:
         stop = _tick_up(fill - distance, tick)
         per_unit = fill - stop
@@ -664,14 +664,16 @@ def simulate(
         last_of_day = i + 1 == n or days[i + 1] != day
         und_open, und_high, und_low, und_close = raw_ohlc(bar, config)
         quote = config.quotes.get(bar.ts) if config.quotes is not None else None
-        active_leg = None
-        if config.option_pricer is not None:
+        active_leg: OptionContract | None = None
+        pricer = config.option_pricer
+        if pricer is not None:
             if book.pos is not None and book.pos.option_leg is not None:
                 active_leg = book.pos.option_leg
             elif pending in ("ENTER", "ENTER_SHORT"):
                 active_leg = pending_leg
-        if active_leg is not None:
-            raw_open, raw_high, raw_low, raw_close = config.option_pricer.ohlc(
+        expiry: date | None
+        if active_leg is not None and pricer is not None:
+            raw_open, raw_high, raw_low, raw_close = pricer.ohlc(
                 und_open,
                 und_high,
                 und_low,
@@ -854,7 +856,7 @@ def _try_open(
     day: date,
     instrument_id: str,
     spot: Decimal | None = None,
-    option_leg: object | None = None,
+    option_leg: OptionContract | None = None,
 ) -> None:
     fill = sell_fill(raw_open, config) if side == "SHORT" else buy_fill(raw_open, config)
     plan, reason = plan_entry(
@@ -880,7 +882,7 @@ def _try_open(
         except ValueError as exc:
             result.skipped.append(Skip(bar.ts, f"MARGIN: {exc}"))
             return
-        entry_side = "SELL" if side == "SHORT" else "BUY"
+        entry_side: Side = "SELL" if side == "SHORT" else "BUY"
         if book.cash < margin + config.cost_model.leg(entry_side, plan.qty * fill).total:
             result.skipped.append(Skip(bar.ts, "MARGIN: free cash is below required margin"))
             return
@@ -947,7 +949,7 @@ def _roll(
         return
     stop, target = levels
     margin = ZERO
-    entry_side = "SELL" if side == "SHORT" else "BUY"
+    entry_side: Side = "SELL" if side == "SHORT" else "BUY"
     if config.margin_model is not None:
         margin = config.margin_model.required(qty * fill, config.underlying)
         if book.cash < margin + config.cost_model.leg(entry_side, qty * fill).total:
@@ -994,7 +996,7 @@ def stop_and_target(
 ) -> tuple[Decimal, Decimal | None] | str:
     """Stop and target only. A roll reopens the same quantity, so sizing is not repeated."""
     risk = dsl.risk
-    methods = {risk.stop_loss.method}
+    methods: set[str] = {risk.stop_loss.method}
     if risk.target is not None:
         methods.add(risk.target.method)
     atr: Decimal | None = None

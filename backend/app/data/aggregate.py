@@ -6,7 +6,7 @@ Money stays Decimal; volume is summed as Decimal.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
 from app.core.sessions import SESSION_OPEN
@@ -19,7 +19,7 @@ def interval(timeframe: str) -> timedelta:
     return timedelta(seconds=INTERVAL_SECONDS[timeframe])
 
 
-def day_start_utc(day) -> datetime:
+def day_start_utc(day: date) -> datetime:
     """IST midnight of the given date, as aware UTC (the open time of that day's 1d bar)."""
     return IST.localize(datetime.combine(day, time.min)).astimezone(UTC)
 

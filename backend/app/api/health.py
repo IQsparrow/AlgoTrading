@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter
 from sqlalchemy import text
 
@@ -11,13 +13,13 @@ router = APIRouter(tags=["system"])
 
 
 @router.get("/health")
-def health() -> dict:
+def health() -> dict[str, Any]:
     return {"status": "ok"}
 
 
 @router.get("/ready")
-def ready() -> dict:
-    checks = {"db": False}
+def ready() -> dict[str, Any]:
+    checks: dict[str, bool | str] = {"db": False}
     try:
         with get_engine().connect() as conn:
             conn.execute(text("SELECT 1"))

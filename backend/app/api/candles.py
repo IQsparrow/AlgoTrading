@@ -3,7 +3,7 @@ open_interest|null, flags]."""
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime
@@ -24,7 +24,7 @@ DEFAULT_LIMIT = 2000
 MAX_LIMIT = 10000
 
 
-def serialize_candle(c: Candle) -> list:
+def serialize_candle(c: Candle) -> list[Any]:
     flags = [f for f in (c.quality_flags or "").split(",") if f]
     return [
         as_utc(c.ts_utc).isoformat(),
@@ -47,7 +47,7 @@ def list_candles(
     limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> list[list]:
+) -> list[list[Any]]:
     instrument = db.get(Instrument, instrument_id)
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": instrument_id})

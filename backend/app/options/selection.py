@@ -47,6 +47,7 @@ class OptionContract:
     def from_json(cls, data: dict[str, str]) -> OptionContract:
         return cls(
             underlying=data["underlying"],
+            # stored JSON holds a plain str; the value was written from a CE/PE literal
             right=data["right"],  # type: ignore[arg-type]
             strike=Decimal(data["strike"]),
             expiry=date.fromisoformat(data["expiry"]),
