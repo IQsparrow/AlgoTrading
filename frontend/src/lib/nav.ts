@@ -81,14 +81,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: "users",
     label: "Users",
     group: "system",
-    comingSoon: "Owners will add and deactivate users here.",
+    comingSoon: "",
     ownerOnly: true,
   },
   {
     id: "account",
     label: "Account",
     group: "system",
-    comingSoon: "Change your password and pick a theme here.",
+    comingSoon: "",
     ownerOnly: false,
   },
 ];

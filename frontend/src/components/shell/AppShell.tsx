@@ -18,6 +18,7 @@ import {
 import { errorText } from "../../lib/connections";
 import { killSwitchConfirm, selectBanners, type Banner } from "../../lib/shell";
 import { BacktestsScreen } from "../BacktestsScreen";
+import { AccountScreen } from "../AccountScreen";
 import { AiSettings } from "../AiSettings";
 import { AlertsPanel } from "../AlertsPanel";
 import { Connections } from "../Connections";
@@ -27,6 +28,7 @@ import { OptionChain } from "../OptionChain";
 import { PaperPanel } from "../PaperPanel";
 import { RatesScreen } from "../RatesScreen";
 import { StrategyStudio } from "../StrategyStudio";
+import { UsersScreen } from "../UsersScreen";
 import { TradingScreen } from "../TradingScreen";
 import { BannerStack } from "./BannerStack";
 import { Placeholder } from "./Placeholder";
@@ -41,6 +43,7 @@ const MARKET_POLL_MS = 60_000;
 function Screen({
   view,
   role,
+  user,
   feed,
   rates,
   backtestTarget,
@@ -54,6 +57,7 @@ function Screen({
 }: {
   view: ViewId;
   role: string | null;
+  user: AuthUser | null;
   feed: LiveStatus | null;
   rates: RatesMeta | null;
   backtestTarget: BacktestTarget | null;
@@ -76,6 +80,10 @@ function Screen({
       return <BacktestsScreen target={backtestTarget} onDeploy={() => onOpen("deployments")} onOpenAiSettings={() => onOpen("ai")} />;
     case "deployments":
       return <PaperPanel role={role} feed={feed} rates={rates} />;
+    case "users":
+      return <UsersScreen role={role} meId={user?.id ?? null} />;
+    case "account":
+      return <AccountScreen user={user} />;
     case "ai":
       return <AiSettings />;
     case "rates":
@@ -261,6 +269,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
           <Screen
             view={activeView}
             role={role}
+            user={user}
             feed={status}
             rates={rates}
             backtestTarget={backtestTarget}
