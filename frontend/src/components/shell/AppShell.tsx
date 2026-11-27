@@ -23,6 +23,7 @@ import { AiSettings } from "../AiSettings";
 import { AlertsPanel } from "../AlertsPanel";
 import { Connections } from "../Connections";
 import { DailySummary } from "../DailySummary";
+import { JournalScreen } from "../JournalScreen";
 import { MarketCalendar } from "../MarketCalendar";
 import { OptionChain } from "../OptionChain";
 import { PaperPanel } from "../PaperPanel";
@@ -81,6 +82,8 @@ function Screen({
       return <BacktestsScreen target={backtestTarget} onDeploy={() => onOpen("deployments")} onOpenAiSettings={() => onOpen("ai")} />;
     case "deployments":
       return <PaperPanel role={role} feed={feed} rates={rates} />;
+    case "journal":
+      return <JournalScreen />;
     case "signals":
       return <SignalsScreen onOpen={onOpen} />;
     case "users":

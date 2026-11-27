@@ -57,7 +57,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: "journal",
     label: "Journal",
     group: "run",
-    comingSoon: "Your trades with notes, tags and CSV export will live here.",
+    comingSoon: "",
     ownerOnly: false,
   },
   { id: "summary", label: "Daily summary", group: "run", comingSoon: "", ownerOnly: false },
