@@ -32,7 +32,9 @@ Status is tracked in `docs/22_WEEKEND_TRACKS.md` during the weekend and folded b
 | ID | Task | Agent | Status | Commit / note |
 |---|---|---|---|---|
 | HK-01 | Private GitHub remote and first push (backup; CI runs) | Owner | Todo | Code exists only on this Mac |
-| HK-02 | Move old rounds in `CONTINUE_HERE.md` to a history section | docs-keeper | Todo | |
+| HK-02 | Move old rounds in `CONTINUE_HERE.md` to a history section | docs-keeper | Done | `docs/HISTORY.md` |
+| HK-03 | Repo clean-up and maintenance plan (`docs/23_MAINTENANCE.md`, `Makefile`) | Claude | Done | |
+| HK-04 | Weekly hygiene routine (`make hygiene` + `repo-hygiene` skill) | docs-keeper | Recurring | |
 
 ## Later (not started; order decided after RA-03)
 - Real option premiums in backtests (D72) · Dhan historical data adapter (D74) · VPS deployment · Phase 2 Forex · Phase 3 AI assistant · Phase 4 real-money live

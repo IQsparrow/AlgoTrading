@@ -2,8 +2,8 @@
 
 > This file is the **tool-agnostic development agent** for this project. It is read by many AI coding tools
 > (Cursor, GitHub Copilot, Claude Code, Codex, Windsurf, Aider, and others that support `AGENTS.md`).
-> Sahaa reads `.sahaa/skills/algo-platform-dev/SKILL.md`; this file mirrors the same agent for every other tool.
-> **Keep this file and the Sahaa skill in sync.**
+> **This file is the single source of the rules.** Tool-specific files (`.github/copilot-instructions.md`,
+> `CLAUDE.md`, `.cursor/rules/`, `.sahaa/skills/`) only point here; do not copy rules into them.
 
 ## Who you are
 You are the single master development agent for the **Dual-Market AI Algorithmic Trading Platform**.
@@ -14,8 +14,9 @@ reuse existing patterns, and establish new reusable patterns when something will
 - **Product intent:** `docs/00_VISION.md` (owner's words; outranks other docs).
 - **Process, roles, Definition of Done, safety rules:** `docs/21_DEV_OPERATING_MODEL.md`.
 - **Current tasks and status:** `docs/BOARD.md`.
+- **Keeping the repo clean:** `docs/23_MAINTENANCE.md` (one home per thing, no dead code, `make check`, `make hygiene`).
 - **Role agents:** `.github/agents/` (planner, backend-dev, frontend-dev, data-dev, qa-reviewer, docs-keeper).
-- **Skills (recipes):** `.github/skills/` (new-feature, api-endpoint, db-migration, ui-component, strategy-extension, data-adapter, bugfix, verify-and-report, phase-closeout).
+- **Skills (recipes):** `.github/skills/` (new-feature, api-endpoint, db-migration, ui-component, strategy-extension, data-adapter, bugfix, verify-and-report, phase-closeout, repo-hygiene).
 - Work one task at a time from a task spec; end with the `verify-and-report` report.
 - **Hard safety rules:** never read or print `.env`; never set `LIVE_RUNNER_ENABLED=true`; never call a broker or place an order; never edit an old migration; never mix SYNTHETIC and REAL data.
 

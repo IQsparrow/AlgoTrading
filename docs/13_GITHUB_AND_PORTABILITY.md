@@ -1,5 +1,7 @@
 # 13 — GitHub & Cross-Machine Portability
 
+> Updated 2026-11-27: the agent rules now live in `AGENTS.md`, with role agents and skills in `.github/` (see `docs/14` and `docs/21`). Where this file says "`.sahaa/skills/`", read "`AGENTS.md` + `.github/`".
+
 Goal: after development, the whole project (code + docs + the master dev agent skill) lives on GitHub so you can clone it on **any machine** and continue, and so a fresh machine can run it with one command.
 
 ## 1. One Master Dev Agent (not three)

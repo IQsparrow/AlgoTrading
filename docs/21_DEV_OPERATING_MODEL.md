@@ -39,6 +39,7 @@ Copilot: pick the agent in the chat agent picker. Claude: read the agent file an
 | `bugfix` | Any bug: reproduce → failing test → fix → regression |
 | `verify-and-report` | End of every task: checks + the fixed report format |
 | `phase-closeout` | Closing a phase: acceptance check, fresh clone, docs, tag |
+| `repo-hygiene` | Weekly or on request: find and remove clutter per `docs/23_MAINTENANCE.md` |
 
 ## 4. Lifecycle of a feature
 
@@ -75,6 +76,7 @@ Stop after this task and report.
 - Invariants intact: no look-ahead, Decimal money, risk engine authoritative, paper/live separated, one data source per series, reproducible backtest hash.
 - Migration up and down works if the schema changed.
 - Docs updated if behaviour or a decision changed.
+- `git status` clean: every new file committed or ignored on purpose; no dead code or temporary files (`docs/23_MAINTENANCE.md`).
 - One conventional commit (`feat|fix|test|docs|chore(scope): ...`).
 - Report in the fixed format (`verify-and-report` skill). **Claims must match command output; never write "clean" or "passed" without the output tail.**
 

@@ -1,6 +1,6 @@
 # Dual-Market AI Algorithmic Trading Platform — Documentation Index
 
-> **Status:** Planning complete (Milestone 0). Implementation starts at Milestone 1.
+> **Status:** M1–M6 and Phase 1b (F&O, live paper) are built. Current status: `CONTINUE_HERE.md`; tasks: `BOARD.md`.
 > **Scope (Phase 1):** Indian market only, paper trading only (no live money, no AI).
 > **Deployment:** Docker Compose on a VPS (not AWS).
 
@@ -24,6 +24,20 @@ Read documents in order.
 | 10 | `10_TESTING_STRATEGY.md` | Testing & acceptance strategy |
 | 11 | `11_DECISION_LOG.md` | Architecture & product decision log |
 | 12 | `12_LEARNING_ROADMAP.md` | Learning roadmap linked to implementation |
+| 13 | `13_GITHUB_AND_PORTABILITY.md` | GitHub and moving between machines |
+| 14 | `14_USING_ANY_AI_TOOL.md` | Which file each AI tool reads |
+| 15 | `15_GAPS_AND_ADDITIONS.md` | Plan gap review |
+| 16 | `16_CHART_INTERACTION_AND_REPLAY.md` | Chart interaction and bar replay |
+| 17 | `17_PHASE2_FOREX_FINAL.md` | Phase 2 Forex (simulation) plan |
+| 18 | `18_ANALYTICS_DEFINITIONS.md` | Exact metric formulas |
+| 19 | `19_PHASE1B_FNO_PLAN.md` | Phase 1b F&O plan |
+| 20 | `20_LIVE_PAPER_PLAN.md` | Live paper trading (Flattrade) plan and checklist |
+| 21 | `21_DEV_OPERATING_MODEL.md` | **How we work:** roles, agents, skills, Definition of Done |
+| 22 | `22_WEEKEND_TRACKS.md` | Weekend two-track build (28–29 Nov 2026) |
+| 23 | `23_MAINTENANCE.md` | Keeping the repo clean: routines and rules |
+| – | `00_VISION.md` | **Owner's vision and requirements** (outranks other docs) |
+| – | `BOARD.md` | Current tasks and status |
+| – | `HISTORY.md` | Round-by-round build history |
 
 ## Guiding Principle (from concept)
 

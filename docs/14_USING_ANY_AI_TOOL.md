@@ -1,32 +1,17 @@
-# 14 — Developing With Any AI Tool (Cursor, Copilot, Claude Code, etc.)
+# 14 — Developing With Any AI Tool
 
-**Yes — you can develop this project with any AI coding tool, and the same agent rules travel with it.**
+The rules live in one file, `AGENTS.md`. Each tool has a small file that points to it, so the rules never drift.
 
-The agent is not locked to one tool. It's defined as plain files committed to the repo, and each popular AI tool reads its own file — all of which point to the same single source: **`AGENTS.md`**.
+| Tool | File it reads | Notes |
+|---|---|---|
+| GitHub Copilot (VS Code) | `.github/copilot-instructions.md`, `.github/instructions/*`, `.github/agents/*`, `.github/skills/*` | Daily development |
+| Claude Code | `CLAUDE.md` → `AGENTS.md` | Planning, specs, review, framework work |
+| Cursor | `.cursor/rules/algo-platform.mdc` → `AGENTS.md` | Optional |
+| Sahaa | `.sahaa/skills/algo-platform-dev/SKILL.md` → `AGENTS.md` | Optional |
 
-## How each tool picks up the agent
+## Checking that Copilot sees the files
+1. Open the repo folder itself as the VS Code workspace root.
+2. Command Palette → "Chat: Open Customizations" (or the gear in the Chat view). The instructions, agents and skills from `.github/` should be listed under Workspace.
+3. If custom agents do not appear in the agent picker, tell Copilot: "Act as `.github/agents/<name>.agent.md`". The routing table in `AGENTS.md` also makes it choose the role from a plain prompt.
 
-| Tool | File it reads (already in repo) | Result |
-|------|---------------------------------|--------|
-| **Cursor** | `.cursor/rules/algo-platform.mdc` | Auto-applies → points to `AGENTS.md` |
-| **GitHub Copilot** (VS Code) | `.github/copilot-instructions.md` | Used as custom instructions → points to `AGENTS.md` |
-| **Claude Code** | `CLAUDE.md` + `AGENTS.md` | Reads both |
-| **Codex / Windsurf / Aider / others** | `AGENTS.md` (growing standard) | Reads directly |
-| **Sahaa** | `.sahaa/skills/algo-platform-dev/SKILL.md` | The master skill (can create new skills) |
-
-All of these say the same thing: *read `docs/`, follow the roadmap, obey the non-negotiable rules.*
-
-## Why this works on any machine / any tool
-- These files are committed to Git, so after `git clone` every tool finds its config automatically.
-- `docs/` (the full plan) and `.sahaa/skills/` (the Sahaa agent) are committed too.
-- So whether you open the repo in Cursor, VS Code+Copilot, Claude Code, or Sahaa — the AI gets the same context and rules.
-
-## One thing to keep in sync
-`AGENTS.md` is the **single source**. The Sahaa skill mirrors it. If you change core rules, update **`AGENTS.md`** first, then the Sahaa skill. The thin pointer files (Cursor/Copilot/Claude) rarely change because they just reference `AGENTS.md`.
-
-## Feature differences (be aware)
-- **Sahaa** can *create new reusable skills* on the fly (stored in `.sahaa/skills/`). Other tools follow `AGENTS.md` but don't have that exact "skill-creation" mechanism — with them, "create a reusable pattern" just means writing a shared module/helper and noting it.
-- Capabilities (autonomy, tool access, context size) vary by tool, but the **rules and plan are identical** everywhere.
-
-## Recommendation
-Use whichever tool you prefer per task; they all stay consistent because they read the same committed agent + docs. For skill-based automation (auto-generating add-indicator / add-strategy-node recipes), prefer Sahaa; for everything else, any tool works.
+How the tools share the work: `docs/21_DEV_OPERATING_MODEL.md`.

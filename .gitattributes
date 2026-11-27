@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.gz binary
+*.parquet binary
+frontend/package-lock.json linguist-generated=true
