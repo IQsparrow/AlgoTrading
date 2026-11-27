@@ -94,7 +94,7 @@ Screen behaviour:
 - Build the add/edit form from the broker's `fields` (password inputs for `secret:true`, a select when `choices` is non-empty, `help` as hint text). Never prefill a secret; show "saved" when its name is in `secrets_set` and "leave blank to keep".
 - Show capability chips and `data_cost`, `notes`, `daily_login` ("log in every trading day").
 - Row actions: Test (calls `/check`, shows the message), Set live / Stop live, Connect (only when live and `auth` is `redirect`: open `url` in the same tab; the existing callback returns to the app with `?flattrade=connected|error|missing-code`), Edit, Delete (confirm).
-- Reuse the session/feed status from `GET /broker/flattrade/status` (existing `LiveFeedPanel`) for the live connection.
+- Use the broker-neutral live routes: `GET /broker/live/status` (adds `broker_id`, `restart_needed`), `GET /broker/live/login-url`, `POST /broker/live/logout`, `GET /broker/live/diagnostics`. Show a banner "Restart the backend to switch broker" when `restart_needed` is true.
 - If `secrets_readable` is false, show "Saved keys cannot be read; enter them again."
 
 ## Track A tasks (Claude)
@@ -104,13 +104,13 @@ Screen behaviour:
 | A-01 ✅ | Broker contract (`app/brokers`): one interface, capability list, registry; Flattrade moved behind it with no behaviour change |
 | A-02 ✅ | Broker connections: per-user, credentials encrypted at rest, Connections API (list, create, test, connect, disconnect); `.env` keys become a fallback |
 | A-03 | Per-user ownership audit: every account, strategy, connection, alert setting scoped to its user; tests |
-| A-04 | Dhan market-data adapter behind the contract (built against fakes; real check by the owner) |
+| A-04 ✅ | Broker-neutral live stack (D92): runner/runtime/API use `LiveStack`; conformance kit; example broker in tests. **No Dhan/Zerodha-specific work**: add a broker later with `docs/24_ADDING_A_BROKER.md` |
 | A-05 | Charges and margin as stored, versioned settings per broker/segment; API |
 | A-06 | Signal-source plug point: strategy rules, webhook, Telegram reader all feed the same risk-checked order path |
 | A-07 | Strategy features: multi-leg options, trailing stop, partial exit, time rules, per-trade loss limit |
 | A-08 | Manual paper orders |
 | A-09 | Telegram signal reader v1 (paper only) |
-| A-10 | AI assistant v1 (idea → draft DSL, explain backtest); provider key in settings, off by default |
+| A-10 | AI framework (provider contract, encrypted key, logging, budget) + AI-1 idea → DSL draft with validator repair loop + AI-2 explain backtest (`docs/09` §5) |
 | A-11 | Backtest extras: real premiums when present, parameter sweep, compare |
 | A-12 | Forex simulation P2.1–P2.3 |
 | A-13 | Strategy-import plug point (for later bot analysis) |

@@ -35,6 +35,7 @@ Read documents in order.
 | 21 | `21_DEV_OPERATING_MODEL.md` | **How we work:** roles, agents, skills, Definition of Done |
 | 22 | `22_WEEKEND_TRACKS.md` | Weekend two-track build (28–29 Nov 2026) |
 | 23 | `23_MAINTENANCE.md` | Keeping the repo clean: routines and rules |
+| 24 | `24_ADDING_A_BROKER.md` | Generic broker framework: contract, steps, Copilot prompt |
 | – | `00_VISION.md` | **Owner's vision and requirements** (outranks other docs) |
 | – | `BOARD.md` | Current tasks and status |
 | – | `HISTORY.md` | Round-by-round build history |
