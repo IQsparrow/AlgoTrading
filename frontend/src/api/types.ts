@@ -457,3 +457,29 @@ export interface AlertTestResponse {
   configured: boolean;
   results: AlertTestResult[];
 }
+
+/** One account of GET /api/v1/paper/summary. Money is a decimal string; null means "not known". */
+export interface DailySummaryAccount {
+  account_id: string;
+  account_name: string;
+  day: string;
+  mode: string;
+  trades: number;
+  wins: number;
+  losses: number;
+  gross_pnl: string;
+  costs: string;
+  realized_pnl: string;
+  /** Today only: a past day's mark cannot be rebuilt. */
+  unrealized_pnl: string | null;
+  open_positions: number;
+  max_drawdown: string;
+  risk_events: { rule: string; decision: string; count: number }[];
+  data_gaps: { ts: string; reason: string }[];
+}
+
+export interface DailySummary {
+  day: string;
+  mode: string;
+  accounts: DailySummaryAccount[];
+}

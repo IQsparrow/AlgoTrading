@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { AUTH_EXPIRED_EVENT, clearToken, getToken } from "./api/client";
+import { DailySummary } from "./components/DailySummary";
 import { LoginForm } from "./components/LoginForm";
 import { OptionChain } from "./components/OptionChain";
 import { PaperPanel } from "./components/PaperPanel";
 import { StrategyStudio } from "./components/StrategyStudio";
 import { TradingScreen } from "./components/TradingScreen";
 
-type View = "trading" | "studio" | "paper" | "chain";
+type View = "trading" | "studio" | "paper" | "chain" | "summary";
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean>(() => getToken() !== null);
@@ -67,6 +68,13 @@ export default function App() {
             >
               Option chain
             </button>
+            <button
+              type="button"
+              className={view === "summary" ? "active" : ""}
+              onClick={() => setView("summary")}
+            >
+              Daily summary
+            </button>
           </nav>
         )}
         {authed && (
@@ -82,6 +90,8 @@ export default function App() {
           <StrategyStudio />
         ) : view === "chain" ? (
           <OptionChain />
+        ) : view === "summary" ? (
+          <DailySummary />
         ) : (
           <PaperPanel />
         )

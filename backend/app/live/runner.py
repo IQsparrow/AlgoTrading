@@ -17,12 +17,19 @@ from sqlalchemy import select, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 
-from app.alerts.events import deployment_error, feed_halt, token_expired
+from app.alerts.events import daily_summary, deployment_error, feed_halt, token_expired
 from app.alerts.service import notify
 from app.core.config import Settings
 from app.core.sessions import is_market_open, is_trading_day
 from app.core.time import as_utc, now_utc, to_ist
-from app.db.models import Instrument, PaperDeployment, RiskEvent, StrategyVersion
+from app.db.models import (
+    Account,
+    Instrument,
+    PaperDeployment,
+    RiskEvent,
+    StrategyVersion,
+    SystemControl,
+)
 from app.fno.rates import strike_step
 from app.live.bars import ClosedMinute, MinuteBuilder
 from app.live.controls import global_kill_on
@@ -40,12 +47,15 @@ from app.live.store import write_live_minutes
 from app.live.subscriptions import CHAIN_EXPIRIES, CHAIN_WIDTH, held_or_enabled
 from app.options.selection import atm_strike
 from app.paper.risk import RULE_FEED_HALT, RULE_PAUSED
+from app.paper.summary import DaySummary, summarize_user, summary_text
 from app.strategies.dsl import StrategyDSL
 
 LOCK_KEY = 811_002_026  # Postgres advisory lock for the single live runner (D80)
 FALLBACK_MAX_KEYS = 10  # REST quote fallback calls per loop
 FALLBACK_FRESH_SECONDS = 2
 MASTER_REFRESH_AT = time(8, 45)  # IST; the day's NFO master is imported before the session
+SUMMARY_AT = time(15, 35)  # IST; the daily summary goes out once the close is processed
+SUMMARY_KEY = "daily_summary_sent"
 PAPER_LIVE = "paper-live"
 
 QuoteFetch = Callable[[str, str], dict[str, Any]]
@@ -77,6 +87,7 @@ class LiveRunner:
         self._sessions = sessions
         self._quotes = quotes
         self._rules = rules
+        self._settings = settings
         self._cutoff = _cutoff(settings.entry_cutoff_ist)
         self._fetch_quote = fetch_quote
         self._fetch_master = fetch_master
@@ -149,6 +160,7 @@ class LiveRunner:
             if not self.ensure_lock(db.get_bind()):
                 return {"skipped": "another process holds the live runner lock"}
             self._maybe_refresh_master(db, now)
+            self._maybe_send_summary(db, now)
             if not is_market_open(now):
                 return {"skipped": "outside the NSE session"}
             feed_stale = self._feed.is_stale(now) if self._feed is not None else True
@@ -177,6 +189,37 @@ class LiveRunner:
             return self.last_summary
         finally:
             db.close()
+
+    def _maybe_send_summary(self, db: Session, now: datetime) -> None:
+        """Send the daily paper-live summary once per trading day, after the close (docs/20).
+
+        The day is recorded before sending, so a restart cannot send it twice. A failure here is
+        logged and never stops the loop.
+        """
+        if not self._settings.alert_daily_summary:
+            return
+        local = to_ist(now)
+        if local.time() < SUMMARY_AT or not is_trading_day(local.date()):
+            return
+        row = db.get(SystemControl, SUMMARY_KEY)
+        if row is not None and row.value == local.date().isoformat():
+            return
+        today = local.date().isoformat()
+        try:
+            if row is None:
+                db.add(SystemControl(key=SUMMARY_KEY, value=today, updated_at=now))
+            else:
+                row.value, row.updated_at = today, now
+            db.commit()
+            items: list[DaySummary] = []
+            for user_id in db.scalars(select(Account.user_id).distinct()):
+                items.extend(summarize_user(db, user_id, local.date(), PAPER_LIVE, now))
+            if items:
+                notify(daily_summary(local.date(), summary_text(local.date(), PAPER_LIVE, items)))
+        except Exception as exc:
+            db.rollback()
+            self.last_error = f"daily summary: {type(exc).__name__}"
+            logger.exception("daily summary failed")
 
     def _maybe_refresh_master(self, db: Session, now: datetime) -> None:
         """Once per trading day from 08:45 IST, import the NFO master (docs/20 section 4).

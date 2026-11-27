@@ -1,5 +1,6 @@
 import { apiRequest } from "./client";
 import type {
+  DailySummary,
   PaperAccount,
   PaperAccountView,
   PaperDeployment,
@@ -101,4 +102,10 @@ export function stepDeployment(deploymentId: string): Promise<PaperStepResult> {
 
 export function getOrderDetail(orderId: string): Promise<PaperOrderDetail> {
   return apiRequest<PaperOrderDetail>(`${BASE}/orders/${orderId}`);
+}
+
+/** Per account for one IST day: trades, P&L, costs, drawdown, risk events and data gaps. */
+export function getDailySummary(day: string, mode: string): Promise<DailySummary> {
+  const query = new URLSearchParams({ day, mode });
+  return apiRequest<DailySummary>(`${BASE}/summary?${query.toString()}`);
 }

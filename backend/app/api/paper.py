@@ -3,6 +3,7 @@ owner-scoped (404 otherwise)."""
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -12,7 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.core.time import as_utc
+from app.core.errors import ValidationError
+from app.core.time import as_utc, now_utc, to_ist
 from app.db.base import get_db
 from app.db.models import (
     Account,
@@ -26,6 +28,7 @@ from app.db.models import (
     User,
 )
 from app.paper import service
+from app.paper.summary import MODES, summarize_user
 
 router = APIRouter(tags=["paper"])
 
@@ -161,6 +164,22 @@ def _risk_out(row: RiskEvent) -> dict[str, Any]:
         "reason": row.reason,
         "ts_utc": _iso(row.ts_utc),
     }
+
+
+@router.get("/paper/summary")
+def daily_summary(
+    day: date | None = None,
+    mode: str = "paper-live",
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Per account for one IST day: trades, P&L, costs, drawdown, risk events and data gaps."""
+    if mode not in MODES:
+        raise ValidationError("mode must be paper-live, paper or all", details={"mode": mode})
+    now = now_utc()
+    chosen = day if day is not None else to_ist(now).date()
+    items = summarize_user(db, user.id, chosen, mode, now)
+    return {"day": chosen.isoformat(), "mode": mode, "accounts": [s.to_json() for s in items]}
 
 
 @router.post("/paper/accounts")
