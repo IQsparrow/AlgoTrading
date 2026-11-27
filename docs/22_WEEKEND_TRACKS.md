@@ -276,6 +276,39 @@ Screen (Strategies → **Import** button beside "New" and "Draft with AI"; also 
 4. **Load into editor**: enabled when `dsl_json` is not null. It opens the existing strategy editor with the document as an **unsaved draft** labelled "Imported draft — review before saving" (reuse the AI-draft loading path). The user saves with the existing Save version button; if `valid` is false the editor shows the errors and Save stays subject to the normal validation.
 - Never keep the pasted source in `localStorage`. Say on the screen: "The file is read as data. It is never run, and it is not stored."
 
+### B-27 Telegram signals — API contract (A-09 done, D107, `docs/27_TELEGRAM_SIGNALS.md`)
+Base `/api/v1/telegram`, app bearer token on every route, any signed-in user, own data only. Paper only: a matching message becomes an outside signal (B-22) for a paper deployment; the engine and the risk checks still decide. The reader runs only when the owner sets `TELEGRAM_READER_ENABLED=true`; everything below works with it off except that no messages arrive.
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /readers` | – | `{items:[{id,name,fields:[{name,label,secret,required,help}],reads,interactive_login,docs_url,notes}]}` (today one: `bot_api`) |
+| `GET /status` | – | `{enabled, poll_seconds, max_message_age_seconds, poller:{running,owns_lock,last_run_at,last_error}, connection: <connection>|null, links:{total,enabled}, log_retention:{days,rows}}` |
+| `GET /connection` | – | `{connection: <connection>|null}` |
+| `PUT /connection` | `{reader_id:"bot_api", values:{bot_token}}` | `{connection}`; creates or replaces. `422` for a malformed token or a bot another user already connected |
+| `DELETE /connection` | – | `204`; also deletes the user's links, seen chats and message log. `404` when none |
+| `POST /connection/check` | – | `{ok, message, account_name}`; asks Telegram who the bot is |
+| `GET /chats` | – | `{items:[{chat_id,title,kind,last_seen_at,links}]}`: chats the bot has seen a message in, newest first |
+| `GET /links` · `GET /links/{id}` | – | `{items:[<link>]}` · `<link>` |
+| `POST /links` | `{chat_id:number, deployment_id, rules, label?, enabled?:false}` | `201 <link>`. `422` if the deployment is not an outside-signal deployment, or the pair exists; `404` if it is not the user's |
+| `PATCH /links/{id}` | any of `{label, rules, enabled}` | `<link>` (chat and deployment do not change: delete and recreate) |
+| `DELETE /links/{id}` | – | `204`; its message log goes with it |
+| `GET /links/{id}/messages?limit=1..500` | – | `{items:[{id,read_at,chat_id,message_id,edited,forwarded,excerpt,outcome,action|null,detail,signal_id|null}]}` newest first |
+| `POST /parse-test` | `{text, rules}` or `{text, link_id}`, plus `edited?`, `forwarded?` | `{outcome, action|null, matched:[keyword], detail, would_create_signal, ai_would_be_asked, signal_created:false}` |
+
+- `<connection>` = `{id, reader_id, reader_name, account_key, account_name, secrets_set:["bot_token"], secrets_readable, state:"ok"|"unauthorized"|"conflict"|"unreadable"|"error", last_error, last_poll_at, last_ok_at, retry_at, created_at, updated_at}`. The token is **write-only**: never returned, never prefilled; show "Token saved" and a Replace button.
+- `<link>` = `{id, chat_id, chat_title, deployment_id, label, enabled, rules, status_note, created_at, updated_at}`.
+- `rules` = `{enter_long:[text], enter_short:[text], exit:[text], symbol_words:[text], ignore_words:[text], count_edited:false, count_forwarded:false, ai_parse:false}`. Lists hold words or phrases (max 20 each, 60 characters each); a word may end in `*` for "starts with". No regular expressions. At least one keyword in the first three lists, unless `ai_parse` is on. A rules error is a normal FastAPI `422` with `detail[].msg`.
+- `outcome` values: `signal`, `duplicate`, `no_match`, `ignored`, `symbol_missing`, `ambiguous`, `no_text`, `edited_skipped`, `forwarded_skipped`, `stale`, `rate_limited`, `refused`, `deployment_paused`, `deployment_missing`, `rules_invalid`, `ai_unclear`, `ai_unavailable`. The dry run returns `matched` where the log would say `signal`. Show unknown values as they come.
+- `GET /api/v1/ai/providers` now lists a third use case, `telegram_parse` (model setting `model_telegram_parse`).
+
+Screen (Signals → new **Telegram** tab or section, `docs/25` components):
+1. **Reader status strip** from `/status`: "Reader off — the owner turns it on in `.env`" when `enabled` is false; otherwise running / last read time / `connection.state` with `last_error` as a banner (`unauthorized`: "Telegram refused the token. Save it again."; `conflict`; `unreadable`).
+2. **Connect**: token field built from `/readers` fields (password input, never echoed), Save, **Check** (shows `account_name`), Delete with a confirm that says links and the log are deleted too. Show the reader's `reads` and `notes` text and a link to the owner steps (`docs/27` section 8).
+3. **Links**: a table (chat title or id, deployment, enabled switch, last outcome if cheap, `status_note` as a warning). "Link a chat": pick from `/chats` or type a chat id; pick a deployment from the user's deployments with `signal_source = "external"` only; a rules deployment is not offered.
+4. **Rules editor**: five chip lists, three switches. `ai_parse` carries the warning "Sends message text to your AI provider and uses your token budget" and is disabled when `/ai/usage` says `configured:false`. A **Test a message** box calls `/parse-test` with the unsaved `rules` on each change (debounced) and shows outcome, action and matched keywords; say "Nothing is created by a test".
+5. **Message log** per link: time (IST), excerpt, outcome badge, action, detail, and a link to the signal in the deployment's signal list when `signal_id` is set. Poll every 10 s while open.
+- `excerpt`, `chat_title`, `detail` and `last_error` are outside text: render as plain text only, never as HTML, Markdown or a link. Never keep the token in `localStorage` or in component state after Save. Keep the PAPER badge on the screen.
+
 ## Track A tasks (Claude)
 
 | ID | Task |
@@ -288,7 +321,7 @@ Screen (Strategies → **Import** button beside "New" and "Draft with AI"; also 
 | A-06 ✅ | Signal-source plug point (D96): strategy rules, webhook, Telegram reader all feed the same risk-checked order path |
 | A-07 ✅ (part) | Trailing stop, time exit (DSL 1.3), per-trade loss limit (D99, D100). Multi-leg options and partial exits deferred (D101) |
 | A-08 ✅ | Manual paper trading = outside-signal deployment + the "Manual and outside signals" template (D101) |
-| A-09 | Telegram signal reader v1 (paper only) |
+| A-09 ✅ | Telegram signal reader v1, paper only (D107, `docs/27`): Bot API reader behind a reader contract, keyword rules, signal links, message log, poller off by default (`TELEGRAM_READER_ENABLED`). Not checked against a real bot yet: owner steps in `docs/27` section 8 |
 | A-10 ✅ | AI framework (provider contract, encrypted key, logging, budget) + AI-1 idea → DSL draft with validator repair loop + AI-2 explain backtest (`docs/09` §5) |
 | A-11 | Backtest extras: real premiums when present, parameter sweep, compare |
 | A-12 | Forex simulation: P2.1, P2.3, P2.4 and the backtest half of P2.5 done (D104, D105). Paper trading dropped (D105). P2.2 and P2.6 are frontend (B-24) |

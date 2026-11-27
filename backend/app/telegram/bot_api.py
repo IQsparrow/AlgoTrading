@@ -139,7 +139,8 @@ class BotApiReader:
         try:
             status, body = self.post(url, payload, TIMEOUT_SECONDS)
         except Exception as exc:  # the text of a transport error can hold the URL: class only
-            raise ReaderError("unavailable", f"Telegram unreachable ({type(exc).__name__})") from None
+            reason = f"Telegram unreachable ({type(exc).__name__})"
+            raise ReaderError("unavailable", reason) from None
         if status == 200 and body.get("ok") is True:
             return body.get("result")
         code = _as_int(body.get("error_code")) or status

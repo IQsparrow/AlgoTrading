@@ -34,6 +34,7 @@ from app.api import (
     strategies,
     strategy_import,
     system,
+    telegram,
     users,
 )
 from app.core.config import get_settings
@@ -47,33 +48,42 @@ configure_logging(logging.DEBUG if settings.debug else logging.INFO)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """Start the Flattrade feed and the live runner only when LIVE_RUNNER_ENABLED is set (D80)."""
+    """Start the Flattrade feed and the live runner only when LIVE_RUNNER_ENABLED is set (D80),
+    and the Telegram reader only when TELEGRAM_READER_ENABLED is set (D107)."""
     if is_production(settings):
         from app.db.base import SessionLocal
 
         assert_production_ready(settings, SessionLocal)
     _load_rates()
-    if not settings.live_runner_enabled:
-        yield
-        return
-    from app.brokers import service as broker_connections
-    from app.db.base import SessionLocal as LiveSession
-    from app.live.runtime import get_runtime
-
-    with LiveSession() as live_db:
-        broker_connections.refresh_live(live_db)  # the saved live connection, else .env (D90)
-    runtime = get_runtime()
     stop = asyncio.Event()
-    tasks = [
-        asyncio.create_task(runtime.feed.run(stop)),
-        asyncio.create_task(runtime.runner.run_forever(stop)),
-    ]
+    tasks: list[asyncio.Task[Any]] = []
+    release: list[Callable[[], None]] = []
+    if settings.live_runner_enabled:
+        from app.brokers import service as broker_connections
+        from app.db.base import SessionLocal as LiveSession
+        from app.live.runtime import get_runtime
+
+        with LiveSession() as live_db:
+            broker_connections.refresh_live(live_db)  # the saved live connection, else .env (D90)
+        runtime = get_runtime()
+        tasks.append(asyncio.create_task(runtime.feed.run(stop)))
+        tasks.append(asyncio.create_task(runtime.runner.run_forever(stop)))
+        release.append(runtime.runner.release_lock)
+    if settings.telegram_reader_enabled:  # D107: off by default; reads chats, never trades
+        from app.telegram.poller import get_poller
+
+        poller = get_poller()
+        tasks.append(
+            asyncio.create_task(poller.run_forever(stop, float(settings.telegram_poll_seconds)))
+        )
+        release.append(poller.release_lock)
     try:
         yield
     finally:
         stop.set()
         await asyncio.gather(*tasks, return_exceptions=True)
-        runtime.runner.release_lock()
+        for unlock in release:
+            unlock()
 
 
 def _load_rates() -> None:
@@ -141,6 +151,7 @@ app.include_router(fx.router, prefix="/api/v1")
 app.include_router(broker.router, prefix="/api/v1")
 app.include_router(brokers.router, prefix="/api/v1")
 app.include_router(system.router, prefix="/api/v1")
+app.include_router(telegram.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
 
 

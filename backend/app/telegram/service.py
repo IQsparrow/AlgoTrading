@@ -42,7 +42,8 @@ from app.telegram.contract import (
 from app.telegram.parser import ParseResult, ParseRules
 
 PAPER = "paper"
-OK, UNAUTHORIZED, CONFLICT, UNREADABLE, ERROR = "ok", "unauthorized", "conflict", "unreadable", "error"
+OK, UNAUTHORIZED, CONFLICT = "ok", "unauthorized", "conflict"
+UNREADABLE, ERROR = "unreadable", "error"
 STOPPED = (UNAUTHORIZED, UNREADABLE)  # not polled again until the user saves credentials
 
 LOG_KEEP_DAYS = 30
@@ -200,7 +201,11 @@ def check_connection(db: Session, user: User) -> dict[str, Any]:
     connection.state, connection.last_error, connection.failures = OK, "", 0
     connection.retry_at = None
     db.commit()
-    return {"ok": True, "message": "Telegram accepted the credentials", "account_name": identity.name}
+    return {
+        "ok": True,
+        "message": "Telegram accepted the credentials",
+        "account_name": connection.account_name,
+    }
 
 
 def list_chats(db: Session, user: User) -> list[dict[str, Any]]:
@@ -414,7 +419,6 @@ def _ai_parse(db: Session, user: User, text: str) -> ParseResult:
             max_tokens=256,
         )
     except AppError as exc:
-        db.rollback()
         return ParseResult(AI_UNAVAILABLE, detail=f"AI not used ({exc.code})")
     answer = response.text.strip().upper()
     if response.refused or response.truncated or answer not in ACTIONS:

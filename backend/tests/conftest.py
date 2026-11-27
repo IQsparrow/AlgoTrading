@@ -98,3 +98,16 @@ def no_real_alerts() -> Iterator[None]:
     set_alerts(AlertService([]))
     yield
     set_alerts(None)
+
+
+@pytest.fixture(autouse=True)
+def no_real_telegram(monkeypatch) -> Iterator[None]:
+    """No test may contact Telegram or leave a poller behind (D107)."""
+    from app.telegram import poller, registry
+
+    def refuse(url: str, payload: dict, timeout: float) -> tuple[int, dict]:
+        raise AssertionError("a test tried to contact Telegram")
+
+    monkeypatch.setattr(registry.get("bot_api"), "post", refuse)
+    monkeypatch.setattr(poller, "_poller", None)
+    yield
