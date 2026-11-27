@@ -36,10 +36,14 @@ const MARKET_POLL_MS = 60_000;
 function Screen({
   view,
   role,
+  feed,
+  rates,
   onCalendarSaved,
 }: {
   view: ViewId;
   role: string | null;
+  feed: LiveStatus | null;
+  rates: RatesMeta | null;
   onCalendarSaved: () => void;
 }) {
   switch (view) {
@@ -50,7 +54,7 @@ function Screen({
     case "strategies":
       return <StrategyStudio />;
     case "deployments":
-      return <PaperPanel />;
+      return <PaperPanel role={role} feed={feed} rates={rates} />;
     case "summary":
       return <DailySummary />;
     case "connections":
@@ -227,7 +231,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
           </p>
         )}
         <main className="shell-content">
-          <Screen view={activeView} role={role} onCalendarSaved={refreshMarket} />
+          <Screen view={activeView} role={role} feed={status} rates={rates} onCalendarSaved={refreshMarket} />
         </main>
       </div>
     </div>

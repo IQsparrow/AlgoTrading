@@ -55,12 +55,30 @@ export interface RiskLimitsDraft {
   maxOrderQty: string;
   maxNotional: string;
   maxOpenPositions: string;
+  maxTradeLoss?: string;
+  maxDailyLoss?: string;
 }
 
 export interface RiskLimitsValue {
   max_order_qty: number;
   max_notional: string;
   max_open_positions: number;
+  max_trade_loss?: string;
+  max_daily_loss?: string;
+}
+
+export function riskAmountInput(value: string): string {
+  const [whole, fraction] = value.split(".");
+  const trimmed = fraction?.replace(/0+$/, "");
+  return trimmed ? `${whole}.${trimmed}` : whole;
+}
+
+function validRiskAmount(value: string, positive: boolean): boolean {
+  const text = value.trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(text) || text.length > 100) return false;
+  const [whole, fraction = ""] = text.split(".");
+  const cents = BigInt(whole + fraction.padEnd(2, "0"));
+  return cents <= 100000000000000n && (!positive || cents > 0n);
 }
 
 /** Same bounds as the API (RiskProfileBody). */
@@ -69,13 +87,17 @@ export function validateRiskLimits(draft: RiskLimitsDraft): Result<RiskLimitsVal
   if (!/^\d+$/.test(draft.maxOrderQty.trim()) || qty < 1 || qty > 1_000_000) {
     return { ok: false, error: "Max order qty must be a whole number from 1 to 1000000" };
   }
-  const notional = Number(draft.maxNotional);
-  if (!/^\d+(\.\d{1,2})?$/.test(draft.maxNotional.trim()) || notional <= 0 || notional > 1e12) {
+  if (!validRiskAmount(draft.maxNotional, true)) {
     return { ok: false, error: "Max notional must be a positive amount with at most 2 decimals" };
   }
   const open = Number(draft.maxOpenPositions);
   if (!/^\d+$/.test(draft.maxOpenPositions.trim()) || open < 1 || open > 100) {
     return { ok: false, error: "Max open positions must be a whole number from 1 to 100" };
+  }
+  for (const [label, amount] of [["Max loss per trade", draft.maxTradeLoss], ["Max daily loss", draft.maxDailyLoss]]) {
+    if (amount?.trim() && !validRiskAmount(amount, false)) {
+      return { ok: false, error: `${label} must be a non-negative amount with at most 2 decimals` };
+    }
   }
   return {
     ok: true,
@@ -83,6 +105,8 @@ export function validateRiskLimits(draft: RiskLimitsDraft): Result<RiskLimitsVal
       max_order_qty: qty,
       max_notional: draft.maxNotional.trim(),
       max_open_positions: open,
+      ...(draft.maxTradeLoss?.trim() ? { max_trade_loss: draft.maxTradeLoss.trim() } : {}),
+      ...(draft.maxDailyLoss?.trim() ? { max_daily_loss: draft.maxDailyLoss.trim() } : {}),
     },
   };
 }

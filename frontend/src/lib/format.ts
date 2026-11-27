@@ -58,6 +58,19 @@ export function formatPercent(fraction: string, places = 2): string {
   return result ? (result.tone === "down" ? "−" : "") + result.amount + "%" : "--";
 }
 
+export function sumDecimalStrings(values: string[]): string | null {
+  const parts = values.map(parseDecimal);
+  if (parts.some((part) => part === null)) return null;
+  const valid = parts.filter((part): part is DecimalParts => part !== null);
+  const scale = Math.max(0, ...valid.map((part) => part.scale));
+  const total = valid.reduce((sum, part) => {
+    const units = BigInt(part.digits + "0".repeat(scale - part.scale));
+    return sum + (part.negative ? -units : units);
+  }, 0n);
+  const digits = (total < 0n ? -total : total).toString().padStart(scale + 1, "0");
+  return (total < 0n ? "-" : "") + (scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits);
+}
+
 function formatInstant(value: string, options: Intl.DateTimeFormatOptions): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "--" : new Intl.DateTimeFormat("en-GB", {

@@ -277,6 +277,7 @@ export interface PaperAccountView {
     max_notional: string;
     max_open_positions: number;
     max_daily_loss: string;
+    max_trade_loss?: string;
     version: number;
   };
   positions: PaperPosition[];
@@ -301,6 +302,8 @@ export interface PaperDeployment {
   data_halt_ts: string | null;
   blocked_days: string[];
   realized_by_day: Record<string, string>;
+  signal_source?: "rules" | "external";
+  signal_webhook_enabled?: boolean;
   created_at: string;
 }
 
@@ -374,6 +377,18 @@ export interface PaperRiskEvent {
   decision: "REJECT" | "HALT" | "INFO" | string;
   reason: string;
   ts_utc: string | null;
+}
+
+export interface PaperSignal {
+  id: string;
+  deployment_id: string;
+  source: string;
+  action: "ENTER_LONG" | "ENTER_SHORT" | "EXIT";
+  received_at: string;
+  status: "PENDING" | "CONSUMED" | "IGNORED" | "EXPIRED";
+  status_reason: string;
+  bar_ts: string | null;
+  note: string;
 }
 
 export interface ReconcileCheck {

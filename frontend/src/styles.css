@@ -1869,3 +1869,34 @@ body {
   .chart-context { position: static; width: 100%; border-left: 0; border-top: 1px solid var(--border); }
   .chart-screen .ui-button { min-height: 44px; }
 }
+
+.deployments-page { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 1600px; margin: 0 auto; padding: 24px; min-width: 0; overflow-y: auto; }
+.deployment-page-head, .deployment-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.deployments-page h2 { margin: 0; font-size: 22px; font-weight: 700; }
+.deployments-page h3 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.deployment-page-head p, .deployment-card p { margin: 4px 0 0; }
+.deployment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.deployment-select { display: flex; flex-direction: column; gap: 4px; color: var(--text-2); font-size: 12px; min-width: 0; }
+.deployment-select select { min-width: 0; width: 100%; max-width: 100%; min-height: 44px; background: var(--surface-2); }
+.deployments-page > .deployment-select { max-width: 520px; }
+.deployment-card-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.deployment-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.deployment-card.selected { border-color: var(--accent); }
+.deployment-card .banner { border-radius: 8px; }
+.deployment-disclosure { border-top: 1px solid var(--border); padding: 12px 0; color: var(--text-3); }
+.deployment-disclosure summary { cursor: pointer; font-size: 14px; font-weight: 500; }
+.deployment-disclosure .risk-limits { display: flex; flex-direction: column; gap: 16px; padding-top: 16px; }
+.deployment-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.deployment-detail-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.deployment-detail-section .ui-field-hint { margin: 0; }
+.deployment-detail-section .ui-table { min-width: 520px; }
+.deployment-detail-section .ui-table td:not([colspan]) { overflow-wrap: anywhere; }
+.ui-drawer .deployment-select { width: 100%; }
+.ui-drawer label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
+.ui-drawer label input, .ui-drawer label select { width: 100%; min-width: 0; min-height: 44px; background: var(--surface-2); }
+.ui-drawer .ui-table td { overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .deployments-page { padding: 16px; }
+  .deployment-card-list, .deployment-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .deployment-disclosure summary { min-height: 44px; padding: 12px 0; }
+}

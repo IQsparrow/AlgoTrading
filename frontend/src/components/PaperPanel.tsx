@@ -1,714 +1,287 @@
 import { useEffect, useState } from "react";
+import { Plus, RefreshCw, Pause, Play, ShieldAlert } from "lucide-react";
 import { apiRequest, errorMessage } from "../api/client";
 import {
-  createAccount,
-  createDeployment,
-  getAccount,
-  getLedger,
-  getOrderDetail,
-  getOrders,
-  getReconciliation,
-  getRiskEvents,
-  listAccounts,
-  listDeployments,
-  setDeploymentEnabled,
-  setKillSwitch,
-  stepDeployment,
-  updateRiskProfile,
-  type RiskProfileUpdate,
+  createAccount, createDeployment, getAccount, getLedger, getOrderDetail, getOrders, getReconciliation,
+  getRiskEvents, listAccounts, listDeployments, setDeploymentEnabled, setKillSwitch, stepDeployment,
+  updateRiskProfile, type RiskProfileUpdate,
 } from "../api/paper";
 import { listStrategies, listVersions } from "../api/strategies";
-import { RiskLimitsForm } from "./RiskLimitsForm";
-import type {
-  Instrument,
-  PaperAccount,
-  PaperAccountView,
-  PaperDeployment,
-  PaperLedgerRow,
-  PaperOrder,
-  PaperOrderDetail,
-  PaperRiskEvent,
-  PaperStepResult,
-  ReconcileReport,
-} from "../api/types";
-import { InstrumentPicker } from "./InstrumentPicker";
-import { AlertsPanel } from "./AlertsPanel";
-import { LiveFeedPanel } from "./LiveFeedPanel";
-import { ivNote } from "../lib/backtest";
-import { LIVE_MODE, LIVE_POLL_MS, canManuallyStep, liveModeBadge } from "../lib/live";
+import type { LiveStatus } from "../api/connections";
+import type { RatesMeta } from "../api/rates";
+import type { Instrument, PaperAccount, PaperAccountView, PaperDeployment, PaperLedgerRow, PaperOrder,
+  PaperOrderDetail, PaperRiskEvent, PaperStepResult, ReconcileReport } from "../api/types";
+import { LIVE_MODE, LIVE_POLL_MS, canManuallyStep, feedLag } from "../lib/live";
 import { formatAsOf, instrumentsUrl } from "../lib/market";
-import {
-  deploymentStatus,
-  describeInstrument,
-  pnlTone,
-  reconcileLabel,
-  sessionStartIso,
-  stepSummary,
-  validateCapital,
-  validateSlippage,
-} from "../lib/paper";
+import { describeInstrument, reconcileLabel, stepSummary, validateCapital } from "../lib/paper";
+import { dayRealized, deploymentPayload, istDay, signalSourceLabel } from "../lib/deployments";
+import { InstrumentPicker } from "./InstrumentPicker";
+import { RiskLimitsForm } from "./RiskLimitsForm";
+import { DeploymentDetails } from "./DeploymentDetails";
+import { Badge } from "./ui/Badge";
+import { Banner } from "./ui/Banner";
+import { Button } from "./ui/Button";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { DataTable } from "./ui/DataTable";
+import { Drawer } from "./ui/Drawer";
+import { EmptyState } from "./ui/EmptyState";
+import { FormField } from "./ui/FormField";
+import { KpiCard } from "./ui/KpiCard";
+import { Money, Delta } from "./ui/Money";
+import { StatusPill } from "./ui/StatusPill";
+import { Toast } from "./ui/Toast";
 
-interface VersionOption {
-  id: string;
-  label: string;
-}
-
+interface VersionOption { id: string; label: string }
 interface AccountData {
-  view: PaperAccountView;
-  recon: ReconcileReport;
-  deployments: PaperDeployment[];
-  orders: PaperOrder[];
-  ledger: PaperLedgerRow[];
-  risk: PaperRiskEvent[];
+  view: PaperAccountView; recon: ReconcileReport; deployments: PaperDeployment[];
+  orders: PaperOrder[]; ledger: PaperLedgerRow[]; risk: PaperRiskEvent[];
 }
-
-const DEFAULT_CAPITAL = "100000";
-const DEFAULT_SLIPPAGE = "5";
+interface Props { role?: string | null; feed?: LiveStatus | null; rates?: RatesMeta | null }
+interface Confirmation { title: string; text: string; action: () => Promise<string | void> }
 
 async function loadAccount(id: string): Promise<AccountData> {
   const [view, recon, deployments, orders, ledger, risk] = await Promise.all([
-    getAccount(id),
-    getReconciliation(id),
-    listDeployments(id),
-    getOrders(id),
-    getLedger(id),
-    getRiskEvents(id),
+    getAccount(id), getReconciliation(id), listDeployments(id), getOrders(id), getLedger(id), getRiskEvents(id),
   ]);
   return { view, recon, deployments, orders, ledger, risk };
 }
 
-/** IST timestamp for a table cell; a missing value shows as a dash. */
-function ist(value: string | null): string {
-  return value === null ? "--" : formatAsOf(value);
-}
-
-function Card({ label, value, tone }: { label: string; value: string; tone?: "up" | "down" | "flat" }) {
-  return (
-    <div className="bt-card">
-      <span className="bt-card-label">{label}</span>
-      <span className={tone ? `bt-card-value paper-tone-${tone}` : "bt-card-value"}>{value}</span>
-    </div>
-  );
-}
-
-/** Paper trading (M6): accounts, kill switch, deployments with a manual step, orders, risk events, ledger, reconciliation. */
-export function PaperPanel() {
+export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
   const [accounts, setAccounts] = useState<PaperAccount[]>([]);
   const [accountId, setAccountId] = useState("");
   const [data, setData] = useState<AccountData | null>(null);
   const [instrument, setInstrument] = useState<Instrument | null>(null);
-  const [contractMode, setContractMode] = useState("specific");
-  const [lots, setLots] = useState("");
+  const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [versions, setVersions] = useState<VersionOption[]>([]);
+  const [selectedId, setSelectedId] = useState("");
   const [stepResults, setStepResults] = useState<Record<string, PaperStepResult>>({});
   const [detail, setDetail] = useState<PaperOrderDetail | null>(null);
-  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [drawer, setDrawer] = useState<"account" | "deployment" | null>(null);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [newName, setNewName] = useState("");
-  const [newCapital, setNewCapital] = useState(DEFAULT_CAPITAL);
+  const [newCapital, setNewCapital] = useState("100000");
   const [depVersionId, setDepVersionId] = useState("");
   const [depDate, setDepDate] = useState("");
-  const [depSlippage, setDepSlippage] = useState(DEFAULT_SLIPPAGE);
+  const [depSlippage, setDepSlippage] = useState("5");
   const [depMode, setDepMode] = useState<"paper" | "paper-live">("paper");
+  const [signalSource, setSignalSource] = useState<"rules" | "external">("rules");
+  const [contractMode, setContractMode] = useState("specific");
+  const [lots, setLots] = useState("");
 
-  // Accounts, instruments, and every saved strategy version (labelled by strategy name and version).
   useEffect(() => {
     let active = true;
-    Promise.all([
-      listAccounts(),
-      apiRequest<Instrument[]>(instrumentsUrl("", "ALL")),
-      listStrategies().then((list) =>
-        Promise.all(list.map(async (s) => ({ s, vs: await listVersions(s.id) }))),
-      ),
-    ])
-      .then(([accs, insts, groups]) => {
-        if (!active) {
-          return;
-        }
-        setAccounts(accs);
-        setAccountId((current) => current || accs[0]?.id || "");
-        setInstrument((current) => current ?? insts.find((i) => i.symbol === "NIFTY 50") ?? insts[0] ?? null);
-        const options = groups.flatMap(({ s, vs }) =>
-          vs.map((v) => ({ id: v.id, label: `${s.name} v${v.version_int}` })),
-        );
-        setVersions(options);
-        setDepVersionId((current) => current || options[0]?.id || "");
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setNotice(errorMessage(err));
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    setLoading(true); setLoadError("");
+    Promise.all([listAccounts(), apiRequest<Instrument[]>(instrumentsUrl("", "ALL")),
+      listStrategies().then((list) => Promise.all(list.map(async (strategy) => ({ strategy, versions: await listVersions(strategy.id) })))),
+    ]).then(([nextAccounts, nextInstruments, groups]) => {
+      if (!active) return;
+      setAccounts(nextAccounts); setInstruments(nextInstruments);
+      setAccountId((current) => current || nextAccounts[0]?.id || "");
+      setInstrument((current) => current ?? nextInstruments.find((item) => item.symbol === "NIFTY 50") ?? nextInstruments[0] ?? null);
+      const options = groups.flatMap((group) => group.versions.map((version) => ({ id: version.id, label: `${group.strategy.name} v${version.version_int}` })));
+      setVersions(options); setDepVersionId((current) => current || options[0]?.id || "");
+    }).catch((error: unknown) => { if (active) setLoadError(errorMessage(error)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [retry]);
 
-  // Switching account reloads its data and clears per-account transient state.
   useEffect(() => {
-    if (!accountId) {
-      setData(null);
-      return;
-    }
+    setData(null); setStepResults({}); setDetail(null); setSelectedId("");
+    if (!accountId) return;
     let active = true;
-    setStepResults({});
-    setDetail(null);
-    loadAccount(accountId)
-      .then((d) => {
-        if (active) {
-          setData(d);
-        }
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setNotice(errorMessage(err));
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [accountId]);
+    setLoading(true); setLoadError("");
+    loadAccount(accountId).then((next) => { if (active) setData(next); })
+      .catch((error: unknown) => { if (active) setLoadError(errorMessage(error)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [accountId, retry]);
 
-  // Open live accounts refresh so P&L at mark and fills stay current (docs/20 section 5).
-  const hasLive = data?.deployments.some((d) => d.mode === LIVE_MODE) ?? false;
+  const hasLive = data?.deployments.some((deployment) => deployment.mode === LIVE_MODE) ?? false;
   useEffect(() => {
-    if (!accountId || !hasLive) {
-      return;
-    }
+    if (!accountId || !hasLive) return;
+    let active = true;
     const timer = window.setInterval(() => {
-      loadAccount(accountId)
-        .then(setData)
-        .catch(() => undefined);
+      loadAccount(accountId).then((next) => { if (active) setData(next); }).catch(() => undefined);
     }, LIVE_POLL_MS);
-    return () => window.clearInterval(timer);
+    return () => { active = false; window.clearInterval(timer); };
   }, [accountId, hasLive]);
 
-  /** Runs one action on the selected account, then reloads its data (reconciliation included). */
-  const runAction = async (task: () => Promise<string | void>) => {
-    setBusy(true);
-    setNotice("");
-    try {
-      const message = await task();
-      if (message) {
-        setNotice(message);
-      }
-    } catch (err) {
-      setNotice(errorMessage(err));
-    } finally {
-      setBusy(false);
+  async function runAction(task: () => Promise<string | void>) {
+    setBusy(true); setActionError(""); setNotice("");
+    try { const message = await task(); if (message) setNotice(message); }
+    catch (error) { setActionError(errorMessage(error)); }
+    finally {
       if (accountId) {
-        try {
-          setData(await loadAccount(accountId));
-        } catch (err) {
-          setNotice(errorMessage(err));
-        }
+        try { setData(await loadAccount(accountId)); }
+        catch (error) { setActionError(errorMessage(error)); }
       }
-    }
-  };
-
-  const onCreateAccount = async () => {
-    if (!newName.trim()) {
-      setNotice("Name the account");
-      return;
-    }
-    const capitalError = validateCapital(newCapital);
-    if (capitalError) {
-      setNotice(capitalError);
-      return;
-    }
-    setBusy(true);
-    setNotice("");
-    try {
-      const created = await createAccount(newName.trim(), newCapital.trim());
-      setAccounts((list) => [...list, created]);
-      setNewName("");
-      setAccountId(created.id);
-      setNotice(`Created account ${created.name}`);
-    } catch (err) {
-      setNotice(errorMessage(err));
-    } finally {
       setBusy(false);
     }
-  };
+  }
 
-  const onKillSwitch = (enabled: boolean) =>
-    runAction(async () => {
-      await setKillSwitch(accountId, enabled);
-      return enabled ? "Kill switch on: new entries are blocked, exits still run" : "Kill switch off";
-    });
+  async function onCreateAccount() {
+    const error = validateCapital(newCapital);
+    if (!newName.trim() || error) { setActionError(error ?? "Name the account."); return; }
+    setBusy(true); setActionError("");
+    try {
+      const account = await createAccount(newName.trim(), newCapital.trim());
+      setAccounts((current) => [...current, account]); setAccountId(account.id); setNewName("");
+      setDrawer(null); setNotice(`Created account ${account.name}`);
+    } catch (failure) { setActionError(errorMessage(failure)); }
+    finally { setBusy(false); }
+  }
 
-  const onSaveLimits = (body: RiskProfileUpdate) =>
-    runAction(async () => {
-      await updateRiskProfile(accountId, body);
-      return "Risk limits saved";
-    });
-
-  const onDeploy = () => {
-    if (!depVersionId || !instrument) {
-      setNotice("Save a strategy version and pick an instrument first");
-      return;
-    }
-    const start = sessionStartIso(depDate);
-    if (!start.ok) {
-      setNotice(start.error);
-      return;
-    }
-    const slippageError = validateSlippage(depSlippage);
-    if (slippageError) {
-      setNotice(slippageError);
-      return;
-    }
+  function onDeploy() {
+    const payload = deploymentPayload({ accountId, versionId: depVersionId, instrumentId: instrument?.id ?? "",
+      date: depDate, slippage: depSlippage, contractMode, mode: depMode, lots, signalSource });
+    if (!payload.ok) { setActionError(payload.error); return; }
     void runAction(async () => {
-      await createDeployment({
-        account_id: accountId,
-        strategy_version_id: depVersionId,
-        instrument_id: instrument.id,
-        from_ts: start.value,
-        slippage_bps: depSlippage.trim(),
-        contract_mode: contractMode,
-        mode: depMode,
-        ...(lots.trim() ? { lots: Number(lots) } : {}),
-      });
-      return "Deployment created. Step it to process bars.";
+      const created = await createDeployment(payload.value); setSelectedId(created.id); setDrawer(null);
+      return depMode === LIVE_MODE ? "Live-paper deployment created. The feed runner processes its bars." : "Deployment created. Step it to process bars.";
     });
-  };
+  }
 
-  const onStep = (dep: PaperDeployment) =>
-    runAction(async () => {
-      const result = await stepDeployment(dep.id);
-      setStepResults((prev) => ({ ...prev, [dep.id]: result }));
-      return stepSummary(result);
-    });
+  const onStep = (deployment: PaperDeployment) => runAction(async () => {
+    const result = await stepDeployment(deployment.id);
+    setStepResults((current) => ({ ...current, [deployment.id]: result })); return stepSummary(result);
+  });
+  const onSaveLimits = (body: RiskProfileUpdate) => runAction(async () => {
+    await updateRiskProfile(accountId, body); return "Risk limits saved.";
+  });
+  async function onDetails(order: PaperOrder) {
+    setBusy(true); setActionError("");
+    try { setDetail(await getOrderDetail(order.id)); }
+    catch (error) { setActionError(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+  const selected = data?.deployments.find((deployment) => deployment.id === selectedId);
+  const today = istDay(new Date());
+  const dayPnl = data ? dayRealized(data.deployments, today) : null;
+  const suggested = versions.find((version) => version.label.includes("Manual and outside signals"));
+  const versionLabel = (id: string) => versions.find((version) => version.id === id)?.label ?? "Version unavailable";
+  const openDrawer = (next: "account" | "deployment") => { setActionError(""); setDrawer(next); };
 
-  const onToggle = (dep: PaperDeployment) =>
-    runAction(async () => {
-      await setDeploymentEnabled(dep.id, !dep.enabled);
-      return dep.enabled ? "Deployment paused" : "Deployment resumed";
-    });
-
-  const onDetails = async (order: PaperOrder) => {
-    setBusy(true);
-    setNotice("");
-    try {
-      setDetail(await getOrderDetail(order.id));
-    } catch (err) {
-      setNotice(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const versionLabel = (id: string) => versions.find((v) => v.id === id)?.label ?? id;
-
-  return (
-    <div className="paper">
-      <LiveFeedPanel />
-      <AlertsPanel />
-      <section className="paper-section">
-        <h2>Paper accounts</h2>
-        <div className="bt-form">
-          <label>
-            Account
-            <select
-              aria-label="Paper account"
-              value={accountId}
-              onChange={(e) => setAccountId(e.target.value)}
-              disabled={accounts.length === 0}
-            >
-              {accounts.length === 0 && <option value="">(create an account)</option>}
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            New account name
-            <input aria-label="Account name" value={newName} onChange={(e) => setNewName(e.target.value)} />
-          </label>
-          <label>
-            Capital
-            <input aria-label="Account capital" value={newCapital} onChange={(e) => setNewCapital(e.target.value)} />
-          </label>
-        </div>
-        <div className="studio-row">
-          <button type="button" onClick={() => void onCreateAccount()} disabled={busy}>
-            Create account
-          </button>
-        </div>
-      </section>
-
-      {notice && (
-        <p className="bt-error" role="alert">
-          {notice}
-        </p>
-      )}
-
-      {!data && <p className="muted">Create or select an account to start paper trading.</p>}
-
-      {data && (
-        <>
-          <section className="paper-section">
-            <div className="paper-head">
-              <h2>{data.view.name}</h2>
-              <span className="pill paper">PAPER</span>
-            </div>
-            <div className="bt-cards">
-              <Card label="Capital" value={data.view.capital} />
-              <Card label="Cash" value={data.view.cash} />
-              <Card label="Equity (includes open positions at mark)" value={data.view.equity} />
-              <Card label="Realized P&L" value={data.view.realized_pnl} tone={pnlTone(data.view.realized_pnl)} />
-              <Card label="Kill switch" value={data.view.kill_switch ? "ON" : "OFF"} />
-            </div>
-            <div className="studio-row">
-              <button
-                type="button"
-                onClick={() => void onKillSwitch(!data.view.kill_switch)}
-                disabled={busy}
-              >
-                {data.view.kill_switch ? "Turn kill switch off" : "Turn kill switch on"}
-              </button>
-              <span className="muted small">Blocks new entries. Exits always run (D47).</span>
-            </div>
-            <RiskLimitsForm
-              key={data.view.risk_profile.version}
-              profile={data.view.risk_profile}
-              onSave={(body) => void onSaveLimits(body)}
-              busy={busy}
-            />
-            <h3>Open positions</h3>
-            {data.view.positions.length === 0 ? (
-              <p className="muted">No open positions.</p>
-            ) : (
-              <table className="bt-table" aria-label="Open positions">
-                <thead>
-                  <tr>
-                    <th>Instrument</th>
-                    <th className="num">Qty</th>
-                    <th className="num">Avg price</th>
-                    <th className="num">Mark</th>
-                    <th className="num">Market value</th>
-                    <th className="num">Blocked margin</th>
-                    <th className="num">Unrealized</th>
-                    <th className="num">Realized</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.view.positions.map((p) => (
-                    <tr key={p.instrument_id}>
-                      <td>{describeInstrument(p.instrument, p.instrument_id)}</td>
-                      <td className="num">{p.net_qty}</td>
-                      <td className="num">{p.avg_price}</td>
-                      <td className="num">{p.mark_price}</td>
-                      <td className="num">{p.market_value}</td>
-                      <td className="num">{p.blocked_margin}</td>
-                      <td className={`num paper-tone-${pnlTone(p.unrealized_pnl)}`}>
-                        {p.unrealized_pnl}
-                      </td>
-                      <td className={`num paper-tone-${pnlTone(p.realized_pnl)}`}>{p.realized_pnl}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
-
-          <section className="paper-section">
-            <h3>Reconciliation</h3>
-            <p className="paper-recon" data-ok={reconcileLabel(data.recon).ok ? "true" : "false"}>
-              {reconcileLabel(data.recon).text}
-            </p>
-            <ul className="paper-checks">
-              {data.recon.checks.map((c) => (
-                <li key={c.name} data-ok={c.ok ? "true" : "false"}>
-                  <strong>{c.name}</strong>: {c.detail}
-                </li>
-              ))}
-            </ul>
-            <p className="muted small">
-              Cash in ledger {data.recon.cash.ledger}, expected from executions {data.recon.cash.expected}.
-            </p>
-          </section>
-
-          <section className="paper-section">
-            <h3>Deployments</h3>
-            <div className="bt-form">
-              <label>
-                Strategy version
-                <select
-                  aria-label="Strategy version"
-                  value={depVersionId}
-                  onChange={(e) => setDepVersionId(e.target.value)}
-                  disabled={versions.length === 0}
-                >
-                  {versions.length === 0 && <option value="">(save a version first)</option>}
-                  {versions.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <InstrumentPicker label="Instrument" selected={instrument} onSelect={setInstrument} />
-              <label>
-                Deployment mode
-                <select
-                  aria-label="Deployment mode"
-                  value={depMode}
-                  onChange={(e) => setDepMode(e.target.value as "paper" | "paper-live")}
-                >
-                  <option value="paper">paper (manual steps)</option>
-                  <option value="paper-live">paper-live (Flattrade data, paper fills)</option>
-                </select>
-              </label>
-              <label>
-                Contract
-                <select aria-label="Contract mode" value={contractMode} onChange={(e) => setContractMode(e.target.value)}>
-                  <option value="specific">specific</option>
-                  <option value="continuous">continuous</option>
-                </select>
-              </label>
-              <label>
-                Lots
-                <input aria-label="Lots" value={lots} onChange={(e) => setLots(e.target.value)} placeholder="optional" />
-              </label>
-              <label>
-                Start date (IST, 09:15 session open)
-                <input type="date" aria-label="Start date" value={depDate} onChange={(e) => setDepDate(e.target.value)} />
-              </label>
-              <label>
-                Slippage (bps)
-                <input
-                  aria-label="Deployment slippage bps"
-                  value={depSlippage}
-                  onChange={(e) => setDepSlippage(e.target.value)}
-                />
-              </label>
-            </div>
-            {depMode === LIVE_MODE && (
-              <p className="muted">
-                Live paper: real market data, paper fills only. No real orders are placed.
-              </p>
-            )}
-            <div className="studio-row">
-              <button type="button" onClick={onDeploy} disabled={busy}>
-                Deploy strategy
-              </button>
-            </div>
-            {(contractMode === "continuous" ||
-              instrument?.segment === "FUT" ||
-              instrument?.segment === "OPT" ||
-              data.deployments.some((d) => d.cost_model_id === "in_fno_v1")) && (
-              <p className="muted">
-                Rates to review: F&O charges and margin percents are placeholders, not an official schedule.
-                {" "}
-                {ivNote("in_fno_v1")}
-              </p>
-            )}
-
-            {data.deployments.length === 0 ? (
-              <p className="muted">No deployments yet.</p>
-            ) : (
-              <table className="bt-table" aria-label="Deployments">
-                <thead>
-                  <tr>
-                    <th>Instrument</th>
-                    <th>Version</th>
-                    <th>Status</th>
-                    <th>Cursor (IST)</th>
-                    <th>Last step</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.deployments.map((dep) => (
-                    <tr key={dep.id}>
-                      <td>
-                        {describeInstrument(dep.instrument, dep.instrument_id)}
-                        {liveModeBadge(dep.mode) !== null && (
-                          <span className="live-badge">{liveModeBadge(dep.mode)}</span>
-                        )}
-                      </td>
-                      <td>{versionLabel(dep.strategy_version_id)}</td>
-                      <td>{deploymentStatus(dep)}</td>
-                      <td>{ist(dep.cursor_ts)}</td>
-                      <td>{stepResults[dep.id] ? stepSummary(stepResults[dep.id]) : "--"}</td>
-                      <td>
-                        <div className="paper-actions">
-                          <button type="button" onClick={() => void onStep(dep)} disabled={busy || !dep.enabled || !canManuallyStep(dep.mode)}>
-                            Step
-                          </button>
-                          <button type="button" onClick={() => void onToggle(dep)} disabled={busy}>
-                            {dep.enabled ? "Pause" : "Resume"}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
-
-          <section className="paper-section">
-            <h3>Orders</h3>
-            {data.orders.length === 0 ? (
-              <p className="muted">No orders yet.</p>
-            ) : (
-              <table className="bt-table" aria-label="Orders">
-                <thead>
-                  <tr>
-                    <th>Decided (IST)</th>
-                    <th>Instrument</th>
-                    <th>Side</th>
-                    <th className="num">Qty</th>
-                    <th className="num">Ref price</th>
-                    <th>Status</th>
-                    <th>Reason</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.orders.map((o) => (
-                    <tr key={o.id}>
-                      <td>{ist(o.decided_ts)}</td>
-                      <td>{describeInstrument(o.instrument, o.instrument_id)}</td>
-                      <td>{o.side}</td>
-                      <td className="num">{o.qty}</td>
-                      <td className="num">{o.ref_price ?? "--"}</td>
-                      <td>{o.status}</td>
-                      <td>{o.reason}</td>
-                      <td>
-                        <button type="button" onClick={() => void onDetails(o)} disabled={busy}>
-                          Details
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-
-            {detail && (
-              <div className="paper-detail">
-                <div className="paper-head">
-                  <h4>
-                    {detail.side} {detail.qty}{" "}
-                    {describeInstrument(detail.instrument, detail.instrument_id)}: {detail.status}
-                  </h4>
-                  <button type="button" onClick={() => setDetail(null)}>
-                    Close
-                  </button>
-                </div>
-                <table className="bt-table" aria-label="Order events">
-                  <thead>
-                    <tr>
-                      <th>#</th>
-                      <th>Event</th>
-                      <th>Time (IST)</th>
-                      <th>Payload</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detail.events.map((e) => (
-                      <tr key={e.seq}>
-                        <td>{e.seq}</td>
-                        <td>{e.event_type}</td>
-                        <td>{ist(e.ts_utc)}</td>
-                        <td>{e.payload ? JSON.stringify(e.payload) : ""}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {detail.executions.length > 0 && (
-                  <table className="bt-table" aria-label="Executions">
-                    <thead>
-                      <tr>
-                        <th>#</th>
-                        <th>Side</th>
-                        <th className="num">Qty</th>
-                        <th className="num">Price</th>
-                        <th className="num">Fee</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {detail.executions.map((x) => (
-                        <tr key={x.seq}>
-                          <td>{x.seq}</td>
-                          <td>{x.side}</td>
-                          <td className="num">{x.qty}</td>
-                          <td className="num">{x.price}</td>
-                          <td className="num">{x.fee}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            )}
-          </section>
-
-          <section className="paper-section">
-            <h3>Risk events</h3>
-            {data.risk.length === 0 ? (
-              <p className="muted">No risk events.</p>
-            ) : (
-              <table className="bt-table" aria-label="Risk events">
-                <thead>
-                  <tr>
-                    <th>Time (IST)</th>
-                    <th>Rule</th>
-                    <th>Decision</th>
-                    <th>Reason</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.risk.map((r) => (
-                    <tr key={r.seq}>
-                      <td>{ist(r.ts_utc)}</td>
-                      <td>{r.rule}</td>
-                      <td>{r.decision}</td>
-                      <td>{r.reason}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
-
-          <section className="paper-section">
-            <h3>Cash ledger</h3>
-            {data.ledger.length === 0 ? (
-              <p className="muted">No ledger entries.</p>
-            ) : (
-              <table className="bt-table" aria-label="Cash ledger">
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>Type</th>
-                    <th>Time (IST)</th>
-                    <th className="num">Amount</th>
-                    <th className="num">Balance</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.ledger.map((row) => (
-                    <tr key={row.seq}>
-                      <td>{row.seq}</td>
-                      <td>{row.entry_type}</td>
-                      <td>{ist(row.ts_utc)}</td>
-                      <td className={`num paper-tone-${pnlTone(row.amount)}`}>{row.amount}</td>
-                      <td className="num">{row.balance_after}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
-        </>
-      )}
+  return <div className="deployments-page">
+    <div className="deployment-page-head">
+      <div><h2>Deployments</h2><p className="ui-field-hint">Paper accounts, running strategies and risk-checked fills.</p></div>
+      <div className="deployment-actions"><Button onClick={() => openDrawer("account")} disabled={busy}><Plus size={16} aria-hidden="true" /> Account</Button>
+        <Button variant="primary" onClick={() => openDrawer("deployment")} disabled={busy || !accountId}><Plus size={16} aria-hidden="true" /> New deployment</Button></div>
     </div>
-  );
+    <label className="deployment-select">Account<select aria-label="Paper account" value={accountId} disabled={busy || accounts.length === 0}
+      onChange={(event) => setAccountId(event.target.value)}>
+      {accounts.length === 0 && <option value="">No accounts</option>}
+      {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+    </select></label>
+    {loadError && <Banner tone="danger" text={loadError} action={{ label: "Retry", onClick: () => setRetry((value) => value + 1) }} />}
+    {actionError && drawer === null && <Banner tone="danger" text={actionError} />}
+    {loading && <div className="ui-kpi-grid">{["Cash", "Equity", "Day P&L", "Open positions"].map((label) => <KpiCard key={label} label={label} value="--" context="Loading account" loading />)}</div>}
+    {!loading && !loadError && !data && <EmptyState message="No paper accounts yet." action={{ label: "Create account", onClick: () => openDrawer("account") }} />}
+    {data && <>
+      <div className="ui-kpi-grid">
+        <KpiCard label="Cash" value={<Money value={data.view.cash} />} context="available cash" />
+        <KpiCard label="Equity" value={<Money value={data.view.equity} />} context="includes open positions at mark" />
+        <KpiCard label="Day P&L" value={dayPnl === null ? "--" : <Delta value={dayPnl} />} context={`realized · ${today} IST`} />
+        <KpiCard label="Open positions" value={String(data.view.positions.filter((position) => position.net_qty !== 0).length)} context="account positions" />
+      </div>
+      <div className="deployment-actions"><Badge variant={data.view.mode === LIVE_MODE ? "live-paper" : "paper"}>{data.view.mode === LIVE_MODE ? "LIVE PAPER" : "PAPER"}</Badge>
+        <Button variant="danger" aria-pressed={data.view.kill_switch} disabled={busy} onClick={() => setConfirmation({
+          title: data.view.kill_switch ? "Turn account kill switch off?" : "Turn account kill switch on?",
+          text: data.view.kill_switch ? "New entries are allowed again on this account." : "New entries are blocked on this account. Exits still run.",
+          action: async () => { await setKillSwitch(accountId, !data.view.kill_switch); return "Account kill switch updated."; },
+        })}><ShieldAlert size={16} aria-hidden="true" />{data.view.kill_switch ? "Account kill switch ON" : "Account kill switch"}</Button>
+        <Button onClick={() => void runAction(async () => { const recon = await getReconciliation(accountId); return reconcileLabel(recon).text; })} busy={busy}><RefreshCw size={16} aria-hidden="true" /> Reconcile</Button>
+      </div>
+      {data.view.kill_switch && <Banner tone="danger" text="Account kill switch is on. New entries are blocked; exits still run." />}
+      <details className="deployment-disclosure"><summary>Risk limits</summary><RiskLimitsForm key={`${data.view.id}-${data.view.risk_profile.version}`} profile={data.view.risk_profile}
+        busy={busy} onSave={(body) => void onSaveLimits(body)} /></details>
+      <details className="deployment-disclosure"><summary>{reconcileLabel(data.recon).text}</summary>
+        <ul>{data.recon.checks.map((check) => <li key={check.name}>{check.ok ? "OK" : "Mismatch"}: {check.name} — {check.detail}</li>)}</ul>
+        <p className="ui-field-hint">Cash in ledger <Money value={data.recon.cash.ledger} />; expected from executions <Money value={data.recon.cash.expected} />.</p>
+      </details>
+      <div className="deployment-card-list">
+        {data.deployments.length === 0 && <EmptyState message="No deployments yet." action={{ label: "New deployment", onClick: () => openDrawer("deployment") }} />}
+        {data.deployments.map((deployment) => {
+          const live = deployment.mode === LIVE_MODE;
+          const halted = live && Boolean(feed?.feed.stale || feed?.feed.state === "TOKEN_EXPIRED");
+          const item = instruments.find((candidate) => candidate.id === deployment.instrument_id);
+          return <article key={deployment.id} className={`deployment-card ${selectedId === deployment.id ? "selected" : ""}`}>
+            <div className="deployment-card-head"><div><h3>{describeInstrument(deployment.instrument, item?.symbol ?? "Instrument unavailable")}</h3><p className="ui-field-hint">{versionLabel(deployment.strategy_version_id)}</p></div>
+              <StatusPill state={!deployment.enabled ? "paused" : halted ? "halted" : "running"} /></div>
+            <div className="deployment-actions"><Badge variant={live ? "live-paper" : "paper"}>{live ? "LIVE PAPER" : "PAPER"}</Badge>
+              <Badge variant="status">{signalSourceLabel(deployment.signal_source)}</Badge>
+              {item?.data_source && <Badge variant={item.data_source.toUpperCase() === "SYNTHETIC" ? "synthetic" : "real"}>{item.data_source}</Badge>}
+              {deployment.cost_model_id === "in_fno_v1" && <Badge variant={rates?.status === "REVIEWED" ? "reviewed" : "review"}>{rates?.status === "REVIEWED" ? "REVIEWED" : "RATES TO REVIEW"}</Badge>}
+            </div>
+            <p className="ui-field-hint">Cursor <span className="ui-number">{deployment.cursor_ts ? formatAsOf(deployment.cursor_ts) : "not started"}</span> · {deployment.has_position ? "In position" : "Flat"}</p>
+            {live && <p className="ui-field-hint">Feed: {feed ? feedLag(feed.feed.last_message_age_seconds ?? null) : "status unavailable"}</p>}
+            {halted && <Banner tone="danger" text={feed?.feed.state === "TOKEN_EXPIRED" ? "Token expired. New entries are blocked." : "Feed halted. New entries are blocked."} />}
+            {deployment.data_halt_ts && <Banner tone="warn" text={`Data quality halt recorded at ${formatAsOf(deployment.data_halt_ts)}.`} />}
+            {deployment.cost_model_id === "in_fno_v1" && rates?.caveat && <p className="ui-field-hint">{rates.caveat}</p>}
+            {stepResults[deployment.id] && <p role="status">{stepSummary(stepResults[deployment.id])}</p>}
+            <div className="deployment-actions"><Button aria-pressed={selectedId === deployment.id} onClick={() => setSelectedId(deployment.id)}>Details</Button>
+              <Button onClick={() => void onStep(deployment)} disabled={busy || !deployment.enabled || !canManuallyStep(deployment.mode)} title={live ? "Live-paper bars are processed by the feed runner" : undefined}>Step</Button>
+              <Button disabled={busy} onClick={() => setConfirmation({ title: deployment.enabled ? "Pause deployment?" : "Resume deployment?",
+                text: deployment.enabled ? "This deployment stops processing bars until resumed." : "This deployment resumes processing eligible bars through the risk engine.",
+                action: async () => { await setDeploymentEnabled(deployment.id, !deployment.enabled); return deployment.enabled ? "Deployment paused." : "Deployment resumed."; },
+              })}>{deployment.enabled ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}{deployment.enabled ? "Pause" : "Resume"}</Button>
+            </div>
+          </article>;
+        })}
+      </div>
+      <label className="deployment-select">Activity<select aria-label="Selected deployment" value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
+        <option value="">All account activity</option>{data.deployments.map((deployment) => <option key={deployment.id} value={deployment.id}>{describeInstrument(deployment.instrument, "Instrument unavailable")} · {versionLabel(deployment.strategy_version_id)} · {deployment.mode === LIVE_MODE ? "Live paper" : "Paper"} · {signalSourceLabel(deployment.signal_source)}</option>)}
+      </select></label>
+      <DeploymentDetails key={accountId} view={data.view} orders={data.orders} ledger={data.ledger} risk={data.risk} selected={selected} busy={busy} onDetails={(order) => void onDetails(order)} />
+    </>}
+
+    <Drawer open={drawer !== null} title={drawer === "account" ? "New paper account" : "New deployment"} onClose={() => { if (!busy) setDrawer(null); }}>
+      {actionError && <Banner tone="danger" text={actionError} />}
+      {drawer === "account" ? <><FormField label="Account name" value={newName} onValueChange={setNewName} disabled={busy} />
+        <FormField label="Account capital" value={newCapital} onValueChange={setNewCapital} disabled={busy} />
+        <Button variant="primary" busy={busy} onClick={() => void onCreateAccount()}>Create account</Button></>
+        : <><label className="deployment-select">Account<select aria-label="Deployment account" value={accountId} disabled={busy} onChange={(event) => setAccountId(event.target.value)}>
+          {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+          </select></label>
+          <label className="deployment-select">Strategy version<select aria-label="Strategy version" value={depVersionId} onChange={(event) => setDepVersionId(event.target.value)} disabled={busy || versions.length === 0}>
+            {versions.length === 0 && <option value="">Save a strategy version first</option>}{versions.map((version) => <option key={version.id} value={version.id}>{version.label}</option>)}
+          </select></label>
+          <InstrumentPicker selected={instrument} onSelect={setInstrument} disabled={busy} />
+          <label className="deployment-select">Deployment mode<select aria-label="Deployment mode" value={depMode} onChange={(event) => setDepMode(event.target.value as "paper" | "paper-live")} disabled={busy}>
+            <option value="paper">Paper</option><option value="paper-live" disabled={role !== "owner"}>Live paper{role !== "owner" ? " (Owner only)" : ""}</option>
+          </select></label>
+          <label className="deployment-select">Signals come from<select aria-label="Signals come from" value={signalSource} onChange={(event) => setSignalSource(event.target.value as "rules" | "external")} disabled={busy}>
+            <option value="rules">Strategy rules</option><option value="external">Outside signals</option>
+          </select></label>
+          {signalSource === "external" && <><p className="ui-field-hint">The strategy's entry and exit rules are not used. Its timeframe, session, sizing, stop and target still apply, and every risk check still runs.</p>
+            <p className="ui-field-hint">Suggested template: Manual and outside signals.</p>{suggested && <Button onClick={() => setDepVersionId(suggested.id)}>Use Manual and outside signals</Button>}</>}
+          <label className="deployment-select">Contract mode<select aria-label="Contract mode" value={contractMode} onChange={(event) => setContractMode(event.target.value)} disabled={busy}>
+            <option value="specific">Specific</option><option value="continuous">Continuous</option>
+          </select></label>
+          <FormField label="Lots" value={lots} onValueChange={setLots} hint="Optional positive whole number" disabled={busy} />
+          <FormField label="Start date" type="date" value={depDate} onValueChange={setDepDate} hint="IST, 09:15 session open" disabled={busy} />
+          <FormField label="Deployment slippage bps" value={depSlippage} onValueChange={setDepSlippage} disabled={busy} />
+          {depMode === LIVE_MODE && <Banner tone="info" text="Live market data, paper fills only. No real orders are placed." />}
+          <Button variant="primary" busy={busy} onClick={onDeploy}>Deploy strategy</Button></>}
+    </Drawer>
+    <Drawer open={detail !== null} title="Order details" onClose={() => setDetail(null)}>
+      {detail && <><p>{detail.side} {detail.qty} {describeInstrument(detail.instrument, "Instrument unavailable")} · {detail.status}</p>
+        <DataTable label="Order events" rows={detail.events} rowKey={(event) => String(event.seq)} columns={[
+          { key: "event", label: "Event", render: (event) => event.event_type }, { key: "time", label: "Time IST", render: (event) => event.ts_utc ? formatAsOf(event.ts_utc) : "--" },
+          { key: "payload", label: "Payload", render: (event) => event.payload ? JSON.stringify(event.payload) : "" },
+        ]} /><DataTable label="Executions" rows={detail.executions} rowKey={(execution) => String(execution.seq)} columns={[
+          { key: "side", label: "Side", render: (execution) => execution.side }, { key: "qty", label: "Qty", numeric: true, render: (execution) => execution.qty },
+          { key: "price", label: "Price", numeric: true, render: (execution) => <Money value={execution.price} /> }, { key: "fee", label: "Fee", numeric: true, render: (execution) => <Money value={execution.fee} /> },
+        ]} /></>}
+    </Drawer>
+    <ConfirmDialog open={confirmation !== null} title={confirmation?.title ?? "Confirm"} consequence={confirmation?.text ?? ""} busy={busy}
+      onClose={() => setConfirmation(null)} onConfirm={() => { if (confirmation) void runAction(async () => { const message = await confirmation.action(); setConfirmation(null); return message; }); }} />
+    {notice && <Toast message={notice} onDismiss={() => setNotice("")} />}
+    {actionError && confirmation && <Toast tone="error" message={actionError} onDismiss={() => setActionError("")} />}
+  </div>;
 }

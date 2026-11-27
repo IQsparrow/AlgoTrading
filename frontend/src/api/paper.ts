@@ -8,6 +8,7 @@ import type {
   PaperOrder,
   PaperOrderDetail,
   PaperRiskEvent,
+  PaperSignal,
   PaperStepResult,
   ReconcileReport,
 } from "./types";
@@ -23,6 +24,7 @@ export interface DeploymentRequest {
   contract_mode?: string;
   lots?: number;
   mode?: string;
+  signal_source?: "rules" | "external";
 }
 
 export function listAccounts(): Promise<PaperAccount[]> {
@@ -52,6 +54,8 @@ export interface RiskProfileUpdate {
   max_order_qty: number;
   max_notional: string;
   max_open_positions: number;
+  max_trade_loss?: string;
+  max_daily_loss?: string;
 }
 
 export function updateRiskProfile(accountId: string, body: RiskProfileUpdate): Promise<unknown> {
@@ -75,6 +79,10 @@ export function getOrders(accountId: string): Promise<PaperOrder[]> {
 
 export function getRiskEvents(accountId: string): Promise<PaperRiskEvent[]> {
   return apiRequest<PaperRiskEvent[]>(`${BASE}/accounts/${accountId}/risk-events`);
+}
+
+export function getDeploymentSignals(deploymentId: string): Promise<{ items: PaperSignal[] }> {
+  return apiRequest(`${BASE}/deployments/${deploymentId}/signals`);
 }
 
 export function listDeployments(accountId: string): Promise<PaperDeployment[]> {

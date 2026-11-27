@@ -9,6 +9,7 @@ interface Props {
   label?: string;
   selected: Instrument | null;
   onSelect: (instrument: Instrument) => void;
+  disabled?: boolean;
 }
 
 function optionLabel(i: Instrument): string {
@@ -18,7 +19,7 @@ function optionLabel(i: Instrument): string {
 }
 
 /** Search-based instrument picker (D44). The list is the search result, not the first 200 symbols. */
-export function InstrumentPicker({ label = "Instrument", selected, onSelect }: Props) {
+export function InstrumentPicker({ label = "Instrument", selected, onSelect, disabled = false }: Props) {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Instrument[]>([]);
   const [error, setError] = useState("");
@@ -53,12 +54,14 @@ export function InstrumentPicker({ label = "Instrument", selected, onSelect }: P
       <input
         type="search"
         aria-label={`${label} search`}
+        disabled={disabled}
         placeholder="Search symbol"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
       <select
         aria-label={label}
+        disabled={disabled}
         value={selected?.id ?? ""}
         onChange={(e) => {
           const found = options.find((i) => i.id === e.target.value);
