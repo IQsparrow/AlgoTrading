@@ -163,8 +163,38 @@ describe("Narrow screens", () => {
     fireEvent.click(within(tabs).getByRole("tab", { name: /Chart 2/ }));
     await flush();
     expect(stored().active).toBe(1);
-    expect(screen.getByTestId("watch-selected").textContent).toBe("bank");
     expect(screen.getAllByTestId("chart-canvas")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Toggle watchlist" }));
+    expect(screen.getByTestId("watch-selected").textContent).toBe("bank");
+  });
+
+  it("keeps the watchlist in a drawer that opens on request and closes after a pick", async () => {
+    setNarrow(true);
+    saveLayout(1, [{ instrument: nifty, timeframe: "5m" }]);
+    render(<TradingScreen />);
+    await flush();
+    expect(screen.queryByTestId("watch-selected")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Toggle watchlist" }));
+    expect(screen.getByRole("dialog", { name: "Watchlist" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Pick BANKNIFTY" }));
+    await flush();
+    expect(screen.queryByTestId("watch-selected")).toBeNull();
+    expect(stored().panes[0]?.instrument?.id).toBe("bank");
+  });
+
+  it("opens the drawer first when no instrument is chosen yet", async () => {
+    setNarrow(true);
+    render(<TradingScreen />);
+    await flush();
+    expect(screen.getByTestId("watch-selected")).toBeTruthy();
+  });
+
+  it("keeps the watchlist beside the chart on a wide screen", async () => {
+    saveLayout(1, [{ instrument: nifty, timeframe: "5m" }]);
+    render(<TradingScreen />);
+    await flush();
+    expect(screen.getByTestId("watch-selected").textContent).toBe("nifty");
+    expect(screen.queryByRole("dialog", { name: "Watchlist" })).toBeNull();
   });
 
   it("has no switcher when only one chart is chosen", () => {

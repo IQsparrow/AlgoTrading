@@ -7,6 +7,7 @@ import {
 } from "../lib/chartLayout";
 import { LivePollHub } from "../lib/livePoll";
 import { Button } from "./ui/Button";
+import { Drawer } from "./ui/Drawer";
 import { Tabs } from "./ui/Tabs";
 import { ChartPane, type PaneHosts } from "./ChartPane";
 import { Watchlist } from "./Watchlist";
@@ -40,10 +41,13 @@ function useNarrow(): boolean {
 
 /** Chart screen: watchlist, a layout of one, two or four chart panes, and the controls of the active pane. */
 export function TradingScreen({ role = null }: { role?: string | null }) {
-  const [watchlistOpen, setWatchlistOpen] = useState(true);
   const [searchSignal, setSearchSignal] = useState(0);
   const [contextOpen, setContextOpen] = useState(false);
   const [layoutState, setLayoutState] = useState(() => loadChartLayout(window.localStorage).state);
+  // Wide screens keep the watchlist beside the chart; a phone opens it as a drawer, first when there is no instrument yet.
+  const [watchlistOpen, setWatchlistOpen] = useState(
+    () => !window.matchMedia(NARROW_QUERY).matches || layoutState.panes[layoutState.active]?.instrument == null,
+  );
   const [replaying, setReplaying] = useState<number[]>([]);
   const [crosshair, setCrosshair] = useState<{ index: number; time: number } | null>(null);
   const [hosts, setHosts] = useState<PaneHosts>({ controls: null, drawing: null, foot: null, context: null });
@@ -78,13 +82,26 @@ export function TradingScreen({ role = null }: { role?: string | null }) {
 
   return (
     <div className={`trading chart-screen ${watchlistOpen ? "watchlist-open" : ""} ${contextOpen ? "context-open" : ""}`}>
-      <div className="chart-watchlist">
-        <Watchlist
-          selectedId={activePane?.instrument?.id ?? ""}
-          onSelect={(instrument: Instrument) => setLayoutState((s) => setPaneInstrument(s, s.active, instrument))}
-          focusSearchSignal={searchSignal}
-        />
-      </div>
+      {narrow ? (
+        <Drawer open={watchlistOpen} title="Watchlist" onClose={() => setWatchlistOpen(false)}>
+          <Watchlist
+            selectedId={activePane?.instrument?.id ?? ""}
+            onSelect={(instrument: Instrument) => {
+              setLayoutState((s) => setPaneInstrument(s, s.active, instrument));
+              setWatchlistOpen(false);
+            }}
+            focusSearchSignal={searchSignal}
+          />
+        </Drawer>
+      ) : (
+        <div className="chart-watchlist">
+          <Watchlist
+            selectedId={activePane?.instrument?.id ?? ""}
+            onSelect={(instrument: Instrument) => setLayoutState((s) => setPaneInstrument(s, s.active, instrument))}
+            focusSearchSignal={searchSignal}
+          />
+        </div>
+      )}
 
       <section className="main-pane">
         <div className={`chart-toolbar-wrap ${replaying.includes(active) ? "chart-replaying" : ""}`}>

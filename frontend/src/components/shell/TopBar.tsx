@@ -99,6 +99,7 @@ export function TopBar(props: Props) {
       </button>
       <h1 className="topbar-title">{title}</h1>
       {globalSim ? <Badge variant="synthetic">GLOBAL-SIM</Badge> : <Badge variant={mode.variant}>{mode.text}</Badge>}
+      <span className="topbar-break" aria-hidden="true" />
       <span className="market-status">
         {globalSim ? (
           <StatusPill tone={fxMarketText(fxMarket, fxFailed).tone}>{fxMarketText(fxMarket, fxFailed).text}</StatusPill>
@@ -146,6 +147,8 @@ export function TopBar(props: Props) {
             <div className="menu-head">
               <div>{user?.email}</div>
               <div className="muted small">{roleLabel(user?.role ?? null)}</div>
+              <div className="menu-clock mono small">{formatClock(now)} IST</div>
+              <div className="menu-market small">{globalSim ? fxMarketText(fxMarket, fxFailed).text : exchange.text}</div>
             </div>
             <button
               type="button"

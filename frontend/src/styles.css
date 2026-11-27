@@ -1252,29 +1252,69 @@ body {
     display: inline-flex;
   }
 
+  /* Row 1: menu, title, mode badge, kill switch. Row 2: market status, feed pill, user menu. The clock is in the user menu. */
   .topbar {
-    gap: 6px 8px;
-    padding: 6px 12px;
+    gap: 4px 8px;
+    padding: 4px 12px;
   }
 
-  .topbar-title {
-    font-size: 18px;
+  .topbar > * {
+    min-width: 0;
   }
+
+  .topbar-menu { order: 0; }
+  .topbar-title { order: 1; flex: 1; font-size: 18px; }
+  .topbar > .badge { order: 2; flex: none; }
+  .btn-kill { order: 3; flex: none; }
+  .topbar-break { order: 4; display: block; flex: 0 0 100%; height: 0; }
+  .market-status { order: 5; flex: 1 1 0; overflow: hidden; }
+  .market-status .status-pill { overflow: hidden; text-overflow: ellipsis; }
+  .topbar > .pill-button { order: 6; flex: 0 1 auto; max-width: 130px; overflow: hidden; }
+  .topbar > .pill-button .status-pill { overflow: hidden; text-overflow: ellipsis; }
+  .user-menu { order: 7; flex: none; }
 
   .pill-button,
   .btn-kill {
     padding: 2px 10px;
   }
 
+  .topbar-spacer,
   .topbar-clock,
   .user-email,
   .topbar .btn-hint {
     display: none;
   }
 
+  .menu-clock,
+  .menu-market {
+    display: block;
+    margin-top: 4px;
+    color: var(--text-2);
+  }
+
+  .menu {
+    max-width: calc(100vw - 24px);
+  }
+
   button,
-  .nav-item {
+  .nav-item,
+  [role="tab"],
+  summary {
     min-height: 40px;
+  }
+
+  select,
+  textarea,
+  input:not([type="checkbox"]):not([type="radio"]) {
+    min-height: 40px;
+  }
+}
+
+@media (min-width: 768px) {
+  .topbar-break,
+  .menu-clock,
+  .menu-market {
+    display: none;
   }
 }
 
@@ -1725,8 +1765,6 @@ body {
 
 @media (max-width: 767px) {
   .chart-screen { flex-direction: column; overflow-y: auto; }
-  .chart-screen .chart-watchlist { width: 100%; max-height: 320px; }
-  .chart-screen .watchlist { width: 100%; border-right: 0; border-bottom: 1px solid var(--border); }
   .chart-screen .main-pane { flex: none; overflow: visible; }
   .chart-toolbar-wrap { padding: 12px; }
   .chart-screen .tf-group { width: 100%; }
@@ -1934,3 +1972,31 @@ body {
 .pane-title { flex: 1; min-width: 0; padding: 4px 0; border: 0; background: transparent; color: var(--text); text-align: left; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chart-pane.multi .statusbar { padding: 4px 8px; font-size: 11px; }
 .chart-context-host { display: contents; }
+
+/* B-02: touch and tablet tap targets of at least 40 px; these beat the compact desktop sizes above */
+@media (max-width: 1023px), (pointer: coarse) {
+  button,
+  .ui-button,
+  .nav-item,
+  .ui-tabs button,
+  .chart-screen .chip,
+  .chart-screen .tf-btn,
+  .chart-screen .watch-item .ui-button,
+  .watch-item .ui-button,
+  [role="tab"],
+  summary,
+  select,
+  textarea,
+  input:not([type="checkbox"]):not([type="radio"]),
+  .chart-screen input,
+  .chart-screen select,
+  .pane-select select,
+  .chain-strike-button {
+    min-height: 40px;
+  }
+}
+
+/* The chart watchlist inside the phone drawer fills the drawer */
+.ui-drawer .watchlist { width: 100%; min-width: 0; padding: 0; border-right: 0; background: transparent; gap: 12px; }
+.ui-drawer .chip-row { flex-wrap: wrap; gap: 4px; }
+.ui-drawer .instrument-row { min-height: 64px; }
