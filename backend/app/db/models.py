@@ -107,6 +107,8 @@ class Candle(UUIDMixin, Base):
     close: Mapped[Decimal] = mapped_column(MONEY)
     volume: Mapped[Decimal] = mapped_column(VOLUME)
     open_interest: Mapped[Decimal | None] = mapped_column(VOLUME, nullable=True)
+    # Forex only: average ask minus bid during the bar, in price units. OHLC is the mid price.
+    spread: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     quality_flags: Mapped[str] = mapped_column(String(64), default="")  # comma-separated, e.g. GAP
 
 
@@ -500,3 +502,16 @@ class MarketHoliday(Base):
     __tablename__ = "market_holidays"
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     name: Mapped[str] = mapped_column(String(80), default="")
+
+
+class FxPair(UUIDMixin, TimestampMixin, Base):
+    """Forex pair details for an instrument with exchange "FX" (docs/17, simulation only)."""
+
+    __tablename__ = "fx_pairs"
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), unique=True)
+    base_currency: Mapped[str] = mapped_column(String(3))
+    quote_currency: Mapped[str] = mapped_column(String(3))
+    pip_size: Mapped[Decimal] = mapped_column(MONEY)  # 0.0001, or 0.01 for JPY and INR quotes
+    quote_precision: Mapped[int] = mapped_column(Integer)  # decimals in a quoted price
+    contract_size: Mapped[int] = mapped_column(Integer, default=100000)  # units in 1 standard lot
+    typical_spread_pips: Mapped[Decimal] = mapped_column(MONEY)  # used when data has no spread

@@ -240,6 +240,9 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
     instrument = db.get(Instrument, params.instrument_id)
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": params.instrument_id})
+    from app.fx.pairs import refuse_trading
+
+    refuse_trading(instrument, "a backtest")
     from app.options.run import bars_from_rows, pricer_for, underlying_rows
 
     try:

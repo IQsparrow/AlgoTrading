@@ -19,6 +19,8 @@ from app.data.provision import ensure_market_data
 from app.data.timeframes import Timeframe
 from app.db.base import get_db
 from app.db.models import Candle, IngestionJob, Instrument, User
+from app.fx import sessions as fx_sessions
+from app.fx.pairs import is_fx
 
 router = APIRouter(prefix="/live", tags=["market-data"])
 
@@ -62,10 +64,11 @@ def live_candles(
         .limit(limit)
     )
     rows = list(reversed(db.scalars(stmt).all()))
+    fx = is_fx(instrument)
     return {
         "timeframe": timeframe,
         "data_sources": sources,
-        "market_open": is_market_open(now),
+        "market_open": fx_sessions.is_open(now) if fx else is_market_open(now),
         "as_of": as_utc(now).isoformat(),
-        "rows": [serialize_candle(r) for r in rows],
+        "rows": [serialize_candle(r, fx) for r in rows],
     }

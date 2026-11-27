@@ -219,6 +219,28 @@ UI-01 is accepted (`d5ff2a4`). Left from its report, to do in the tasks named: o
 **Duplicate deployment.** `POST /paper/deployments` on an account and instrument that already has one still returns 422, now with `error.code = "DUPLICATE_DEPLOYMENT"` and `error.details.deployment_id`.
 - UI: show "This account already runs a deployment on this instrument" with a link that selects it.
 
+### B-24 Forex workspace — API contract, part 1 (A-12 done for P2.1 and P2.3, D104)
+Forex is **simulation only** and lives in its own workspace with a `GLOBAL-SIM` badge (docs/17). Backtests and paper trading on a pair are refused with `FOREX_NOT_READY` until P2.5; build charts, the pair list and the two calculators now.
+
+| Route | Who | Returns |
+|---|---|---|
+| `GET /api/v1/fx/pairs` | login | `{badge:"GLOBAL-SIM", data_sources:[..], items:[pair]}` |
+| `GET /api/v1/fx/pairs/{instrument_id}` | login | one pair |
+| `POST /api/v1/fx/pairs/seed` | owner | `{created, items}`; creates missing default pairs |
+| `DELETE /api/v1/fx/pairs/{instrument_id}/bars` | owner | `{removed}`; clears a pair so another data source can be loaded |
+| `GET /api/v1/fx/market` | login | `{badge, as_of, is_open, trading_day, sessions:[..], closes_at, opens_at, hours}` |
+| `GET /api/v1/fx/cost-model` | login | `{model, model_hash, fields:{name: help}, notes}` |
+| `POST /api/v1/fx/position-size` | login | see below |
+| `POST /api/v1/fx/estimate-costs` | login | see below |
+
+- pair: `{instrument_id, symbol, name, base_currency, quote_currency, pip_size, point_size, quote_precision, contract_size, lot_step, lot_sizes:{standard,mini,micro}, typical_spread_pips, data_source}`. `data_source` is `""` (no bars yet), `fx_synthetic` or `fx_csv`: show a SYNTHETIC label for `fx_synthetic`.
+- **Candles:** the normal `GET /candles` and `GET /live/candles` with the pair's `instrument_id`. A pair's rows have a **9th value: the spread** (ask minus bid, price units, string or null). OHLC is the **mid** price. Bid = price − spread/2, ask = price + spread/2. Format prices to `quote_precision` decimals. Intraday bars align to the UTC clock; a daily bar opens at 17:00 New York. The first request for a pair creates its synthetic history and can take a few seconds.
+- **Instrument list:** `GET /instruments` no longer returns pairs; ask with `?exchange=FX`. The Indian watchlist must never show a pair.
+- **Ingest:** `POST /data/ingest` accepts `source: "fx_synthetic" | "fx_csv"` for pairs (owner). CSV files are `{csv folder}/fx/{SYMBOL}_{timeframe}.csv`; headers are in `backend/app/fx/data.py` (`FxCSVAdapter`). One pair holds one source; a second source is refused until the bars are cleared.
+- `POST /fx/position-size` body `{instrument_id, equity, risk_percent, stop_pips, account_currency, max_lots?, leverage?}`, all numbers **as strings**, currency a 3-letter code. Response `{symbol, account_currency, lots, units, stop_pips, pip_value_per_lot, risk_asked, risk_amount, too_small, notional, margin|null, rates_used:{pair: price}, data_source}`. If `too_small` is true the size is 0 lots: say the account is too small for this stop.
+- `POST /fx/estimate-costs` body `{instrument_id, side:"BUY"|"SELL", lots, entry_ts, exit_ts, account_currency, model:{spread_pips?, slippage_pips?, commission_per_lot?, commission_currency?, swap_long_pips?, swap_short_pips?, max_spread_pips?}}`. Response `{symbol, account_currency, spread_pips_used, costs:{spread, slippage, commission, swap, nights, charged, total}, model, model_hash}`. `swap` negative means a credit.
+- UI rules: a separate **Forex** group in the sidebar; the `GLOBAL-SIM` badge replaces the PAPER badge inside it; every figure from `fx_synthetic` data is labelled SYNTHETIC; say "Simulation only. No orders are sent to any broker."
+
 ## Track A tasks (Claude)
 
 | ID | Task |
@@ -234,7 +256,7 @@ UI-01 is accepted (`d5ff2a4`). Left from its report, to do in the tasks named: o
 | A-09 | Telegram signal reader v1 (paper only) |
 | A-10 ✅ | AI framework (provider contract, encrypted key, logging, budget) + AI-1 idea → DSL draft with validator repair loop + AI-2 explain backtest (`docs/09` §5) |
 | A-11 | Backtest extras: real premiums when present, parameter sweep, compare |
-| A-12 | Forex simulation P2.1–P2.3 |
+| A-12 | Forex simulation P2.1–P2.3 (P2.1 and P2.3 done, D104; P2.2 is frontend) |
 | A-13 | Strategy-import plug point (for later bot analysis) |
 
 ## Monday (owner)

@@ -15,6 +15,7 @@ class RawBar:
     close: Decimal
     volume: Decimal
     open_interest: Decimal | None = None
+    spread: Decimal | None = None  # Forex: ask minus bid, in price units; OHLC is the mid
     flags: tuple[str, ...] = field(default=())
 
 

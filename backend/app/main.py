@@ -22,6 +22,7 @@ from app.api import (
     candles,
     data,
     fno,
+    fx,
     health,
     indicators,
     instruments,
@@ -134,6 +135,7 @@ app.include_router(paper.router, prefix="/api/v1")
 app.include_router(rates.router, prefix="/api/v1")
 app.include_router(signals.router, prefix="/api/v1")
 app.include_router(fno.router, prefix="/api/v1")
+app.include_router(fx.router, prefix="/api/v1")
 app.include_router(broker.router, prefix="/api/v1")
 app.include_router(brokers.router, prefix="/api/v1")
 app.include_router(system.router, prefix="/api/v1")

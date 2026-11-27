@@ -17,6 +17,8 @@ from app.data.timeframes import Timeframe
 from app.data.types import RawBar
 from app.db.models import Candle, IngestionJob, Instrument
 from app.fno.real_contracts import mixing_refusal
+from app.fx.data import fx_refusal
+from app.fx.pairs import is_fx
 
 
 def run_ingestion(
@@ -36,7 +38,8 @@ def run_ingestion(
         from_ts=start,
         to_ts=end,
     )
-    refusal = mixing_refusal(instrument, adapter.name)
+    fx = is_fx(instrument)
+    refusal = fx_refusal(instrument, adapter.name) or mixing_refusal(instrument, adapter.name)
     if refusal:
         return _record_failure(db, base, refusal)
     try:
@@ -44,11 +47,13 @@ def run_ingestion(
             symbol=instrument.symbol, exchange=instrument.exchange, timeframe=timeframe
         )
         in_window = [b for b in result.bars if start <= b.ts_utc <= end]
-        clean, report = validate_bars(in_window, timeframe)
+        clean, report = validate_bars(in_window, timeframe, "FX" if fx else "IN")
         report.rows_rejected_parse = result.rejected_rows
         report.rows_out_of_window = len(result.bars) - len(in_window)
 
         inserted = _insert_new(db, instrument.id, timeframe, clean, report)
+        if fx and inserted and not instrument.data_source:
+            instrument.data_source = adapter.name  # one source per Forex series
         job = IngestionJob(
             **base,
             status="SUCCEEDED",
@@ -98,6 +103,7 @@ def _insert_new(
             close=b.close,
             volume=b.volume,
             open_interest=b.open_interest,
+            spread=b.spread,
             quality_flags=",".join(b.flags),
         )
         for b in bars

@@ -553,6 +553,9 @@ def create_deployment(
     instrument = db.get(Instrument, instrument_id)
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": instrument_id})
+    from app.fx.pairs import refuse_trading
+
+    refuse_trading(instrument, "paper trading")
     from app.options.run import pricer_for
 
     try:

@@ -55,9 +55,9 @@ Research, backtest, and paper-trade global currency pairs with realistic bid/ask
 
 | Step | Deliverable | Acceptance |
 |------|-------------|------------|
-| **P2.1** | FX instrument domain + pair master + free CSV ingest | Pairs load; candles queryable; bid/ask stored |
+| **P2.1** | FX instrument domain + pair master + free CSV ingest | Pairs load; candles queryable; bid/ask stored — **done (D104)** |
 | **P2.2** | Spread-aware charts + bar replay for FX | FX chart renders bid/ask; replay works (no look-ahead) |
-| **P2.3** | Pip/lot/position-size + FX cost model | Position math correct (tested); costs = spread(+commission/swap) |
+| **P2.3** | Pip/lot/position-size + FX cost model | Position math correct (tested); costs = spread(+commission/swap) — **done (D104)** |
 | **P2.4** | FX sessions + weekend-gap handling | Session filters work; gaps handled in backtest/replay |
 | **P2.5** | FX backtest + paper (reusing engines) | Backtest reproducible; paper sim produces orders/fills/P&L in base currency |
 | **P2.6** | Forex workspace UI + GLOBAL-SIM separation | Forex isolated from Indian; badge always visible |
@@ -75,7 +75,7 @@ Research, backtest, and paper-trade global currency pairs with realistic bid/ask
 
 ## 9. Phase 2 Definition of Done
 - [ ] Can ingest + chart + replay a set of FX pairs (bid/ask, sessions, weekend gaps).
-- [ ] Pip/lot/position-size + currency conversion verified by tests.
+- [x] Pip/lot/position-size + currency conversion verified by tests.
 - [ ] FX backtest reproducible with spread-based costs itemized.
 - [ ] FX paper sim produces correct orders/fills/positions/P&L in account base currency.
 - [ ] Forex workspace fully isolated from Indian domain with GLOBAL-SIM badge.

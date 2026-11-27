@@ -18,6 +18,8 @@ from app.db.models import Candle, Instrument
 from app.fno.feed import FutureSyntheticAdapter
 from app.fno.real_contracts import REAL_LIVE_SOURCE, is_real_fno
 from app.fno.synthetic import ContractSpec
+from app.fx.data import FxSyntheticAdapter
+from app.fx.pairs import is_fx
 
 WINDOW_START = datetime(2000, 1, 1, tzinfo=UTC)
 WINDOW_END = datetime(2100, 1, 1, tzinfo=UTC)
@@ -30,8 +32,10 @@ def has_candles(db: Session, instrument_id: str) -> bool:
 
 def synthetic_adapter(
     instrument: Instrument, now: datetime
-) -> SyntheticAdapter | FutureSyntheticAdapter:
+) -> SyntheticAdapter | FutureSyntheticAdapter | FxSyntheticAdapter:
     """The synthetic adapter that generates this instrument's history."""
+    if is_fx(instrument):
+        return FxSyntheticAdapter(now)
     expiry = instrument.expiry_date
     if instrument.segment == "FUT" and expiry is not None and instrument.underlying_symbol:
         return FutureSyntheticAdapter(

@@ -13,6 +13,7 @@ from app.api.deps import get_current_user
 from app.core.errors import NotFoundError
 from app.db.base import get_db
 from app.db.models import Instrument, User
+from app.fx import FX_EXCHANGE
 
 router = APIRouter(prefix="/instruments", tags=["market-data"])
 
@@ -51,6 +52,9 @@ def list_instruments(
         stmt = stmt.where(Instrument.segment == segment.strip().upper())
     if exchange:
         stmt = stmt.where(Instrument.exchange == exchange.strip().upper())
+    else:
+        # Forex pairs live in their own workspace (GLOBAL-SIM); ask for exchange=FX to list them.
+        stmt = stmt.where(Instrument.exchange != FX_EXCHANGE)
     if underlying and underlying.strip():
         stmt = stmt.where(Instrument.underlying_symbol == underlying.strip().upper())
     if expiry is not None:

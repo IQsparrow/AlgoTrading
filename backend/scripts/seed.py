@@ -18,6 +18,7 @@ from app.core.time import now_utc
 from app.db.base import Base, SessionLocal, get_engine
 from app.db.models import Account, CashLedger, Instrument, User
 from app.fno.catalog import upsert_synthetic_contracts
+from app.fx.pairs import ensure_pairs
 from app.paper.service import create_account as create_paper_account
 
 SAMPLE_INSTRUMENTS = [
@@ -81,6 +82,7 @@ def main() -> None:
             print(f"seeded {len(SAMPLE_INSTRUMENTS)} instruments")
             db.flush()
 
+        print(f"created {ensure_pairs(db)} Forex pairs (GLOBAL-SIM)")
         touched = upsert_synthetic_contracts(db)
         print(f"upserted {touched} synthetic futures contracts")
         db.commit()

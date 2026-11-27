@@ -1,5 +1,6 @@
 """Candle read API (docs/05). Rows: [ts_utc_iso, open, high, low, close, volume,
-open_interest|null, flags]."""
+open_interest|null, flags]. A Forex pair's rows carry one more value: the spread (ask minus bid,
+price units) or null; its OHLC is the mid price."""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from app.data.provision import ensure_market_data
 from app.data.timeframes import Timeframe
 from app.db.base import get_db
 from app.db.models import Candle, Instrument, User
+from app.fx.pairs import is_fx
 
 router = APIRouter(prefix="/candles", tags=["market-data"])
 
@@ -24,8 +26,15 @@ DEFAULT_LIMIT = 2000
 MAX_LIMIT = 10000
 
 
-def serialize_candle(c: Candle) -> list[Any]:
+def serialize_candle(c: Candle, with_spread: bool = False) -> list[Any]:
     flags = [f for f in (c.quality_flags or "").split(",") if f]
+    row = _row(c, flags)
+    if with_spread:
+        row.append(None if c.spread is None else str(c.spread))
+    return row
+
+
+def _row(c: Candle, flags: list[str]) -> list[Any]:
     return [
         as_utc(c.ts_utc).isoformat(),
         str(c.open),
@@ -73,4 +82,5 @@ def list_candles(
         # Backward window: latest bars up to `to` (or now), returned ascending.
         stmt = base.order_by(Candle.ts_utc.desc()).limit(limit)
         rows = list(reversed(db.scalars(stmt).all()))
-    return [serialize_candle(r) for r in rows]
+    fx = is_fx(instrument)
+    return [serialize_candle(r, fx) for r in rows]

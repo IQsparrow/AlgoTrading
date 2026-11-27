@@ -24,7 +24,7 @@ router = APIRouter(prefix="/data/ingest", tags=["market-data"])
 class IngestRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    source: Literal["csv", "synthetic"]
+    source: Literal["csv", "synthetic", "fx_csv", "fx_synthetic"]
     instrument_id: str
     timeframe: Timeframe
     from_: AwareDatetime = Field(alias="from")
