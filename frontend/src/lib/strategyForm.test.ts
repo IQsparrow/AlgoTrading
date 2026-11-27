@@ -13,8 +13,10 @@ import {
   removeRule,
   ruleSentence,
   rulesView,
+  marketSessionsOf,
   setExitTime,
   setIn,
+  setMarketSessions,
   setPeriod,
   setRule,
   setRuleKind,
@@ -179,5 +181,34 @@ describe("validator errors next to fields", () => {
     expect(focusTarget(ids, "context.exit_time")).toBe("f-context-exit-time");
     expect(focusTarget(ids, "risk.trailing_stop")).toBe("f-risk-trailing-stop-method");
     expect(focusTarget(ids, "nothing.here")).toBeNull();
+  });
+});
+
+describe("market sessions", () => {
+  it("sets the sessions in a fixed order and raises the schema version to 1.4", () => {
+    const next = setMarketSessions(BASE, ["new_york", "tokyo"]);
+    expect(next.context.market_sessions).toEqual(["tokyo", "new_york"]);
+    expect(next.dsl_schema_version).toBe("1.4");
+    expect(marketSessionsOf(next)).toEqual(["tokyo", "new_york"]);
+    expect(setMarketSessions({ ...BASE, dsl_schema_version: "1.3" }, ["london"]).dsl_schema_version).toBe("1.4");
+  });
+
+  it("keeps a value it does not know and does not mutate the input", () => {
+    const before = JSON.stringify(BASE);
+    expect(setMarketSessions(BASE, ["london", "mars"]).context.market_sessions).toEqual(["london", "mars"]);
+    expect(JSON.stringify(BASE)).toBe(before);
+  });
+
+  it("removes the key when none is chosen and leaves the version alone", () => {
+    const cleared = setMarketSessions(setMarketSessions(BASE, ["london"]), []);
+    expect("market_sessions" in cleared.context).toBe(false);
+    expect(cleared.dsl_schema_version).toBe("1.4");
+    expect(marketSessionsOf(BASE)).toEqual([]);
+  });
+
+  it("keeps other context fields", () => {
+    const next = setMarketSessions(setExitTime(BASE, "15:15"), ["sydney"]);
+    expect(next.context.exit_time).toBe("15:15");
+    expect(next.context.session_filter).toEqual({ start: "09:15", end: "15:15" });
   });
 });

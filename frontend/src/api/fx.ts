@@ -189,8 +189,14 @@ export const estimateFxCosts = (body: FxCostRequest): Promise<FxCostResult> =>
   apiRequest(`${BASE}/estimate-costs`, { method: "POST", body: JSON.stringify(body) });
 
 /** The first request for a pair builds its synthetic history and can take a few seconds. */
-export function listFxCandles(instrumentId: string, timeframe: Timeframe, limit = 500): Promise<FxCandleRow[]> {
-  const query = new URLSearchParams({ instrument_id: instrumentId, timeframe, limit: String(limit) });
+export function listFxCandles(
+  instrumentId: string,
+  timeframe: Timeframe,
+  range: { from?: string; to?: string; limit?: number } = {},
+): Promise<FxCandleRow[]> {
+  const query = new URLSearchParams({ instrument_id: instrumentId, timeframe, limit: String(range.limit ?? 500) });
+  if (range.from !== undefined) query.set("from", range.from);
+  if (range.to !== undefined) query.set("to", range.to);
   return apiRequest(`/api/v1/candles?${query.toString()}`);
 }
 

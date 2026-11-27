@@ -11,8 +11,11 @@ import {
   removeOptionSelector,
   removeRule,
   rulesView,
+  MARKET_SESSIONS,
+  marketSessionsOf,
   setExitTime,
   setIn,
+  setMarketSessions,
   setPeriod,
   setRule,
   setRuleKind,
@@ -82,6 +85,7 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
   const trailing = trailingOf(dsl);
   const atrOk = atrTrailingAvailable(dsl);
   const target = dsl.risk.target;
+  const sessions = marketSessionsOf(dsl);
 
   const rules = (section: Section) => {
     const view = rulesView(dsl, section);
@@ -152,6 +156,19 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
           hint="HH:MM IST, optional. Filling it sets the DSL to version 1.3."
           value={dsl.context.exit_time ?? ""} error={err("context.exit_time")}
           onValueChange={(v) => onChange(setExitTime(dsl, v))} />
+        <fieldset className="studio-sessions" id={id("context.market_sessions")}>
+          <legend>Forex market sessions</legend>
+          <div className="studio-session-row">
+            {MARKET_SESSIONS.map((s) => (
+              <label className="rates-check" key={s.value}>
+                <input type="checkbox" checked={sessions.includes(s.value)}
+                  onChange={(e) => onChange(setMarketSessions(dsl, e.target.checked ? [...sessions, s.value] : sessions.filter((x) => x !== s.value)))} /> {s.label}
+              </label>
+            ))}
+          </div>
+          <p className="ui-field-hint">New entries are decided only while a chosen centre is in business hours. Choosing one sets the DSL to version 1.4. These rules only run on a Forex pair: an Indian instrument refuses them.</p>
+          {err("context.market_sessions") && <p className="ui-field-error" role="alert">{err("context.market_sessions")}</p>}
+        </fieldset>
         <p className="ui-field-hint">DSL version <Badge variant="status">{dsl.dsl_schema_version}</Badge></p>
       </section>
 

@@ -57,6 +57,35 @@ describe("Strategies editor", () => {
     expect(json().dsl_schema_version).toBe("1.3");
   });
 
+  it("choosing Forex sessions writes them and DSL 1.4 into the JSON, and says they run on a Forex pair only", async () => {
+    render(<StrategyStudio />); await ready();
+    expect(screen.getByText(/These rules only run on a Forex pair/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("London"));
+    fireEvent.click(screen.getByLabelText("Tokyo"));
+    fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
+    expect(json().context.market_sessions).toEqual(["tokyo", "london"]);
+    expect(json().dsl_schema_version).toBe("1.4");
+  });
+
+  it("keeps market_sessions when the form and the JSON sync, and unchecking the last one removes the key", async () => {
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
+    const next = { ...json(), dsl_schema_version: "1.4", context: { ...json().context, market_sessions: ["london", "new_york"] } };
+    fireEvent.change(screen.getByLabelText("Strategy DSL"), { target: { value: JSON.stringify(next) } });
+    fireEvent.click(screen.getByRole("tab", { name: "Form" }));
+    expect((screen.getByLabelText("London") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("New York") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Tokyo") as HTMLInputElement).checked).toBe(false);
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+    fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
+    expect(json().context.market_sessions).toEqual(["london", "new_york"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Form" }));
+    fireEvent.click(screen.getByLabelText("London"));
+    fireEvent.click(screen.getByLabelText("New York"));
+    fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
+    expect("market_sessions" in json().context).toBe(false);
+  });
+
   it("edits the JSON and the form shows the change", async () => {
     render(<StrategyStudio />); await ready();
     fireEvent.click(screen.getByRole("tab", { name: "JSON" }));

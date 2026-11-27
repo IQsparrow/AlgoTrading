@@ -15,6 +15,8 @@ interface Props {
   onStep: (direction: -1 | 1) => void;
   onTogglePlay: () => void;
   onExit: () => void;
+  /** Accessible name of the start date field; Forex replays start on a UTC day. */
+  dateLabel?: string;
 }
 
 /**
@@ -32,6 +34,7 @@ export function ReplayBar({
   onStep,
   onTogglePlay,
   onExit,
+  dateLabel = "Replay start date (IST)",
 }: Props) {
   const [date, setDate] = useState("");
 
@@ -48,7 +51,7 @@ export function ReplayBar({
         <span className="replay-label">Replay</span>
         <input
           type="date"
-          aria-label="Replay start date (IST)"
+          aria-label={dateLabel}
           value={date}
           onChange={(e) => setDate(e.target.value)}
         />

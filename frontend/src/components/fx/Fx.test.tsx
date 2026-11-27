@@ -17,8 +17,8 @@ vi.mock("../../api/fx", () => ({
 vi.mock("../../api/strategies", () => ({ listStrategies: vi.fn(), listVersions: vi.fn() }));
 // The chart library needs a real canvas; the screen logic is what these tests cover.
 vi.mock("./FxChart", () => ({
-  FxChart: (props: { bars: unknown[]; bid: number | null; ask: number | null; label: string }) => (
-    <div data-testid="chart" data-bars={props.bars.length} data-bid={props.bid ?? ""} data-ask={props.ask ?? ""}>{props.label}</div>
+  FxChart: (props: { bars: unknown[]; bid: number | null; ask: number | null; label: string; zone: string }) => (
+    <div data-testid="chart" data-zone={props.zone} data-bars={props.bars.length} data-bid={props.bid ?? ""} data-ask={props.ask ?? ""}>{props.label}</div>
   ),
 }));
 
@@ -95,6 +95,115 @@ describe("Forex pairs and chart", () => {
     vi.mocked(api.listFxCandles).mockResolvedValue(candles);
     fireEvent.click(btn("Retry"));
     await waitFor(() => expect(screen.getByTestId("chart").dataset.bars).toBe("2"));
+  });
+});
+
+describe("Forex chart time zone", () => {
+  it("shows UTC by default, labels the axis and switches to IST", async () => {
+    render(<FxChartScreen role="member" />);
+    await waitFor(() => expect(screen.getByTestId("chart").dataset.bars).toBe("2"));
+    expect(screen.getByTestId("chart").dataset.zone).toBe("UTC");
+    expect(screen.getByText("Time axis: UTC")).toBeTruthy();
+    expect(btn("UTC").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(btn("IST"));
+    expect(screen.getByTestId("chart").dataset.zone).toBe("IST");
+    expect(screen.getByText("Time axis: IST (UTC+05:30)")).toBeTruthy();
+    expect(btn("IST").getAttribute("aria-pressed")).toBe("true");
+    expect(api.listFxCandles).toHaveBeenCalledTimes(1); // the zone is display only
+  });
+});
+
+describe("Forex bar replay", () => {
+  const series: api.FxCandleRow[] = ["20", "21", "22", "23"].map((hour, i) => [
+    `2026-11-26T${hour}:00:00+00:00`, "1.08", "1.09", "1.07", `1.08${i}0`, "10", null, [], `0.000${2 * (i + 1)}`,
+  ]);
+  const ms = (iso: string) => Date.parse(iso);
+  function serve() {
+    vi.mocked(api.listFxCandles).mockImplementation((_id, _tf, range = {}) => {
+      let rows = series;
+      if (range.from !== undefined) rows = rows.filter((r) => ms(r[0]) >= ms(range.from as string));
+      if (range.to !== undefined) rows = rows.filter((r) => ms(r[0]) <= ms(range.to as string));
+      return Promise.resolve(range.to !== undefined ? rows.slice(-(range.limit ?? 500)) : rows.slice(0, range.limit ?? 500));
+    });
+  }
+  const bid = () => within(screen.getByRole("region", { name: "Bid" }));
+  const ask = () => within(screen.getByRole("region", { name: "Ask" }));
+  const bars = () => screen.getByTestId("chart").dataset.bars;
+
+  async function startAt(date: string) {
+    render(<FxChartScreen role="member" />);
+    await waitFor(() => expect(bars()).toBe("4"));
+    fireEvent.change(field("Replay start date (UTC)"), { target: { value: date } });
+    fireEvent.click(btn(/Start/));
+    await screen.findByText(/bars after the cursor are hidden/);
+  }
+
+  it("starts at the first bar of the chosen UTC day and shows no later bar", async () => {
+    serve();
+    await startAt("2026-11-26");
+    await waitFor(() => expect(bars()).toBe("1"));
+    expect(screen.getByText(/at 26 Nov 2026, 20:00 UTC/)).toBeTruthy();
+    expect(vi.mocked(api.listFxCandles)).toHaveBeenCalledWith("eurusd", "60m", { from: "2026-11-26T00:00:00Z", limit: 1 });
+    expect(vi.mocked(api.listFxCandles)).toHaveBeenCalledWith("eurusd", "60m", { to: "2026-11-26T20:00:00.000Z" });
+  });
+
+  it("makes bid and ask follow the cursor bar through steps forward and back, and the live bar again after exit", async () => {
+    serve();
+    await startAt("2026-11-26");
+    await waitFor(() => expect(bars()).toBe("1"));
+    expect(bid().getByText("1.07990")).toBeTruthy(); // mid 1.0800, spread 0.0002
+    expect(ask().getByText("1.08010")).toBeTruthy();
+    fireEvent.click(btn("Step forward"));
+    await waitFor(() => expect(bars()).toBe("2"));
+    expect(bid().getByText("1.08080")).toBeTruthy(); // mid 1.0810, spread 0.0004
+    expect(ask().getByText("1.08120")).toBeTruthy();
+    expect(screen.getByText(/Ask minus bid on the cursor bar/)).toBeTruthy();
+    expect(Number(screen.getByTestId("chart").dataset.ask)).toBeCloseTo(1.0812, 6);
+    fireEvent.click(btn("Step back"));
+    expect(bars()).toBe("1");
+    expect(bid().getByText("1.07990")).toBeTruthy();
+    fireEvent.click(btn(/Exit replay/));
+    expect(bars()).toBe("4");
+    expect(bid().getByText("1.08260")).toBeTruthy(); // newest: mid 1.0830, spread 0.0008
+    expect(screen.queryByText(/bars after the cursor are hidden/)).toBeNull();
+  });
+
+  it("asks only for the one bar after the cursor on each step and never for a later range", async () => {
+    serve();
+    await startAt("2026-11-26");
+    await waitFor(() => expect(bars()).toBe("1"));
+    vi.mocked(api.listFxCandles).mockClear();
+    fireEvent.click(btn("Step forward"));
+    await waitFor(() => expect(bars()).toBe("2"));
+    expect(vi.mocked(api.listFxCandles).mock.calls).toEqual([["eurusd", "60m", { from: "2026-11-26T20:00:01.000Z", limit: 1 }]]);
+  });
+
+  it("says so when no bar exists on or after the date, and stays on the live chart", async () => {
+    serve();
+    render(<FxChartScreen role="member" />);
+    await waitFor(() => expect(bars()).toBe("4"));
+    fireEvent.change(field("Replay start date (UTC)"), { target: { value: "2026-12-30" } });
+    fireEvent.click(btn(/Start/));
+    expect(await screen.findByText("No bars on or after 2026-12-30 (UTC)")).toBeTruthy();
+    expect(bars()).toBe("4");
+    expect(screen.queryByText(/bars after the cursor are hidden/)).toBeNull();
+  });
+
+  it("ends the replay when another pair is chosen", async () => {
+    serve();
+    await startAt("2026-11-26");
+    await waitFor(() => expect(bars()).toBe("1"));
+    fireEvent.click(btn("USDJPY"));
+    await waitFor(() => expect(screen.queryByText(/bars after the cursor are hidden/)).toBeNull());
+    await waitFor(() => expect(bars()).toBe("4"));
+  });
+
+  it("shows the cursor time in IST when IST is chosen", async () => {
+    serve();
+    await startAt("2026-11-26");
+    await waitFor(() => expect(bars()).toBe("1"));
+    fireEvent.click(btn("IST"));
+    expect(screen.getByText(/at 27 Nov 2026, 01:30 IST/)).toBeTruthy();
   });
 });
 

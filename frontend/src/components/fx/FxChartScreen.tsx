@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { getFxMarket, listFxCandles, listFxPairs, seedFxPairs, type FxCandleRow, type FxMarket, type FxPair } from "../../api/fx";
 import { TIMEFRAMES, type Timeframe } from "../../api/types";
 import { errorText } from "../../lib/connections";
-import { formatPrice, fxMarketText, isSynthetic, lastQuote, sourceLabel, toFxBars } from "../../lib/fx";
+import { ZONE_NOTE, cursorSeconds, formatChartTime, formatPrice, fxMarketText, isSynthetic, lastQuote, sourceLabel, toFxBars, type ChartZone } from "../../lib/fx";
 import { ownerGate } from "../../lib/shell";
 import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
@@ -11,8 +11,10 @@ import { DataTable } from "../ui/DataTable";
 import { KpiCard } from "../ui/KpiCard";
 import { SelectField } from "../ui/SelectField";
 import { StatusPill } from "../ui/StatusPill";
+import { ReplayBar } from "../ReplayBar";
 import { FxChart } from "./FxChart";
 import { FxHeader, PairSelect } from "./FxHeader";
+import { useFxReplay } from "./useFxReplay";
 
 /** Forex pairs and chart (B-24): the pair list, a mid-price chart with bid and ask, market hours. */
 export function FxChartScreen({ role }: { role: string | null }) {
@@ -25,6 +27,7 @@ export function FxChartScreen({ role }: { role: string | null }) {
   const [error, setError] = useState("");
   const [chartError, setChartError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [zone, setZone] = useState<ChartZone>("UTC");
   const gate = ownerGate(role);
 
   const loadPairs = useCallback(async () => {
@@ -73,16 +76,20 @@ export function FxChartScreen({ role }: { role: string | null }) {
     }
   }
 
+  const replay = useFxReplay(pairId, timeframe);
   const pair = pairs?.find((p) => p.instrument_id === pairId) ?? null;
-  const bars = useMemo(() => toFxBars(rows ?? []), [rows]);
-  const quote = useMemo(() => (pair && rows ? lastQuote(rows, pair.pip_size) : null), [pair, rows]);
+  // In replay only the replay rows are drawn and quoted, so bid and ask follow the cursor bar.
+  const shown = replay.active ? replay.rows : rows;
+  const bars = useMemo(() => toFxBars(shown ?? []), [shown]);
+  const quote = useMemo(() => (pair && shown ? lastQuote(shown, pair.pip_size) : null), [pair, shown]);
+  const cursor = replay.active ? cursorSeconds(replay.rows) : null;
   const status = fxMarketText(market, marketFailed);
   const precision = pair?.quote_precision ?? 5;
   const loading = rows === null && chartError === "" && pairId !== "";
 
   return (
     <div className="fx-page">
-      <FxHeader title="Forex pairs and chart" text="Mid-price candles with the latest bid and ask. Times on the chart are UTC." />
+      <FxHeader title="Forex pairs and chart" text="Mid-price candles with the latest bid and ask. Choose UTC or IST for the time axis." />
       <div className="fx-status"><StatusPill tone={status.tone}>{status.text}</StatusPill>{market && <span className="ui-field-hint">{market.hours}</span>}</div>
 
       {error !== "" && <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => void loadPairs() }} />}
@@ -111,15 +118,38 @@ export function FxChartScreen({ role }: { role: string | null }) {
           <div className="ui-kpi-grid">
             <KpiCard label="Bid" loading={loading} value={formatPrice(quote?.bid ?? null, precision)} context="You sell at this price" />
             <KpiCard label="Ask" loading={loading} value={formatPrice(quote?.ask ?? null, precision)} context="You buy at this price" />
-            <KpiCard label="Spread" loading={loading} value={quote ? `${quote.spreadPips} pips` : "--"} context="Ask minus bid on the latest bar" />
+            <KpiCard label="Spread" loading={loading} value={quote ? `${quote.spreadPips} pips` : "--"} context={replay.active ? "Ask minus bid on the cursor bar" : "Ask minus bid on the latest bar"} />
             <KpiCard label="Data" loading={loading} value={pair ? sourceLabel(pair.data_source) : "--"} context={pair ? `1 pip = ${pair.pip_size}` : ""} />
           </div>
 
           <section className="fx-chart-card" aria-label="Chart">
+            <div className="fx-chart-tools">
+              <div className="fx-zone" role="group" aria-label="Chart time zone">
+                {(["UTC", "IST"] as const).map((z) => (
+                  <Button key={z} variant={zone === z ? "primary" : "secondary"} aria-pressed={zone === z} onClick={() => setZone(z)}>{z}</Button>
+                ))}
+              </div>
+              <ReplayBar
+                active={replay.active}
+                busy={replay.busy}
+                playing={replay.playing}
+                speed={replay.speed}
+                onSpeed={replay.setSpeed}
+                cursorLabel={cursor === null ? null : `${formatChartTime(cursor, zone)} ${zone}`}
+                onStart={(date) => void replay.start(date)}
+                onStep={(direction) => (direction < 0 ? replay.back() : void replay.forward())}
+                onTogglePlay={replay.togglePlay}
+                onExit={replay.exit}
+                dateLabel="Replay start date (UTC)"
+              />
+            </div>
+            {replay.active && <Banner tone="warn" text="Replay · bars after the cursor are hidden. Bid and ask are the cursor bar's." />}
+            {replay.message !== "" && <p className="ui-field-hint" role="status">{replay.message}</p>}
             {loading && <p className="ui-field-hint" role="status">Loading bars. The first load of a pair builds its history and can take a few seconds.</p>}
-            {rows !== null && bars.length === 0 && <p className="ui-field-hint">No bars for this pair and timeframe.</p>}
+            {shown !== null && bars.length === 0 && <p className="ui-field-hint">No bars for this pair and timeframe.</p>}
             <FxChart bars={bars} bid={quote ? Number(quote.bid) : null} ask={quote ? Number(quote.ask) : null} precision={precision}
-              label={pair ? `${pair.symbol} ${timeframe} mid-price chart` : "Forex chart"} />
+              label={pair ? `${pair.symbol} ${timeframe} mid-price chart` : "Forex chart"} zone={zone} />
+            <p className="ui-field-hint fx-axis-note">{ZONE_NOTE[zone]}</p>
           </section>
 
           <section className="rates-block">

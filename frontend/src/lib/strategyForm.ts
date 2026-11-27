@@ -3,7 +3,14 @@ import type { RuleCondition, RuleOperand, StrategyDsl, ValidationIssue } from ".
 export type Path = (string | number)[];
 export type Section = "entry" | "exit" | "short_entry" | "short_exit";
 
-const VERSIONS = ["1.0", "1.1", "1.2", "1.3"];
+const VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4"];
+
+export const MARKET_SESSIONS = [
+  { value: "sydney", label: "Sydney" },
+  { value: "tokyo", label: "Tokyo" },
+  { value: "london", label: "London" },
+  { value: "new_york", label: "New York" },
+];
 
 export function cloneDsl(dsl: StrategyDsl): StrategyDsl {
   return JSON.parse(JSON.stringify(dsl)) as StrategyDsl;
@@ -56,6 +63,22 @@ export function setExitTime(dsl: StrategyDsl, value: string): StrategyDsl {
     return setIn(dsl, ["context", "exit_time"], undefined);
   }
   return bumpVersion(setIn(dsl, ["context", "exit_time"], text), "1.3");
+}
+
+/** The chosen Forex centres, in the fixed order of MARKET_SESSIONS; unknown values from the JSON are kept at the end. */
+export function marketSessionsOf(dsl: StrategyDsl): string[] {
+  const list = dsl.context.market_sessions;
+  return Array.isArray(list) ? list.filter((s): s is string => typeof s === "string") : [];
+}
+
+/** market_sessions needs DSL 1.4; an empty choice removes the key and leaves the version alone. */
+export function setMarketSessions(dsl: StrategyDsl, sessions: string[]): StrategyDsl {
+  if (sessions.length === 0) {
+    return setIn(dsl, ["context", "market_sessions"], undefined);
+  }
+  const known = MARKET_SESSIONS.map((s) => s.value).filter((v) => sessions.includes(v));
+  const extra = sessions.filter((v) => !known.includes(v));
+  return bumpVersion(setIn(dsl, ["context", "market_sessions"], [...known, ...extra]), "1.4");
 }
 
 export interface TrailingPatch {

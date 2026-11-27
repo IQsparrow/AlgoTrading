@@ -114,6 +114,8 @@ export interface StrategyDsl {
     session_filter: { start: string; end: string } | null;
     /** IST HH:MM, DSL 1.3. Open positions close at the first bar starting at or after it. */
     exit_time?: string | null;
+    /** Forex centres (sydney, tokyo, london, new_york), DSL 1.4. Runs on a Forex pair only. */
+    market_sessions?: string[];
   };
   indicators: StrategyIndicator[];
   entry: RuleGroup;

@@ -288,3 +288,57 @@ export function money(value: string | number | null | undefined, currency: strin
 export function pairLabel(pair: FxPair): string {
   return `${pair.symbol} · ${pair.name}`;
 }
+
+export type ChartZone = "UTC" | "IST";
+
+export const ZONE_NOTE: Record<ChartZone, string> = {
+  UTC: "Time axis: UTC",
+  IST: "Time axis: IST (UTC+05:30)",
+};
+
+const ZONE_ID: Record<ChartZone, string> = { UTC: "UTC", IST: "Asia/Kolkata" };
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+
+function zoneFormat(zone: ChartZone, kind: "time" | "date" | "full"): Intl.DateTimeFormat {
+  const key = `${zone}:${kind}`;
+  let format = zoneFormats.get(key);
+  if (!format) {
+    const parts: Intl.DateTimeFormatOptions =
+      kind === "time" ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
+        : kind === "date" ? { day: "2-digit", month: "short" }
+          : { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+    format = new Intl.DateTimeFormat("en-GB", { timeZone: ZONE_ID[zone], ...parts });
+    zoneFormats.set(key, format);
+  }
+  return format;
+}
+
+/** A chart time (UTC seconds) as text in the chosen zone: "time" HH:MM, "date" DD Mon, "full" date and time. */
+export function formatChartTime(seconds: number, zone: ChartZone, kind: "time" | "date" | "full" = "full"): string {
+  return zoneFormat(zone, kind).format(new Date(seconds * 1000));
+}
+
+/** The replay cursor row's time in seconds, or null with no rows. */
+export function cursorSeconds(rows: FxCandleRow[]): number | null {
+  const last = rows[rows.length - 1];
+  const ms = last ? Date.parse(last[0]) : NaN;
+  return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
+}
+
+/** Rows at or before the cursor (UTC seconds). Replay never draws or quotes a later bar. */
+export function rowsUpTo(rows: FxCandleRow[], cursor: number): FxCandleRow[] {
+  return rows.filter((row) => {
+    const ms = Date.parse(row[0]);
+    return !Number.isNaN(ms) && Math.floor(ms / 1000) <= cursor;
+  });
+}
+
+/** Rows plus new rows, ascending and unique by time. */
+export function mergeRows(rows: FxCandleRow[], more: FxCandleRow[]): FxCandleRow[] {
+  const byTime = new Map<number, FxCandleRow>();
+  for (const row of [...rows, ...more]) {
+    const ms = Date.parse(row[0]);
+    if (!Number.isNaN(ms)) byTime.set(ms, row);
+  }
+  return [...byTime.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]);
+}

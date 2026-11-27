@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
-import { createChart, LineStyle, type IChartApi, type IPriceLine, type ISeriesApi } from "lightweight-charts";
-import type { FxBar } from "../../lib/fx";
+import { createChart, LineStyle, TickMarkType, type IChartApi, type IPriceLine, type ISeriesApi, type Time } from "lightweight-charts";
+import { formatChartTime, type ChartZone, type FxBar } from "../../lib/fx";
 import { cssColor } from "../../lib/theme";
 
 interface Props {
@@ -10,10 +10,12 @@ interface Props {
   ask: number | null;
   precision: number;
   label: string;
+  /** Zone for the time axis and the crosshair label. */
+  zone: ChartZone;
 }
 
-/** Mid-price candles with the latest bid and ask as lines. Times on the axis are UTC. */
-export function FxChart({ bars, bid, ask, precision, label }: Props) {
+/** Mid-price candles with the latest bid and ask as lines. The time axis follows `zone`. */
+export function FxChart({ bars, bid, ask, precision, label, zone }: Props) {
   const holder = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -45,6 +47,17 @@ export function FxChart({ bars, bid, ask, precision, label }: Props) {
       linesRef.current = [];
     };
   }, []);
+
+  useEffect(() => {
+    const seconds = (time: Time) => (typeof time === "number" ? time : 0);
+    chartRef.current?.applyOptions({
+      localization: { timeFormatter: (time: Time) => `${formatChartTime(seconds(time), zone)} ${zone}` },
+      timeScale: {
+        tickMarkFormatter: (time: Time, type: TickMarkType) =>
+          formatChartTime(seconds(time), zone, type === TickMarkType.Time || type === TickMarkType.TimeWithSeconds ? "time" : "date"),
+      },
+    });
+  }, [zone]);
 
   useEffect(() => {
     const series = seriesRef.current;

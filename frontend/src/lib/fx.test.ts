@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FxCandleRow, FxMarket } from "../api/fx";
 import {
-  EMPTY_COSTS, costFields, costProblems, formatPrice, fxCostRows, fxMarketText, isSynthetic, lastQuote, lotsFromUnits, money,
+  EMPTY_COSTS, ZONE_NOTE, costFields, cursorSeconds, formatChartTime, mergeRows, rowsUpTo, costProblems, formatPrice, fxCostRows, fxMarketText, isSynthetic, lastQuote, lotsFromUnits, money,
   quoteFrom, runOptions, runProblems, sessionNames, sizeProblems, sourceLabel, toFxBars, utcRange, type RunForm,
 } from "./fx";
 
@@ -118,5 +118,34 @@ describe("forms", () => {
     });
     expect(runOptions(run, EMPTY_COSTS)).not.toHaveProperty("max_lots");
     expect(utcRange("2026-11-01", "2026-11-27")).toEqual({ from_ts: "2026-11-01T00:00:00Z", to_ts: "2026-11-27T23:59:59Z" });
+  });
+});
+
+describe("chart time zone and replay rows", () => {
+  // 2026-11-26 21:00 UTC is 02:30 IST the next day.
+  const at = Date.parse("2026-11-26T21:00:00Z") / 1000;
+
+  it("formats the same instant in UTC and in IST", () => {
+    expect(formatChartTime(at, "UTC", "time")).toBe("21:00");
+    expect(formatChartTime(at, "IST", "time")).toBe("02:30");
+    expect(formatChartTime(at, "UTC", "date")).toBe("26 Nov");
+    expect(formatChartTime(at, "IST", "date")).toBe("27 Nov");
+    expect(formatChartTime(at, "IST", "full")).toContain("27 Nov 2026");
+    expect(ZONE_NOTE.UTC).toBe("Time axis: UTC");
+    expect(ZONE_NOTE.IST).toContain("IST");
+  });
+
+  const rows = [row("2026-11-26T20:00:00+00:00", "1.0805", "0.0002"), row("2026-11-26T21:00:00+00:00", "1.0810", "0.0002"), row("2026-11-26T22:00:00+00:00", "1.0820", "0.0002")];
+
+  it("keeps only rows at or before the cursor", () => {
+    expect(cursorSeconds(rows)).toBe(Date.parse("2026-11-26T22:00:00Z") / 1000);
+    expect(rowsUpTo(rows, at).map((r) => r[4])).toEqual(["1.0805", "1.0810"]);
+    expect(rowsUpTo(rows, at - 1).map((r) => r[4])).toEqual(["1.0805"]);
+    expect(cursorSeconds([])).toBeNull();
+  });
+
+  it("merges rows ascending and unique by time", () => {
+    const merged = mergeRows([rows[0], rows[2]], [rows[1], { ...rows[2] } as FxCandleRow]);
+    expect(merged.map((r) => r[0])).toEqual(rows.map((r) => r[0]));
   });
 });
