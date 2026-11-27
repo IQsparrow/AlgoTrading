@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   IV_SOURCE_NOTE,
   costModelFor,
+  exitsByReason,
+  rateBadges,
   costRows,
   epochSeconds,
   equitySeries,
-  formatMetric,
   istRange,
   ivNote,
   resultMatch,
@@ -101,19 +102,6 @@ describe("costRows", () => {
   });
 });
 
-describe("formatMetric", () => {
-  it("shows n/a for null, undefined, and empty values", () => {
-    expect(formatMetric(null)).toBe("n/a");
-    expect(formatMetric(undefined)).toBe("n/a");
-    expect(formatMetric("")).toBe("n/a");
-  });
-
-  it("passes strings and numbers through unchanged", () => {
-    expect(formatMetric("-1234.50")).toBe("-1234.50");
-    expect(formatMetric(7)).toBe("7");
-  });
-});
-
 describe("resultMatch", () => {
   it("returns null when there is no previous run to compare", () => {
     expect(resultMatch(null, "abc")).toBeNull();
@@ -141,5 +129,45 @@ describe("costModelFor", () => {
 
   it("uses the F&O model when an option selector drives an index underlying", () => {
     expect(costModelFor({ contractMode: "specific", segment: "IDX", hasOption: true })).toBe("in_fno_v1");
+  });
+});
+
+describe("exitsByReason", () => {
+  const trade = (exit_reason: string, pnl: string) => ({ exit_reason, pnl });
+  it("groups by reason, counts them and sums P&L exactly, biggest group first", () => {
+    const rows = exitsByReason([
+      trade("stop hit", "-100.10"),
+      trade("trailing stop hit", "50.05"),
+      trade("stop hit", "-0.01"),
+      trade("time exit", "9007199254740993.10"),
+      trade("trailing stop hit", "0.05"),
+      trade("stop hit", "0"),
+    ]);
+    expect(rows).toEqual([
+      { reason: "stop hit", count: 3, pnl: "-100.11" },
+      { reason: "trailing stop hit", count: 2, pnl: "50.10" },
+      { reason: "time exit", count: 1, pnl: "9007199254740993.10" },
+    ]);
+  });
+  it("keeps the new exit reasons and handles no trades", () => {
+    expect(exitsByReason([])).toEqual([]);
+    expect(exitsByReason([trade("time exit", "1")]).map((r) => r.reason)).toEqual(["time exit"]);
+  });
+});
+
+describe("rateBadges", () => {
+  it("reports the built-in rates and the review status of an F&O run", () => {
+    expect(rateBadges({ model_id: "in_fno_v1", rates_status: "RATES_TO_REVIEW" })).toEqual({
+      costModel: "in_fno_v1", rateSet: "Built-in rates", status: "RATES_TO_REVIEW",
+    });
+  });
+  it("names an owner rate set and a reviewed status", () => {
+    expect(rateBadges({ model_id: "in_fno_v1", rate_set: "v3 April 2026", rates_status: "REVIEWED" })).toEqual({
+      costModel: "in_fno_v1", rateSet: "v3 April 2026", status: "REVIEWED",
+    });
+  });
+  it("treats the equity model, which has no status, as rates to review", () => {
+    expect(rateBadges({ model_id: "in_equity_intraday_v1" }).status).toBe("RATES_TO_REVIEW");
+    expect(rateBadges({}).costModel).toBe("unknown");
   });
 });

@@ -1,3 +1,6 @@
+import type { BacktestTrade } from "../api/types";
+import { sumDecimalStrings } from "./format";
+
 /** Pure helpers for the backtest panel. Money stays as strings; numbers are used only for chart coordinates. */
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -86,27 +89,6 @@ export function costRows(costs: Record<string, string>): CostRow[] {
   }));
 }
 
-export const HEADLINE_METRICS: [string, string][] = [
-  ["final_equity", "Final equity (includes open positions at mark)"],
-  ["net_pnl", "Net P&L (realized)"],
-  ["net_return", "Net return"],
-  ["max_drawdown", "Max drawdown"],
-  ["number_of_trades", "Trades"],
-  ["win_rate", "Win rate"],
-  ["profit_factor", "Profit factor"],
-  ["total_costs", "Total costs"],
-  ["sharpe_like", "Sharpe-like"],
-  ["exposure", "Exposure"],
-];
-
-/** Null means "not defined for this run" (for example, no losing trades). */
-export function formatMetric(value: string | number | null | undefined): string {
-  if (value === null || value === undefined || value === "") {
-    return "n/a";
-  }
-  return String(value);
-}
-
 export type ResultMatch = "IDENTICAL" | "DIFFERENT";
 
 /** Compares a rerun's hash with the previous run. No previous run gives no comparison. */
@@ -115,4 +97,37 @@ export function resultMatch(previousHash: string | null, currentHash: string): R
     return null;
   }
   return previousHash === currentHash ? "IDENTICAL" : "DIFFERENT";
+}
+
+export interface ExitReasonRow {
+  reason: string;
+  count: number;
+  pnl: string;
+}
+
+/** Trades grouped by exit reason, biggest group first; P&L is summed as exact decimal strings. */
+export function exitsByReason(trades: Pick<BacktestTrade, "exit_reason" | "pnl">[]): ExitReasonRow[] {
+  const groups = new Map<string, string[]>();
+  for (const trade of trades) {
+    groups.set(trade.exit_reason, [...(groups.get(trade.exit_reason) ?? []), trade.pnl]);
+  }
+  return [...groups.entries()]
+    .map(([reason, values]) => ({ reason, count: values.length, pnl: sumDecimalStrings(values) ?? "0" }))
+    .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
+}
+
+export interface RateBadges {
+  costModel: string;
+  rateSet: string;
+  status: "RATES_TO_REVIEW" | "REVIEWED";
+}
+
+/** What the run says about its rates; the built-in equity model carries no status, so it is "to review". */
+export function rateBadges(costModel: Record<string, string>): RateBadges {
+  const reviewed = costModel.rates_status === "REVIEWED";
+  return {
+    costModel: costModel.model_id ?? "unknown",
+    rateSet: costModel.rate_set ? costModel.rate_set : "Built-in rates",
+    status: reviewed ? "REVIEWED" : "RATES_TO_REVIEW",
+  };
 }

@@ -14,6 +14,9 @@ import {
   validateForm,
   type Inputs,
 } from "../lib/connections";
+import { Button } from "./ui/Button";
+import { FormField } from "./ui/FormField";
+import { SelectField } from "./ui/SelectField";
 
 interface Props {
   brokers: BrokerInfo[];
@@ -36,7 +39,7 @@ export function ConnectionForm({ brokers, connection, onCreate, onUpdate, onCanc
   const [busy, setBusy] = useState(false);
 
   if (broker === undefined) {
-    return <p className="muted">No broker is available.</p>;
+    return <p className="ui-field-hint">No broker is available.</p>;
   }
 
   function pickBroker(id: string) {
@@ -71,82 +74,49 @@ export function ConnectionForm({ brokers, connection, onCreate, onUpdate, onCanc
   }
 
   return (
-    <form className="paper-section conn-form" onSubmit={(e) => void onSubmit(e)} aria-label="Broker connection">
-      <h3>{connection === null ? "Add a broker" : `Edit ${connection.label}`}</h3>
+    <form className="conn-form" onSubmit={(e) => void onSubmit(e)} aria-label="Broker connection">
       {connection === null && (
-        <label>
-          Broker
-          <select value={brokerId} onChange={(e) => pickBroker(e.target.value)} disabled={busy}>
-            {brokers.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SelectField label="Broker" value={brokerId} onValueChange={pickBroker} disabled={busy}
+          options={brokers.map((b) => ({ value: b.id, label: b.name }))} />
       )}
-      {broker.notes !== "" && <p className="muted small">{broker.notes}</p>}
+      {broker.notes !== "" && <p className="ui-field-hint">{broker.notes}</p>}
       {broker.docs_url && (
-        <p className="small">
+        <p className="ui-field-hint">
           <a href={broker.docs_url} target="_blank" rel="noopener noreferrer">
             {broker.name} documentation
           </a>
         </p>
       )}
-      <label>
-        Label
-        <input value={label} onChange={(e) => setLabel(e.target.value)} disabled={busy} />
-      </label>
+      <FormField label="Label" value={label} onValueChange={setLabel} disabled={busy} />
       {broker.fields.map((field) => {
         const saved = field.secret && (connection?.secrets_set.includes(field.name) ?? false);
         const options = choiceOptions(field);
-        return (
-          <label key={field.name}>
-            <span>
-              {field.label}
-              {field.required ? " *" : ""}
-              {saved && <span className="conn-saved"> saved, leave blank to keep</span>}
-            </span>
-            {options.length > 0 ? (
-              <select
-                value={inputs[field.name] ?? ""}
-                onChange={(e) => setInputs({ ...inputs, [field.name]: e.target.value })}
-                disabled={busy}
-              >
-                <option value="">Select...</option>
-                {options.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                type={field.secret ? "password" : "text"}
-                autoComplete={field.secret ? "new-password" : "off"}
-                value={inputs[field.name] ?? ""}
-                onChange={(e) => setInputs({ ...inputs, [field.name]: e.target.value })}
-                disabled={busy}
-              />
-            )}
-            {field.help !== "" && <span className="small">{field.help}</span>}
-          </label>
+        const name = `${field.label}${field.required ? " *" : ""}`;
+        if (options.length > 0) {
+          return (
+            <SelectField key={field.name} label={name} value={inputs[field.name] ?? ""} disabled={busy}
+              onValueChange={(v) => setInputs({ ...inputs, [field.name]: v })}
+              options={[{ value: "", label: "Select..." }, ...options.map((o) => ({ value: o.value, label: o.label }))]} />
+          );
+        }
+        return field.secret ? (
+          <FormField key={field.name} secret saved={saved} label={name} hint={field.help || undefined} disabled={busy}
+            onValueChange={(v) => setInputs({ ...inputs, [field.name]: v })} />
+        ) : (
+          <FormField key={field.name} label={name} hint={field.help || undefined} disabled={busy} autoComplete="off"
+            value={inputs[field.name] ?? ""} onValueChange={(v) => setInputs({ ...inputs, [field.name]: v })} />
         );
       })}
       {problems.length > 0 && (
-        <ul className="error conn-problems" role="alert">
+        <ul className="conn-problems" role="alert">
           {problems.map((p) => (
-            <li key={p}>{p}</li>
+            <li key={p} className="ui-field-error">{p}</li>
           ))}
         </ul>
       )}
-      <div className="paper-actions">
-        <button type="submit" disabled={busy}>
-          {busy ? "Saving..." : "Save"}
-        </button>
-        <button type="button" onClick={onCancel} disabled={busy}>
-          Cancel
-        </button>
+      <div className="ui-dialog-actions">
+        <Button onClick={onCancel} disabled={busy}>Cancel</Button>
+        <Button variant="primary" type="submit" busy={busy} busyLabel="Saving...">Save</Button>
       </div>
     </form>
   );

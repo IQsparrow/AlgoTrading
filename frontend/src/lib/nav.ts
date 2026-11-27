@@ -42,7 +42,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: "backtests",
     label: "Backtests",
     group: "build",
-    comingSoon: "Backtest results get their own screen. For now, run and read them in Strategies.",
+    comingSoon: "",
     ownerOnly: false,
   },
   { id: "deployments", label: "Deployments", group: "run", comingSoon: "", ownerOnly: false },

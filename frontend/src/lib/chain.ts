@@ -1,4 +1,5 @@
 import type { ChainRow, OptionChain } from "../api/types";
+import { compareDecimals, formatMoney, formatPercent } from "./format";
 import { LIVE_POLL_MS } from "./live";
 
 export type ChainMode = "asof" | "live";
@@ -37,13 +38,12 @@ export function groupByStrike(rows: ChainRow[], atmStrike: string): StrikeRow[] 
   return Array.from(byStrike.values()).sort((a, b) => Number(a.strike) - Number(b.strike));
 }
 
-/** A table cell: the value rounded for display, or "--" when there is none. Display only. */
+/** A table cell: the exact decimal grouped for display, or "--" when there is none. */
 export function cell(value: string | null | undefined, digits = 2): string {
   if (value === null || value === undefined || value === "") {
     return "--";
   }
-  const n = Number(value);
-  return Number.isFinite(n) ? n.toFixed(digits) : "--";
+  return formatMoney(value, digits);
 }
 
 /** IV is stored as a fraction (0.15); the table shows a percent. */
@@ -51,8 +51,7 @@ export function ivCell(value: string | null | undefined): string {
   if (value === null || value === undefined || value === "") {
     return "--";
   }
-  const n = Number(value);
-  return Number.isFinite(n) ? `${(n * 100).toFixed(1)}%` : "--";
+  return formatPercent(value, 1);
 }
 
 /** OI is a whole number of contracts; show it without decimals. */
@@ -101,4 +100,10 @@ export function defaultExpiry(expiries: string[], today: string): string {
     return "";
   }
   return expiries.find((day) => day >= today) ?? expiries[expiries.length - 1] ?? "";
+}
+
+/** A call is in the money below the spot, a put above it; the ATM strike is neither. */
+export function isItm(right: "CE" | "PE", strike: string, spot: string): boolean {
+  const order = compareDecimals(strike, spot);
+  return right === "CE" ? order === -1 : order === 1;
 }

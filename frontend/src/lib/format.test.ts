@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDelta, formatIstDate, formatIstTime, formatMoney, formatPercent } from "./format";
+import { compareDecimals, formatDelta, formatIstDate, formatIstTime, formatMoney, formatPercent } from "./format";
 
 describe("decimal string formatting", () => {
   it("groups large numbers without losing digits", () => {
@@ -42,5 +42,18 @@ describe("IST formatting", () => {
   it("rejects bad timestamps", () => {
     expect(formatIstDate("bad")).toBe("--");
     expect(formatIstTime("")).toBe("--");
+  });
+});
+describe("compareDecimals", () => {
+  it("compares exactly, including values beyond double precision", () => {
+    expect(compareDecimals("24000", "24000.000000")).toBe(0);
+    expect(compareDecimals("9007199254740993", "9007199254740992")).toBe(1);
+    expect(compareDecimals("-1.5", "-1.50001")).toBe(1);
+    expect(compareDecimals("0", "-0.0")).toBe(0);
+    expect(compareDecimals("1e2", "99.99")).toBe(1);
+  });
+  it("returns null for bad input", () => {
+    expect(compareDecimals("abc", "1")).toBeNull();
+    expect(compareDecimals("1", "")).toBeNull();
   });
 });

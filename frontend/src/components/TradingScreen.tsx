@@ -75,7 +75,7 @@ function fetchCandles(
   return apiRequest<CandleRow[]>(`/api/v1/candles?${params.toString()}`).then(displayBars);
 }
 
-export function TradingScreen() {
+export function TradingScreen({ role = null }: { role?: string | null }) {
   const [watchlistOpen, setWatchlistOpen] = useState(true);
   const [contextOpen, setContextOpen] = useState(false);
   const [instrument, setInstrument] = useState<Instrument | null>(null);
@@ -602,6 +602,7 @@ export function TradingScreen() {
 
         {instrumentId && (
           <IngestPanel
+            role={role}
             instrumentId={instrumentId}
             timeframe={timeframe}
             onIngested={() => {

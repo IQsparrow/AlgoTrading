@@ -71,6 +71,21 @@ export function sumDecimalStrings(values: string[]): string | null {
   return (total < 0n ? "-" : "") + (scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits);
 }
 
+/** -1, 0 or 1 comparing two decimal strings exactly; null when either is not a decimal. */
+export function compareDecimals(a: string, b: string): -1 | 0 | 1 | null {
+  const x = parseDecimal(a);
+  const y = parseDecimal(b);
+  if (x === null || y === null) return null;
+  const scale = Math.max(x.scale, y.scale, 0);
+  const units = (part: DecimalParts) => {
+    const n = BigInt(part.digits + "0".repeat(scale - part.scale));
+    return part.negative ? -n : n;
+  };
+  const left = units(x);
+  const right = units(y);
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function formatInstant(value: string, options: Intl.DateTimeFormatOptions): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "--" : new Intl.DateTimeFormat("en-GB", {

@@ -16,19 +16,30 @@ import {
   defaultExpiry,
   groupByStrike,
   ivCell,
+  isItm,
   ivSourceLabel,
   oiCell,
   rowNote,
   todayIst,
   type ChainMode,
+  type StrikeRow,
 } from "../lib/chain";
+import { formatMoney } from "../lib/format";
+import { formatAsOf } from "../lib/market";
+import { Badge } from "./ui/Badge";
+import { Banner } from "./ui/Banner";
+import { Button } from "./ui/Button";
+import { Drawer } from "./ui/Drawer";
+import { EmptyState } from "./ui/EmptyState";
+import { FormField } from "./ui/FormField";
+import { Tabs } from "./ui/Tabs";
 
 function message(error: unknown): string {
   return error instanceof ApiError || error instanceof Error ? error.message : "request failed";
 }
 
 /** Read-only option chain (D61): a fixed as-of snapshot, or the live chain polled every 3 s. */
-export function OptionChain() {
+export function OptionChain({ onUseInStrategy }: { onUseInStrategy?: (right: "CE" | "PE") => void }) {
   const [underlying, setUnderlying] = useState<string>(UNDERLYINGS[0]);
   const [mode, setMode] = useState<ChainMode>("asof");
   const [expiries, setExpiries] = useState<string[]>([]);
@@ -39,6 +50,9 @@ export function OptionChain() {
   const [asOf, setAsOf] = useState(todayIst());
   const [chain, setChain] = useState<OptionChainData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [empty, setEmpty] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,6 +61,8 @@ export function OptionChain() {
     setExpiryFor("");
     setChain(null);
     setError(null);
+    setEmpty(null);
+    setPicked(null);
     const load = mode === "live" ? listLiveExpiries : listSyntheticExpiries;
     load(underlying)
       .then((list) => {
@@ -59,7 +75,7 @@ export function OptionChain() {
         setExpiryFor(`${underlying}|${mode}`);
         setAsOf(defaultAsOf(first, todayIst()));
         if (list.expiries.length === 0) {
-          setError(
+          setEmpty(
             mode === "live"
               ? "No real option contracts are listed yet. Import the scrip master first."
               : "No expiries available.",
@@ -70,7 +86,7 @@ export function OptionChain() {
     return () => {
       cancelled = true;
     };
-  }, [underlying, mode]);
+  }, [underlying, mode, reload]);
 
   useEffect(() => {
     if (expiry === "" || expiryFor !== key) {
@@ -103,151 +119,143 @@ export function OptionChain() {
         window.clearInterval(timer);
       }
     };
-  }, [underlying, mode, expiry, asOf, expiryFor, key]);
+  }, [underlying, mode, expiry, asOf, expiryFor, key, reload]);
 
   const rows = useMemo(
     () => (chain === null ? [] : groupByStrike(chain.rows, chain.atm_strike)),
     [chain],
   );
 
+  const pickedRow = rows.find((r) => r.strike === picked) ?? null;
+  const loading = error === null && empty === null && chain === null;
+  const money = (value: string | null | undefined, digits = 2) => cell(value, digits);
+
   return (
-    <div className="paper">
-      <section className="paper-section">
-        <h2>Option chain</h2>
-        <div className="bt-form">
-          <label>
-            Underlying
-            <select
-              aria-label="Chain underlying"
-              value={underlying}
-              onChange={(e) => setUnderlying(e.target.value)}
-            >
-              {UNDERLYINGS.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Mode
-            <select
-              aria-label="Chain mode"
-              value={mode}
-              onChange={(e) => setMode(e.target.value as ChainMode)}
-            >
-              <option value="asof">As-of snapshot (synthetic)</option>
-              <option value="live">Live (stored real quotes, every 3 s)</option>
-            </select>
-          </label>
-          <label>
-            Expiry
-            <select
-              aria-label="Chain expiry"
-              value={expiry}
-              onChange={(e) => {
-                setExpiry(e.target.value);
-                setAsOf(defaultAsOf(e.target.value, todayIst()));
-              }}
-              disabled={expiries.length === 0}
-            >
-              {expiries.map((day) => (
-                <option key={day} value={day}>
-                  {day}
-                </option>
-              ))}
-            </select>
-          </label>
-          {mode === "asof" && (
-            <label>
-              As of
-              <input
-                aria-label="Chain as-of date"
-                type="date"
-                value={asOf}
-                max={expiry || undefined}
-                onChange={(e) => setAsOf(e.target.value)}
-              />
-            </label>
-          )}
+    <div className="chain-page">
+      <div className="deployment-page-head">
+        <div>
+          <h2>Option chain</h2>
+          <p className="ui-field-hint">Read only. Select a strike to see its Greeks.</p>
         </div>
-        {error !== null && (
-          <p role="alert" className="paper-tone-down">
-            {error}
-          </p>
-        )}
         {chain !== null && (
-          <>
-            <p className="chain-badges">
-              <span className="live-badge" aria-label="Data source">
-                {dataSourceLabel(chain.data_source)}
-              </span>
-              <span className="live-badge" aria-label="IV source">
-                IV {ivSourceLabel(chain)}
-              </span>
-              <span>
-                Spot {cell(chain.spot)} · as of {chain.as_of} · ATM {chain.atm_strike}
-              </span>
-            </p>
-            {chain.iv_source === "assumed" && (
-              <p className="muted small">
-                IV is an assumed placeholder, not a market value. {chain.caveat}
-              </p>
-            )}
-            <table className="bt-table chain-table" aria-label="Option chain">
+          <div className="chain-badges" aria-label="Chain labels">
+            <Badge variant={dataSourceLabel(chain.data_source) === "SYNTHETIC" ? "synthetic" : "real"}>{dataSourceLabel(chain.data_source)}</Badge>
+            <Badge variant={chain.iv_source === "assumed" ? "review" : "reviewed"}>IV {ivSourceLabel(chain)}</Badge>
+          </div>
+        )}
+      </div>
+
+      <div className="chain-controls">
+        <Tabs label="Underlying" value={underlying} onChange={setUnderlying} items={UNDERLYINGS.map((name) => ({ id: name, label: name }))} />
+        <Tabs label="Mode" value={mode} onChange={(id) => setMode(id as ChainMode)} items={[
+          { id: "asof", label: "As-of snapshot (synthetic)" },
+          { id: "live", label: "Live (stored real quotes, every 3 s)" },
+        ]} />
+        {expiries.length > 0 && (
+          <Tabs label="Expiry" value={expiry} items={expiries.map((day) => ({ id: day, label: day }))}
+            onChange={(day) => {
+              setExpiry(day);
+              setAsOf(defaultAsOf(day, todayIst()));
+            }} />
+        )}
+        {mode === "asof" && <FormField label="As of" type="date" value={asOf} max={expiry || undefined} onValueChange={setAsOf} />}
+      </div>
+
+      {error !== null && <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => setReload((n) => n + 1) }} />}
+      {empty !== null && <EmptyState message={empty} />}
+      {loading && <p className="ui-field-hint" role="status">Loading option chain...</p>}
+
+      {chain !== null && (
+        <>
+          <p className="chain-summary">
+            <span>Spot <strong className="ui-number">{money(chain.spot)}</strong></span>
+            <span>ATM <strong className="ui-number">{formatMoney(chain.atm_strike, 0)}</strong></span>
+            <span>As of {chain.as_of.includes("T") ? formatAsOf(chain.as_of) : chain.as_of}</span>
+          </p>
+          {chain.iv_source === "assumed" && (
+            <p className="ui-field-hint">IV is an assumed placeholder, not a market value. {chain.caveat}</p>
+          )}
+          <div className="ui-table-box ui-table-dense chain-box" role="region" aria-label="Option chain" tabIndex={0}>
+            <table className="ui-table chain-table">
+              <caption className="sr-only">Option chain</caption>
               <thead>
                 <tr>
-                  <th colSpan={6} className="chain-side">
-                    CALLS
-                  </th>
-                  <th />
-                  <th colSpan={6} className="chain-side">
-                    PUTS
-                  </th>
+                  <th colSpan={6} className="chain-side">CALLS</th>
+                  <th className="chain-strike" />
+                  <th colSpan={6} className="chain-side">PUTS</th>
                 </tr>
                 <tr>
-                  <th className="num">OI</th>
-                  <th className="num">IV</th>
-                  <th className="num">Delta</th>
-                  <th className="num">Bid</th>
-                  <th className="num">Ask</th>
-                  <th className="num">Premium</th>
-                  <th className="num">Strike</th>
-                  <th className="num">Premium</th>
-                  <th className="num">Bid</th>
-                  <th className="num">Ask</th>
-                  <th className="num">Delta</th>
-                  <th className="num">IV</th>
-                  <th className="num">OI</th>
+                  {["OI", "IV", "Delta", "Bid", "Ask", "Premium"].map((h) => <th key={`c${h}`} scope="col" className="ui-number">{h}</th>)}
+                  <th scope="col" className="ui-number chain-strike">Strike</th>
+                  {["Premium", "Bid", "Ask", "Delta", "IV", "OI"].map((h) => <th key={`p${h}`} scope="col" className="ui-number">{h}</th>)}
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
-                  <tr key={r.strike} className={r.isAtm ? "chain-atm" : undefined}>
-                    <td className="num">{oiCell(r.ce?.oi)}</td>
-                    <td className="num" title={rowNote(r.ce)}>
-                      {ivCell(r.ce?.iv)}
-                    </td>
-                    <td className="num">{cell(r.ce?.delta, 3)}</td>
-                    <td className="num">{cell(r.ce?.bid)}</td>
-                    <td className="num">{cell(r.ce?.ask)}</td>
-                    <td className="num">{cell(r.ce?.premium)}</td>
-                    <td className="num chain-strike">{Number(r.strike)}</td>
-                    <td className="num">{cell(r.pe?.premium)}</td>
-                    <td className="num">{cell(r.pe?.bid)}</td>
-                    <td className="num">{cell(r.pe?.ask)}</td>
-                    <td className="num">{cell(r.pe?.delta, 3)}</td>
-                    <td className="num" title={rowNote(r.pe)}>
-                      {ivCell(r.pe?.iv)}
-                    </td>
-                    <td className="num">{oiCell(r.pe?.oi)}</td>
-                  </tr>
-                ))}
+                {rows.map((r) => {
+                  const call = isItm("CE", r.strike, chain.spot) ? "ui-number chain-itm" : "ui-number";
+                  const put = isItm("PE", r.strike, chain.spot) ? "ui-number chain-itm" : "ui-number";
+                  return (
+                    <tr key={r.strike} className={`chain-row${r.isAtm ? " chain-atm" : ""}`} onClick={() => setPicked(r.strike)}>
+                      <td className={call}>{oiCell(r.ce?.oi)}</td>
+                      <td className={call} title={rowNote(r.ce)}>{ivCell(r.ce?.iv)}</td>
+                      <td className={call}>{money(r.ce?.delta, 3)}</td>
+                      <td className={call}>{money(r.ce?.bid)}</td>
+                      <td className={call}>{money(r.ce?.ask)}</td>
+                      <td className={call}>{money(r.ce?.premium)}</td>
+                      <td className="ui-number chain-strike">
+                        <button type="button" className="chain-strike-button" aria-label={`Strike ${formatMoney(r.strike, 0)} details`}
+                          onClick={(event) => { event.stopPropagation(); setPicked(r.strike); }}>
+                          {formatMoney(r.strike, 0)}
+                        </button>
+                        {r.isAtm && <Badge variant="status">ATM</Badge>}
+                      </td>
+                      <td className={put}>{money(r.pe?.premium)}</td>
+                      <td className={put}>{money(r.pe?.bid)}</td>
+                      <td className={put}>{money(r.pe?.ask)}</td>
+                      <td className={put}>{money(r.pe?.delta, 3)}</td>
+                      <td className={put} title={rowNote(r.pe)}>{ivCell(r.pe?.iv)}</td>
+                      <td className={put}>{oiCell(r.pe?.oi)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-          </>
-        )}
-      </section>
+          </div>
+        </>
+      )}
+
+      <Drawer open={pickedRow !== null} title={pickedRow ? `${underlying} ${expiry} ${formatMoney(pickedRow.strike, 0)}` : "Strike"} onClose={() => setPicked(null)}>
+        {pickedRow && <StrikeDetail row={pickedRow} onUse={onUseInStrategy} />}
+      </Drawer>
+    </div>
+  );
+}
+
+function StrikeDetail({ row, onUse }: { row: StrikeRow; onUse?: (right: "CE" | "PE") => void }) {
+  return (
+    <div className="chain-detail">
+      {([["CE", row.ce], ["PE", row.pe]] as const).map(([right, side]) => (
+        <section key={right} className="ui-card" aria-label={`${right} detail`}>
+          <div className="deployment-page-head">
+            <h3>{right === "CE" ? "Call (CE)" : "Put (PE)"}</h3>
+            <Button onClick={() => onUse?.(right)} disabled={!onUse || side === null}>Use {right} in strategy</Button>
+          </div>
+          {side === null ? (
+            <p className="ui-field-hint">No {right} contract at this strike.</p>
+          ) : (
+            <dl className="chain-greeks">
+              {[
+                ["Premium", cell(side.premium)], ["Bid", cell(side.bid)], ["Ask", cell(side.ask)], ["IV", ivCell(side.iv)],
+                ["Delta", cell(side.delta, 4)], ["Gamma", cell(side.gamma, 6)], ["Theta", cell(side.theta, 4)], ["Vega", cell(side.vega, 4)],
+                ["OI", oiCell(side.oi)],
+              ].map(([label, value]) => (
+                <div key={label}><dt>{label}</dt><dd className="ui-number">{value}</dd></div>
+              ))}
+            </dl>
+          )}
+          {side !== null && rowNote(side) !== "" && <p className="ui-field-hint">{rowNote(side)}</p>}
+        </section>
+      ))}
     </div>
   );
 }

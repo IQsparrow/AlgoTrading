@@ -582,129 +582,6 @@ input[type="date"] {
   border-color: var(--warn);
 }
 
-/* Backtest panel (inside Strategy Studio) */
-
-.bt {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.bt-form {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.bt-form label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.bt-error {
-  margin: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--down);
-  border-radius: 6px;
-  color: var(--down);
-}
-
-.bt-match {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.bt-match[data-match="IDENTICAL"] {
-  color: var(--up);
-}
-
-.bt-match[data-match="DIFFERENT"] {
-  color: var(--down);
-}
-
-.bt-result {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.bt-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.bt-summary code {
-  word-break: break-all;
-}
-
-.bt-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 8px;
-}
-
-.bt-card {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--panel-2);
-}
-
-.bt-card-label {
-  font-size: 11px;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.bt-card-value {
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-}
-
-.bt-chart {
-  width: 100%;
-  height: 220px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.bt-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.bt-table th,
-.bt-table td {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-}
-
-.bt-table .num {
-  text-align: right;
-}
-
-.bt-total td {
-  font-weight: 600;
-}
-
-.bt-trades {
-  overflow-x: auto;
-}
-
 .paper {
   display: flex;
   flex-direction: column;
@@ -754,16 +631,6 @@ input[type="date"] {
 }
 
 /* Live paper (1b-d): badge, reconnect banner, and the status list. */
-.live-badge {
-  margin-left: 0.5rem;
-  padding: 0 0.4rem;
-  border-radius: 4px;
-  background: var(--selected);
-  color: var(--text);
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
 .live-banner {
   padding: 0.5rem 0.75rem;
   border-left: 4px solid var(--warn);
@@ -1940,3 +1807,37 @@ body {
   .studio-pair, .studio-rule { grid-template-columns: minmax(0, 1fr); }
   .studio-actions .ui-button { flex: 1; }
 }
+
+/* UI-03d: backtests, chain, summary, alerts, connections */
+.bt, .backtests-page, .chain-page, .summary-page, .connections-page { display: grid; gap: 16px; min-width: 0; }
+.bt-inputs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.backtests-page > .ui-field { max-width: 360px; }
+.bt-actions, .bt-badges, .summary-filters, .connections-actions, .connections-head-actions, .alerts-action { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.summary-filters { align-items: end; }
+.bt-result { display: grid; gap: 16px; min-width: 0; }
+.bt-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.bt-card-block { display: grid; gap: 8px; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.bt-card-block h3 { margin: 0; font-size: 14px; }
+.bt-chart { width: 100%; height: 240px; }
+.chain-controls { display: grid; gap: 12px; min-width: 0; }
+.chain-summary { display: flex; flex-wrap: wrap; gap: 16px; margin: 0; color: var(--text-2); }
+.chain-box { max-height: 70vh; }
+.chain-table { min-width: 900px; }
+.chain-table .chain-side { text-align: center; letter-spacing: 0.08em; }
+.chain-table .chain-strike { position: sticky; left: 0; z-index: 1; background: var(--surface-2); text-align: center; white-space: nowrap; }
+.chain-table thead .chain-strike { z-index: 3; }
+.chain-table td.chain-itm { background: var(--surface-2); }
+.chain-table .chain-atm td { background: var(--warn-bg); font-weight: 600; }
+.chain-row { cursor: pointer; }
+.chain-strike-button { min-height: 0; padding: 0 4px; border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 600; }
+.chain-detail { display: grid; gap: 16px; }
+.chain-greeks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 16px; margin: 0; }
+.chain-greeks dt { color: var(--text-2); font-size: 12px; }
+.chain-greeks dd { margin: 0; }
+.chain-badges { display: flex; gap: 8px; }
+.conn-card .conn-meta { display: grid; gap: 4px; }
+.alerts-card { display: grid; gap: 12px; }
+@media (max-width: 1100px) { .bt-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bt-pair { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .bt-inputs { grid-template-columns: minmax(0, 1fr); } .chain-greeks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ui-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.bt-error { margin: 0; color: var(--down); font-size: 12px; }

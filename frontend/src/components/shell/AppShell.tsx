@@ -17,6 +17,7 @@ import {
 } from "../../lib/nav";
 import { errorText } from "../../lib/connections";
 import { killSwitchConfirm, selectBanners, type Banner } from "../../lib/shell";
+import { BacktestsScreen } from "../BacktestsScreen";
 import { AlertsPanel } from "../AlertsPanel";
 import { Connections } from "../Connections";
 import { DailySummary } from "../DailySummary";
@@ -30,6 +31,8 @@ import { Placeholder } from "./Placeholder";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 
+type BacktestTarget = { strategyId: string; versionId: string };
+
 const RATES_DISMISSED_KEY = "algo.ratesBannerDismissed";
 const MARKET_POLL_MS = 60_000;
 
@@ -38,31 +41,45 @@ function Screen({
   role,
   feed,
   rates,
+  backtestTarget,
+  optionHint,
   onCalendarSaved,
+  onOpen,
+  onOpenBacktests,
+  onUseInStrategy,
+  onOptionHintUsed,
 }: {
   view: ViewId;
   role: string | null;
   feed: LiveStatus | null;
   rates: RatesMeta | null;
+  backtestTarget: BacktestTarget | null;
+  optionHint: "CE" | "PE" | null;
   onCalendarSaved: () => void;
+  onOpen: (next: ViewId) => void;
+  onOpenBacktests: (pick: BacktestTarget) => void;
+  onUseInStrategy: (right: "CE" | "PE") => void;
+  onOptionHintUsed: () => void;
 }) {
   switch (view) {
     case "chart":
-      return <TradingScreen />;
+      return <TradingScreen role={role} />;
     case "chain":
-      return <OptionChain />;
+      return <OptionChain onUseInStrategy={onUseInStrategy} />;
     case "strategies":
-      return <StrategyStudio />;
+      return <StrategyStudio onOpenBacktests={onOpenBacktests} optionHint={optionHint} onOptionHintUsed={onOptionHintUsed} />;
+    case "backtests":
+      return <BacktestsScreen target={backtestTarget} onDeploy={() => onOpen("deployments")} />;
     case "deployments":
       return <PaperPanel role={role} feed={feed} rates={rates} />;
     case "summary":
       return <DailySummary />;
     case "connections":
-      return <Connections />;
+      return <Connections role={role} />;
     case "alerts":
       return (
         <div className="paper">
-          <AlertsPanel />
+          <AlertsPanel role={role} />
           <MarketCalendar role={role} onSaved={onCalendarSaved} />
         </div>
       );
@@ -86,6 +103,8 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   const [ratesDismissed, setRatesDismissed] = useState(
     () => window.sessionStorage.getItem(RATES_DISMISSED_KEY) === "1",
   );
+  const [backtestTarget, setBacktestTarget] = useState<BacktestTarget | null>(null);
+  const [optionHint, setOptionHint] = useState<"CE" | "PE" | null>(null);
   const [market, setMarket] = useState<MarketStatus | null>(null);
   const [marketFailed, setMarketFailed] = useState(false);
 
@@ -231,7 +250,25 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
           </p>
         )}
         <main className="shell-content">
-          <Screen view={activeView} role={role} feed={status} rates={rates} onCalendarSaved={refreshMarket} />
+          <Screen
+            view={activeView}
+            role={role}
+            feed={status}
+            rates={rates}
+            backtestTarget={backtestTarget}
+            optionHint={optionHint}
+            onCalendarSaved={refreshMarket}
+            onOpen={open}
+            onOpenBacktests={(pick) => {
+              setBacktestTarget(pick);
+              open("backtests");
+            }}
+            onUseInStrategy={(right) => {
+              setOptionHint(right);
+              open("strategies");
+            }}
+            onOptionHintUsed={() => setOptionHint(null)}
+          />
         </main>
       </div>
     </div>

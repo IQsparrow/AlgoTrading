@@ -7,6 +7,7 @@ import {
   defaultAsOf,
   defaultExpiry,
   groupByStrike,
+  isItm,
   ivCell,
   ivSourceLabel,
   oiCell,
@@ -79,7 +80,8 @@ describe("cells", () => {
   it("rounds for display", () => {
     expect(cell("105.1100")).toBe("105.11");
     expect(cell("0.503", 3)).toBe("0.503");
-    expect(oiCell("125000")).toBe("125000");
+    expect(oiCell("125000")).toBe("125,000");
+    expect(cell("24123.4567")).toBe("24,123.46");
   });
 
   it("shows IV as a percent", () => {
@@ -143,5 +145,21 @@ describe("dates", () => {
     expect(defaultExpiry(days, "2026-11-26")).toBe("2026-11-26");
     expect(defaultExpiry(days, "2027-01-01")).toBe("2026-12-10");
     expect(defaultExpiry([], "2026-11-27")).toBe("");
+  });
+});
+
+describe("isItm", () => {
+  it("puts calls in the money below the spot and puts above it", () => {
+    expect(isItm("CE", "23900", "24012.5")).toBe(true);
+    expect(isItm("CE", "24100", "24012.5")).toBe(false);
+    expect(isItm("PE", "24100", "24012.5")).toBe(true);
+    expect(isItm("PE", "23900", "24012.5")).toBe(false);
+  });
+  it("treats a strike equal to the spot, however written, as at the money", () => {
+    expect(isItm("CE", "24000", "24000.000000")).toBe(false);
+    expect(isItm("PE", "24000", "24000.000000")).toBe(false);
+  });
+  it("is false when a value is not a number", () => {
+    expect(isItm("CE", "abc", "24000")).toBe(false);
   });
 });

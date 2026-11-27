@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { apiRequest, errorMessage } from "../api/client";
 import type { IngestJob, Timeframe } from "../api/types";
 import { istDateEndIso, istDateStartIso } from "../lib/candles";
+import { ownerGate } from "../lib/shell";
 
 const INGEST_FROM = "2000-01-01";
 const INGEST_TO = "2099-12-31";
@@ -10,9 +11,12 @@ interface Props {
   instrumentId: string;
   timeframe: Timeframe;
   onIngested: () => void;
+  /** Importing bars writes server data, so it is owner only. */
+  role?: string | null;
 }
 
-export function IngestPanel({ instrumentId, timeframe, onIngested }: Props) {
+export function IngestPanel({ instrumentId, timeframe, onIngested, role = null }: Props) {
+  const gate = ownerGate(role);
   const [from, setFrom] = useState(INGEST_FROM);
   const [to, setTo] = useState(INGEST_TO);
   const [busy, setBusy] = useState(false);
@@ -59,9 +63,10 @@ export function IngestPanel({ instrumentId, timeframe, onIngested }: Props) {
         <label>
           To <input type="date" value={to} onChange={(e) => setTo(e.target.value)} required />
         </label>
-        <button type="submit" disabled={busy || !instrumentId}>
+        <button type="submit" disabled={gate.disabled || busy || !instrumentId} title={gate.hint ?? undefined}>
           {busy ? "Importing..." : `Import ${timeframe} CSV`}
         </button>
+        {gate.hint !== null && <span className="small">{gate.hint}</span>}
         <span className="muted small">
           A synthetic series is provisioned automatically. CSV rows are added only at timestamps that
           have no candle yet.

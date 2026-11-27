@@ -30,12 +30,21 @@ import {
   type Tone,
 } from "../lib/connections";
 import { formatAsOf } from "../lib/market";
+import { ownerGate } from "../lib/shell";
 import { ConnectionForm } from "./ConnectionForm";
+import { Badge } from "./ui/Badge";
+import { Banner } from "./ui/Banner";
+import { Button } from "./ui/Button";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { Drawer } from "./ui/Drawer";
+import { EmptyState } from "./ui/EmptyState";
 
 type Editing = { kind: "add" } | { kind: "edit"; id: string } | null;
 
 /** Connections (A-01/A-02): saved broker connections, one live at a time. Secrets are write-only. */
-export function Connections() {
+export function Connections({ role = null }: { role?: string | null }) {
+  const gate = ownerGate(role);
+  const [deleting, setDeleting] = useState<BrokerConnection | null>(null);
   const [brokers, setBrokers] = useState<BrokerInfo[]>([]);
   const [connections, setConnections] = useState<BrokerConnection[] | null>(null);
   const [status, setStatus] = useState<LiveStatus | null>(null);
@@ -125,15 +134,12 @@ export function Connections() {
       window.location.assign(url);
     });
 
-  const onDelete = (c: BrokerConnection) => {
-    if (!window.confirm(`Delete connection "${c.label}"? Its saved keys are removed.`)) {
-      return;
-    }
-    return act(c.id, async () => {
+  const onDelete = (c: BrokerConnection) =>
+    act(c.id, async () => {
       await deleteConnection(c.id);
       await reload();
+      setDeleting(null);
     });
-  };
 
   const onDisconnect = () =>
     act("session", async () => {
@@ -149,52 +155,41 @@ export function Connections() {
   const banner = restartBanner(status);
   const editingConnection =
     editing?.kind === "edit" ? (connections?.find((c) => c.id === editing.id) ?? null) : null;
+  const formOpen = editing !== null && brokers.length > 0 && (editing.kind === "add" || editingConnection !== null);
 
   return (
-    <div className="paper">
-      <div className="paper-head">
-        <h2>
-          Connections <span className="pill paper">PAPER</span>
-        </h2>
-        <button
-          type="button"
-          onClick={() => setEditing({ kind: "add" })}
-          disabled={editing !== null || brokers.length === 0}
-        >
-          Add broker
-        </button>
+    <div className="connections-page">
+      <div className="deployment-page-head">
+        <div>
+          <h2>Connections</h2>
+          <p className="ui-field-hint">
+            Keys are saved encrypted and are never shown again. Only one connection is live at a time. These connections give market
+            data only; no orders are sent.
+          </p>
+        </div>
+        <div className="connections-head-actions">
+          <Badge variant="paper">PAPER</Badge>
+          <Button variant="primary" onClick={() => setEditing({ kind: "add" })} disabled={brokers.length === 0}>
+            Add broker
+          </Button>
+        </div>
       </div>
-      <p className="muted small">
-        Keys are saved encrypted and are never shown again. Only one connection is live at a time.
-        These connections give market data only; no orders are sent.
-      </p>
-      {notice !== null && <p role="status">{notice}</p>}
-      {banner !== null && (
-        <p className="live-banner" role="alert">
-          {banner}
-        </p>
-      )}
-      {error !== "" && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+      {notice !== null && <Banner tone="info" text={notice} />}
+      {banner !== null && <Banner tone="warn" text={banner} />}
+      {error !== "" && <Banner tone="danger" text={error} />}
 
       {status !== null && (
-        <section className="paper-section" aria-label="Live session">
-          <div className="paper-head">
+        <section className="ui-card" aria-label="Live session">
+          <div className="deployment-page-head">
             <h3>Live session{status.broker_id ? ` (${status.broker_id})` : ""}</h3>
-            <div className="paper-actions">
-              <button
-                type="button"
-                onClick={() => void onDisconnect()}
-                disabled={!status.session.connected || busyId === "session"}
-              >
+            <div className="connections-actions">
+              <Button onClick={() => void onDisconnect()} disabled={gate.disabled || !status.session.connected || busyId === "session"} title={gate.hint ?? undefined}>
                 Disconnect
-              </button>
-              <button type="button" onClick={() => void onDiagnostics()} disabled={busyId === "diagnostics"}>
+              </Button>
+              <Button onClick={() => void onDiagnostics()} disabled={gate.disabled} busy={busyId === "diagnostics"} title={gate.hint ?? undefined}>
                 Diagnostics
-              </button>
+              </Button>
+              {gate.hint !== null && <span className="ui-field-hint">{gate.hint}</span>}
             </div>
           </div>
           <dl className="live-status">
@@ -210,20 +205,9 @@ export function Connections() {
         </section>
       )}
 
-      {editing !== null && brokers.length > 0 && (editing.kind === "add" || editingConnection !== null) && (
-        <ConnectionForm
-          key={editing.kind === "edit" ? editing.id : "add"}
-          brokers={brokers}
-          connection={editingConnection}
-          onCreate={onCreate}
-          onUpdate={onUpdate}
-          onCancel={() => setEditing(null)}
-        />
-      )}
-
-      {connections === null && <p className="muted">Loading connections...</p>}
+      {connections === null && error === "" && <p className="ui-field-hint" role="status">Loading connections...</p>}
       {connections !== null && connections.length === 0 && (
-        <p className="muted">No broker is connected yet. Add one to get live market data.</p>
+        <EmptyState message="No broker is connected yet. Add one to get live market data." action={brokers.length > 0 ? { label: "Add broker", onClick: () => setEditing({ kind: "add" }) } : undefined} />
       )}
       <ul className="conn-list">
         {(connections ?? []).map((c) => {
@@ -231,54 +215,39 @@ export function Connections() {
           const result = results[c.id];
           const busy = busyId === c.id;
           return (
-            <li key={c.id} className="paper-section conn-card">
-              <div className="paper-head">
+            <li key={c.id} className="ui-card conn-card">
+              <div className="deployment-page-head">
                 <h3>
-                  {c.label} <span className="muted small">{c.broker_name}</span>
-                  {c.is_live && (
-                    <span className="live-badge">
-                      LIVE{c.live_since ? ` since ${formatAsOf(c.live_since)}` : ""}
-                    </span>
-                  )}
+                  {c.label} <span className="ui-field-hint">{c.broker_name}</span>{" "}
+                  {c.is_live && <Badge variant="live-paper">LIVE{c.live_since ? ` since ${formatAsOf(c.live_since)}` : ""}</Badge>}
                 </h3>
-                <div className="paper-actions">
-                  <button type="button" onClick={() => void onTest(c)} disabled={busy}>
-                    Test
-                  </button>
-                  <button type="button" onClick={() => void onSetLive(c, !c.is_live)} disabled={busy}>
+                <div className="connections-actions">
+                  <Button onClick={() => void onTest(c)} disabled={busy}>Test</Button>
+                  <Button onClick={() => void onSetLive(c, !c.is_live)} disabled={busy || gate.disabled} title={gate.hint ?? undefined}>
                     {c.is_live ? "Stop live" : "Set live"}
-                  </button>
+                  </Button>
                   {canConnect(c, broker) && (
-                    <button type="button" onClick={() => void onConnect(c)} disabled={busy}>
+                    <Button onClick={() => void onConnect(c)} disabled={busy || gate.disabled} title={gate.hint ?? undefined}>
                       Connect
-                    </button>
+                    </Button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setEditing({ kind: "edit", id: c.id })}
-                    disabled={busy || editing !== null}
-                  >
-                    Edit
-                  </button>
-                  <button type="button" onClick={() => void onDelete(c)} disabled={busy}>
-                    Delete
-                  </button>
+                  <Button onClick={() => setEditing({ kind: "edit", id: c.id })} disabled={busy}>Edit</Button>
+                  <Button variant="danger" onClick={() => setDeleting(c)} disabled={busy}>Delete</Button>
+                  {gate.hint !== null && <span className="ui-field-hint">{gate.hint}</span>}
                 </div>
               </div>
               {broker !== undefined && (
                 <div className="conn-meta">
                   <div className="chip-row">
                     {broker.capabilities.map((cap) => (
-                      <span key={cap} className="pill data">
-                        {cap}
-                      </span>
+                      <Badge key={cap} variant="status">{cap}</Badge>
                     ))}
                   </div>
-                  <p className="muted small">
+                  <p className="ui-field-hint">
                     Data cost: {broker.data_cost}
                     {broker.daily_login ? " · Log in every trading day." : ""}
                   </p>
-                  {broker.notes !== "" && <p className="muted small">{broker.notes}</p>}
+                  {broker.notes !== "" && <p className="ui-field-hint">{broker.notes}</p>}
                 </div>
               )}
               {configRows(broker, c).length > 0 && (
@@ -291,17 +260,35 @@ export function Connections() {
                   ))}
                 </dl>
               )}
-              <p className={c.secrets_readable ? "muted small" : "error small"}>{secretsLine(c)}</p>
-              <p className="muted small">{lastCheckLine(c)}</p>
-              {result !== undefined && (
-                <p role="status" className={result.tone === "error" ? "error" : undefined}>
-                  {result.text}
-                </p>
-              )}
+              {c.secrets_readable ? <p className="ui-field-hint">{secretsLine(c)}</p> : <Banner tone="danger" text={secretsLine(c)} />}
+              <p className="ui-field-hint">{lastCheckLine(c)}</p>
+              {result !== undefined && <Banner tone={result.tone === "error" ? "danger" : "info"} text={result.text} />}
             </li>
           );
         })}
       </ul>
+
+      <Drawer open={formOpen} title={editing?.kind === "edit" ? `Edit ${editingConnection?.label ?? "connection"}` : "Add a broker"} onClose={() => setEditing(null)}>
+        {formOpen && editing !== null && (
+          <ConnectionForm
+            key={editing.kind === "edit" ? editing.id : "add"}
+            brokers={brokers}
+            connection={editingConnection}
+            onCreate={onCreate}
+            onUpdate={onUpdate}
+            onCancel={() => setEditing(null)}
+          />
+        )}
+      </Drawer>
+      <ConfirmDialog
+        open={deleting !== null}
+        title="Delete connection"
+        consequence={`Delete connection "${deleting?.label ?? ""}"? Its saved keys are removed.`}
+        confirmLabel="Delete"
+        busy={deleting !== null && busyId === deleting.id}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => deleting !== null && void onDelete(deleting)}
+      />
     </div>
   );
 }

@@ -3,28 +3,34 @@ import { createChart, type UTCTimestamp } from "lightweight-charts";
 import { apiRequest, errorMessage } from "../api/client";
 import { createBacktest, getBacktestReport, getBacktestTrades } from "../api/backtests";
 import type { BacktestRequest } from "../api/backtests";
-import type {
-  BacktestReport,
-  BacktestRun,
-  BacktestTrade,
-  Instrument,
-  StrategyVersion,
-} from "../api/types";
+import type { BacktestReport, BacktestRun, BacktestTrade, Instrument, StrategyVersion } from "../api/types";
 import { formatIst, isIntraday } from "../lib/candles";
 import {
-  HEADLINE_METRICS,
-  costRows,
   costModelFor,
+  costRows,
   epochSeconds,
   equitySeries,
-  formatMetric,
+  exitsByReason,
   istRange,
   ivNote,
+  rateBadges,
   resultMatch,
 } from "../lib/backtest";
 import type { ResultMatch } from "../lib/backtest";
-import { InstrumentPicker } from "./InstrumentPicker";
+import { dataSourceLabel } from "../lib/chain";
+import { formatPercent } from "../lib/format";
 import { instrumentsUrl } from "../lib/market";
+import { cssColor } from "../lib/theme";
+import { InstrumentPicker } from "./InstrumentPicker";
+import { Badge } from "./ui/Badge";
+import { Banner } from "./ui/Banner";
+import { Button } from "./ui/Button";
+import { DataTable } from "./ui/DataTable";
+import { EmptyState } from "./ui/EmptyState";
+import { FormField } from "./ui/FormField";
+import { KpiCard } from "./ui/KpiCard";
+import { Delta, Money } from "./ui/Money";
+import { SelectField } from "./ui/SelectField";
 
 const DEFAULT_SYMBOL = "NIFTY 50";
 const DEFAULT_CAPITAL = "100000";
@@ -35,10 +41,14 @@ interface Result {
   run: BacktestRun;
   report: BacktestReport;
   trades: BacktestTrade[];
+  instrument: Instrument | null;
 }
 
 interface Props {
   versions: StrategyVersion[];
+  /** The version to select first, for example the one just opened in Strategies. */
+  initialVersionId?: string;
+  onDeploy?: () => void;
 }
 
 function latestVersion(versions: StrategyVersion[]): StrategyVersion | null {
@@ -48,12 +58,22 @@ function latestVersion(versions: StrategyVersion[]): StrategyVersion | null {
   );
 }
 
-/** Backtest runner and report: inputs, metrics, itemized costs, trades, equity curve, and rerun comparison. */
-export function BacktestPanel({ versions }: Props) {
+function metric(run: BacktestRun, key: string): string | null {
+  const value = run.metrics[key];
+  return value === null || value === undefined || value === "" ? null : String(value);
+}
+
+/** "n/a" when the run does not define the figure (for example no losing trades). */
+function orNa(value: string | null, render: (v: string) => React.ReactNode): React.ReactNode {
+  return value === null ? <span className="ui-number">n/a</span> : render(value);
+}
+
+/** Backtest runner and report: KPIs, equity curve, itemized costs, exits by reason and trades. */
+export function BacktestPanel({ versions, initialVersionId = "", onDeploy }: Props) {
   const [instrument, setInstrument] = useState<Instrument | null>(null);
   const [contractMode, setContractMode] = useState("specific");
   const [lots, setLots] = useState("");
-  const [versionId, setVersionId] = useState("");
+  const [versionId, setVersionId] = useState(initialVersionId);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [capital, setCapital] = useState(DEFAULT_CAPITAL);
@@ -68,70 +88,52 @@ export function BacktestPanel({ versions }: Props) {
     let active = true;
     apiRequest<Instrument[]>(instrumentsUrl(DEFAULT_SYMBOL, "ALL"))
       .then((list) => {
-        if (!active) {
-          return;
-        }
         const pick = list.find((i) => i.symbol === DEFAULT_SYMBOL) ?? list[0];
-        if (pick) {
-          setInstrument(pick);
-        }
+        if (active && pick) setInstrument(pick);
       })
-      .catch((err: unknown) => {
-        if (active) {
-          setError(errorMessage(err));
-        }
-      });
+      .catch((err: unknown) => active && setError(errorMessage(err)));
     return () => {
       active = false;
     };
   }, []);
 
-  // Default to the newest saved version; keep the current choice while it still exists.
+  // Keep the current choice while it still exists; otherwise take the newest saved version.
   useEffect(() => {
     if (!versions.some((v) => v.id === versionId)) {
-      setVersionId(latestVersion(versions)?.id ?? "");
+      setVersionId(versions.some((v) => v.id === initialVersionId) ? initialVersionId : (latestVersion(versions)?.id ?? ""));
     }
-  }, [versions, versionId]);
+  }, [versions, versionId, initialVersionId]);
 
-  // Equity chart is rebuilt for each result and removed on change or unmount.
   useEffect(() => {
     const el = chartHost.current;
-    if (!el || !result) {
-      return;
-    }
+    if (!el || !result) return;
     const chart = createChart(el, {
       width: el.clientWidth,
-      height: 220,
-      layout: { background: { color: "#0d1117" }, textColor: "#8b949e", fontSize: 12 },
-      grid: { vertLines: { color: "#161b22" }, horzLines: { color: "#161b22" } },
-      rightPriceScale: { borderColor: "#21262d" },
-      timeScale: { borderColor: "#21262d", timeVisible: true },
+      height: 240,
+      layout: { background: { color: cssColor("--surface") }, textColor: cssColor("--text-2"), fontSize: 12, fontFamily: "IBM Plex Mono" },
+      grid: { vertLines: { color: cssColor("--border") }, horzLines: { color: cssColor("--border") } },
+      rightPriceScale: { borderColor: cssColor("--border") },
+      timeScale: { borderColor: cssColor("--border"), timeVisible: true },
     });
-    const series = chart.addLineSeries({ color: "#58a6ff", lineWidth: 2 });
-    series.setData(
-      equitySeries(result.report.equity_curve).map((p) => ({
-        time: p.time as UTCTimestamp,
-        value: p.value,
-      })),
-    );
+    const series = chart.addLineSeries({ color: cssColor("--accent"), lineWidth: 2 });
+    series.setData(equitySeries(result.report.equity_curve).map((p) => ({ time: p.time as UTCTimestamp, value: p.value })));
     chart.timeScale().fitContent();
-    return () => chart.remove();
+    const observer = new ResizeObserver(() => chart.applyOptions({ width: el.clientWidth }));
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      chart.remove();
+    };
   }, [result]);
 
-  /** Returns the request, or a user-facing message when an input is missing or invalid. */
   const buildRequest = (): BacktestRequest | string => {
-    if (!versionId) {
-      return "Save a strategy version first";
-    }
-    if (!instrument) {
-      return "Select an instrument";
-    }
+    if (!versionId) return "Save a strategy version first.";
+    if (!instrument) return "Select an instrument.";
     const range = istRange(fromDate, toDate);
-    if (!range.ok) {
-      return range.error;
-    }
+    if (!range.ok) return range.error;
     const hasOption = Boolean(versions.find((v) => v.id === versionId)?.dsl_json.option);
     const parsedLots = lots.trim();
+    if (parsedLots && !/^[1-9]\d*$/.test(parsedLots)) return "Lots must be a positive whole number.";
     return {
       strategy_version_id: versionId,
       instrument_id: instrument.id,
@@ -150,11 +152,8 @@ export function BacktestPanel({ versions }: Props) {
     setError("");
     try {
       const run = await createBacktest(request);
-      const [report, trades] = await Promise.all([
-        getBacktestReport(run.id),
-        getBacktestTrades(run.id),
-      ]);
-      setResult({ request, run, report, trades });
+      const [report, trades] = await Promise.all([getBacktestReport(run.id), getBacktestTrades(run.id)]);
+      setResult({ request, run, report, trades, instrument: instrument?.id === run.instrument_id ? instrument : null });
       setMatch(previous ? resultMatch(previous.run.result_sha256, run.result_sha256) : null);
     } catch (err) {
       setError(errorMessage(err));
@@ -172,176 +171,105 @@ export function BacktestPanel({ versions }: Props) {
     void execute(request, null);
   };
 
-  const onRerun = () => {
-    if (result) {
-      void execute(result.request, result);
-    }
-  };
-
-  const ready = versionId !== "" && instrument !== null;
-  const symbolFor = (id: string) => (instrument?.id === id ? instrument.symbol : id);
+  const run = result?.run;
+  const badges = run ? rateBadges(run.cost_model) : null;
+  const source = result?.instrument?.data_source;
+  const intraday = run ? isIntraday(run.timeframe) : false;
+  const symbol = result?.instrument?.symbol ?? "Instrument unavailable";
+  const note = run ? ivNote(run.cost_model.model_id) : null;
 
   return (
     <div className="bt">
-      <div className="bt-form">
-        <label>
-          Strategy version
-          <select
-            aria-label="Strategy version"
-            value={versionId}
-            onChange={(e) => setVersionId(e.target.value)}
-            disabled={versions.length === 0}
-          >
-            {versions.length === 0 && <option value="">(save a version first)</option>}
-            {versions.map((v) => (
-              <option key={v.id} value={v.id}>
-                v{v.version_int}
-              </option>
-            ))}
-          </select>
-        </label>
-        <InstrumentPicker label="Instrument" selected={instrument} onSelect={setInstrument} />
-        <label>
-          Contract
-          <select aria-label="Contract mode" value={contractMode} onChange={(e) => setContractMode(e.target.value)}>
-            <option value="specific">specific</option>
-            <option value="continuous">continuous</option>
-          </select>
-        </label>
-        <label>
-          Lots
-          <input aria-label="Lots" value={lots} onChange={(e) => setLots(e.target.value)} placeholder="optional" />
-        </label>
-        <label>
-          From (IST)
-          <input type="date" aria-label="From date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-        </label>
-        <label>
-          To (IST)
-          <input type="date" aria-label="To date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
-        </label>
-        <label>
-          Initial capital
-          <input aria-label="Initial capital" value={capital} onChange={(e) => setCapital(e.target.value)} />
-        </label>
-        <label>
-          Slippage (bps)
-          <input aria-label="Slippage bps" value={slippage} onChange={(e) => setSlippage(e.target.value)} />
-        </label>
-      </div>
-
-      <div className="studio-row">
-        <button type="button" onClick={onRun} disabled={busy || !ready}>
-          {busy ? "Running..." : "Run backtest"}
-        </button>
-        {result && (
-          <button type="button" onClick={onRerun} disabled={busy}>
-            Re-run and compare
-          </button>
-        )}
+      <section className="bt-inputs" aria-label="Backtest inputs">
+        <SelectField label="Strategy version" value={versionId} onValueChange={setVersionId} disabled={versions.length === 0 || busy}
+          options={versions.length === 0 ? [{ value: "", label: "Save a version first" }] : versions.map((v) => ({ value: v.id, label: `v${v.version_int}` }))} />
+        <InstrumentPicker label="Instrument" selected={instrument} onSelect={setInstrument} disabled={busy} />
+        <SelectField label="Contract mode" value={contractMode} onValueChange={setContractMode} disabled={busy}
+          options={[{ value: "specific" }, { value: "continuous" }]} />
+        <FormField label="Lots" value={lots} onValueChange={setLots} hint="Optional" disabled={busy} />
+        <FormField label="From date" type="date" value={fromDate} onValueChange={setFromDate} hint="IST" disabled={busy} />
+        <FormField label="To date" type="date" value={toDate} onValueChange={setToDate} hint="IST" disabled={busy} />
+        <FormField label="Initial capital" value={capital} onValueChange={setCapital} disabled={busy} />
+        <FormField label="Slippage bps" value={slippage} onValueChange={setSlippage} disabled={busy} />
+      </section>
+      <div className="bt-actions">
+        <Button variant="primary" onClick={onRun} busy={busy} busyLabel="Running..." disabled={versionId === "" || instrument === null}>Run backtest</Button>
+        {result && <Button onClick={() => void execute(result.request, result)} disabled={busy}>Re-run and compare</Button>}
+        {result && <Button onClick={onDeploy} disabled={!onDeploy}>Deploy to paper</Button>}
         {match && (
-          <span className="bt-match" data-match={match}>
+          <Badge variant={match === "IDENTICAL" ? "reviewed" : "review"}>
             Rerun: {match === "IDENTICAL" ? "identical result hash" : "different result hash"}
-          </span>
+          </Badge>
         )}
       </div>
 
-      {error && (
-        <p className="bt-error" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <Banner tone="danger" text={error} action={result || versionId === "" ? undefined : { label: "Retry", onClick: onRun }} />}
+      {busy && <div className="ui-kpi-grid" aria-label="Running backtest">{["Net P&L", "Final equity", "Win rate", "Max drawdown", "Trades", "Costs"].map((l) =>
+        <KpiCard key={l} label={l} value="--" context="Running" loading />)}</div>}
+      {!result && !busy && <EmptyState message="Pick a version, an instrument and a date range, then run a backtest." />}
 
-      {result && (
+      {result && run && badges && !busy && (
         <div className="bt-result">
-          <div className="bt-summary">
-            <span>
-              Instrument <strong>{symbolFor(result.run.instrument_id)}</strong>
-            </span>
-            <span>Timeframe {result.run.timeframe}</span>
-            <span>Skipped signals {result.report.skipped.length}</span>
-            <span>
-              Result hash <code>{result.run.result_sha256}</code>
-            </span>
+          <div className="bt-badges" aria-label="Result labels">
+            <strong>{symbol}</strong>
+            <span className="ui-field-hint">{run.timeframe}</span>
+            {source && <Badge variant={dataSourceLabel(source) === "SYNTHETIC" ? "synthetic" : "real"}>{dataSourceLabel(source)}</Badge>}
+            <Badge variant="status">Cost model {badges.costModel}</Badge>
+            <Badge variant="status">{badges.rateSet}</Badge>
+            <Badge variant={badges.status === "REVIEWED" ? "reviewed" : "review"}>{badges.status === "REVIEWED" ? "RATES REVIEWED" : "RATES TO REVIEW"}</Badge>
+          </div>
+          {note && <p className="ui-field-hint">{note}</p>}
+
+          <div className="ui-kpi-grid">
+            <KpiCard label="Net P&L" value={orNa(metric(run, "net_pnl"), (v) => <Delta value={v} />)} context="realized" />
+            <KpiCard label="Final equity" value={orNa(metric(run, "final_equity"), (v) => <Money value={v} />)} context="includes open positions at mark" />
+            <KpiCard label="Win rate" value={orNa(metric(run, "win_rate"), (v) => <span className="ui-number">{formatPercent(v, 1)}</span>)} context="winning trades" />
+            <KpiCard label="Max drawdown" value={orNa(metric(run, "max_drawdown"), (v) => <span className="ui-number">{formatPercent(v, 1)}</span>)} context="peak to trough" />
+            <KpiCard label="Trades" value={orNa(metric(run, "number_of_trades"), (v) => <span className="ui-number">{v}</span>)} context={`${result.report.skipped.length} signals skipped`} />
+            <KpiCard label="Costs" value={orNa(metric(run, "total_costs"), (v) => <Money value={v} />)} context="both legs, all trades" />
           </div>
 
-          <div className="bt-cards">
-            {HEADLINE_METRICS.map(([key, label]) => (
-              <div className="bt-card" key={key}>
-                <span className="bt-card-label">{label}</span>
-                <span className="bt-card-value">{formatMetric(result.run.metrics[key])}</span>
-              </div>
-            ))}
+          <section className="bt-card-block" aria-label="Equity curve">
+            <h3>Equity curve</h3>
+            <div className="bt-chart" ref={chartHost} />
+          </section>
+
+          <div className="bt-pair">
+            <section className="bt-card-block">
+              <h3>Costs (itemized)</h3>
+              <DataTable label="Itemized costs" rows={costRows(run.costs_itemized)} rowKey={(r) => r.key} dense emptyMessage="No costs recorded." columns={[
+                { key: "item", label: "Charge", render: (r) => r.label },
+                { key: "amount", label: "Amount", numeric: true, render: (r) => <Money value={r.value} /> },
+              ]} />
+            </section>
+            <section className="bt-card-block">
+              <h3>Exits by reason</h3>
+              <DataTable label="Exits by reason" rows={exitsByReason(result.trades)} rowKey={(r) => r.reason} dense emptyMessage="No exits in this range." columns={[
+                { key: "reason", label: "Reason", render: (r) => r.reason },
+                { key: "count", label: "Trades", numeric: true, render: (r) => r.count },
+                { key: "pnl", label: "Net P&L", numeric: true, render: (r) => <Delta value={r.pnl} /> },
+              ]} />
+            </section>
           </div>
 
-          <h3>Equity curve</h3>
-          <div className="bt-chart" ref={chartHost} />
-
-          <h3>Costs (itemized)</h3>
-          <table className="bt-table" aria-label="Costs">
-            <tbody>
-              {costRows(result.run.costs_itemized).map((row) => (
-                <tr key={row.key} className={row.key === "total" ? "bt-total" : undefined}>
-                  <td>{row.label}</td>
-                  <td className="num">{row.value}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="muted">
-            Cost model {result.run.cost_model.model_id}.{" "}
-            {result.run.cost_model.model_id === "in_fno_v1"
-              ? "Rates to review: these F&O charges are placeholders, not an official schedule."
-              : "Rates are approximate; review them before relying on cost figures."}
-            {ivNote(result.run.cost_model.model_id) && <> {ivNote(result.run.cost_model.model_id)}</>}
-          </p>
-
-          <h3>Trades</h3>
-          {result.trades.length === 0 ? (
-            <p className="muted">No trades in this range.</p>
-          ) : (
-            <div className="bt-trades">
-              <table className="bt-table" aria-label="Trades">
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>Side</th>
-                    <th className="num">Qty</th>
-                    <th>Entry (IST)</th>
-                    <th className="num">Entry</th>
-                    <th>Exit (IST)</th>
-                    <th className="num">Exit</th>
-                    <th>Reason</th>
-                    <th className="num">Gross</th>
-                    <th className="num">Costs</th>
-                    <th className="num">Net P&amp;L</th>
-                    <th className="num">Margin</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.trades.map((t) => {
-                    const intraday = isIntraday(result.run.timeframe);
-                    return (
-                      <tr key={t.seq}>
-                        <td>{t.seq}</td>
-                        <td>{t.side}</td>
-                        <td className="num">{t.qty}</td>
-                        <td>{formatIst(epochSeconds(t.entry_ts), intraday)}</td>
-                        <td className="num">{t.entry_price}</td>
-                        <td>{formatIst(epochSeconds(t.exit_ts), intraday)}</td>
-                        <td className="num">{t.exit_price}</td>
-                        <td>{t.exit_reason}</td>
-                        <td className="num">{t.gross_pnl}</td>
-                        <td className="num">{t.costs}</td>
-                        <td className="num">{t.pnl}</td>
-                        <td className="num">{t.margin ?? "—"}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <section className="bt-card-block">
+            <h3>Trades</h3>
+            <DataTable label="Trade list" rows={result.trades} rowKey={(t) => String(t.seq)} stickyFirst emptyMessage="No trades in this range." columns={[
+              { key: "seq", label: "#", render: (t) => t.seq },
+              { key: "side", label: "Side", render: (t) => t.side },
+              { key: "qty", label: "Qty", numeric: true, render: (t) => t.qty },
+              { key: "entry", label: "Entry IST", render: (t) => formatIst(epochSeconds(t.entry_ts), intraday) },
+              { key: "entryPrice", label: "Entry", numeric: true, render: (t) => <Money value={t.entry_price} /> },
+              { key: "exit", label: "Exit IST", render: (t) => formatIst(epochSeconds(t.exit_ts), intraday) },
+              { key: "exitPrice", label: "Exit", numeric: true, render: (t) => <Money value={t.exit_price} /> },
+              { key: "reason", label: "Reason", render: (t) => t.exit_reason },
+              { key: "gross", label: "Gross", numeric: true, render: (t) => <Delta value={t.gross_pnl} /> },
+              { key: "costs", label: "Costs", numeric: true, render: (t) => <Money value={t.costs} /> },
+              { key: "pnl", label: "Net P&L", numeric: true, render: (t) => <Delta value={t.pnl} /> },
+              { key: "margin", label: "Margin", numeric: true, render: (t) => (t.margin ? <Money value={t.margin} /> : "--") },
+            ]} />
+          </section>
+          <p className="ui-field-hint">Result hash <code>{run.result_sha256}</code></p>
         </div>
       )}
     </div>

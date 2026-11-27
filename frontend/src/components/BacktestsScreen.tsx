@@ -1,0 +1,76 @@
+import { useEffect, useState } from "react";
+import { errorMessage } from "../api/client";
+import { listStrategies, listVersions } from "../api/strategies";
+import type { StrategySummary, StrategyVersion } from "../api/types";
+import { BacktestPanel } from "./BacktestPanel";
+import { Banner } from "./ui/Banner";
+import { EmptyState } from "./ui/EmptyState";
+import { SelectField } from "./ui/SelectField";
+
+interface Props {
+  /** The strategy and version to open first, for example from "Backtest this version". */
+  target?: { strategyId: string; versionId: string } | null;
+  onDeploy?: () => void;
+}
+
+/** Backtests as a screen of its own: choose a strategy, then run and read results. */
+export function BacktestsScreen({ target = null, onDeploy }: Props) {
+  const [strategies, setStrategies] = useState<StrategySummary[]>([]);
+  const [strategyId, setStrategyId] = useState(target?.strategyId ?? "");
+  const [versions, setVersions] = useState<StrategyVersion[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    listStrategies()
+      .then((list) => {
+        if (!active) return;
+        setStrategies(list);
+        setStrategyId((current) => current || list[0]?.id || "");
+      })
+      .catch((err: unknown) => active && setError(errorMessage(err)))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, [retry]);
+
+  useEffect(() => {
+    if (!strategyId) {
+      setVersions([]);
+      return;
+    }
+    let active = true;
+    listVersions(strategyId)
+      .then((list) => active && setVersions(list))
+      .catch((err: unknown) => active && setError(errorMessage(err)));
+    return () => {
+      active = false;
+    };
+  }, [strategyId]);
+
+  return (
+    <div className="backtests-page">
+      <div className="deployment-page-head">
+        <div>
+          <h2>Backtests</h2>
+          <p className="ui-field-hint">Replay a saved strategy version on stored bars. Results are reproducible and carry their cost model and rates.</p>
+        </div>
+      </div>
+      {error && <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => setRetry((n) => n + 1) }} />}
+      {loading && <p className="ui-field-hint" role="status">Loading strategies...</p>}
+      {!loading && strategies.length === 0 && !error && <EmptyState message="No strategies yet. Create one and save a version in Strategies." />}
+      {strategies.length > 0 && (
+        <>
+          <SelectField label="Strategy" value={strategyId} onValueChange={setStrategyId}
+            options={strategies.map((s) => ({ value: s.id, label: s.name }))} />
+          <BacktestPanel key={strategyId} versions={versions} initialVersionId={target?.strategyId === strategyId ? target.versionId : ""} onDeploy={onDeploy} />
+        </>
+      )}
+    </div>
+  );
+}
