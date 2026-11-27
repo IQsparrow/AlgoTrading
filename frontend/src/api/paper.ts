@@ -117,3 +117,25 @@ export function getDailySummary(day: string, mode: string): Promise<DailySummary
   const query = new URLSearchParams({ day, mode });
   return apiRequest<DailySummary>(`${BASE}/summary?${query.toString()}`);
 }
+
+export type SignalAction = "ENTER_LONG" | "ENTER_SHORT" | "EXIT";
+
+/** The token is shown once: it is never returned again and must not be stored in the browser. */
+export interface SignalToken {
+  token: string;
+  webhook_path: string;
+  body_example: Record<string, string>;
+}
+
+export function submitSignal(deploymentId: string, body: { action: SignalAction; note?: string }): Promise<PaperSignal> {
+  return apiRequest(`${BASE}/deployments/${deploymentId}/signals`, { method: "POST", body: JSON.stringify(body) });
+}
+
+/** Creates the token the first time and rotates it after; the old token stops working. */
+export function rotateSignalToken(deploymentId: string): Promise<SignalToken> {
+  return apiRequest(`${BASE}/deployments/${deploymentId}/signal-token`, { method: "POST" });
+}
+
+export function revokeSignalToken(deploymentId: string): Promise<null> {
+  return apiRequest(`${BASE}/deployments/${deploymentId}/signal-token`, { method: "DELETE" });
+}

@@ -27,6 +27,7 @@ import { MarketCalendar } from "../MarketCalendar";
 import { OptionChain } from "../OptionChain";
 import { PaperPanel } from "../PaperPanel";
 import { RatesScreen } from "../RatesScreen";
+import { SignalsScreen } from "../SignalsScreen";
 import { StrategyStudio } from "../StrategyStudio";
 import { UsersScreen } from "../UsersScreen";
 import { TradingScreen } from "../TradingScreen";
@@ -80,6 +81,8 @@ function Screen({
       return <BacktestsScreen target={backtestTarget} onDeploy={() => onOpen("deployments")} onOpenAiSettings={() => onOpen("ai")} />;
     case "deployments":
       return <PaperPanel role={role} feed={feed} rates={rates} />;
+    case "signals":
+      return <SignalsScreen onOpen={onOpen} />;
     case "users":
       return <UsersScreen role={role} meId={user?.id ?? null} />;
     case "account":

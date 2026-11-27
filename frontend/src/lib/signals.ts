@@ -1,4 +1,6 @@
-import type { StrategySignal } from "../api/types";
+import type { SignalAction, SignalToken } from "../api/paper";
+import type { PaperDeployment, PaperSignal, StrategySignal } from "../api/types";
+import type { BadgeVariant } from "../components/ui/Badge";
 import type { Bar } from "./candles";
 
 export const SIGNAL_UP = "#26a69a";
@@ -36,4 +38,41 @@ export function buildSignalMarkers(signals: StrategySignal[], bars: Bar[]): Sign
     }
   }
   return markers.sort((a, b) => a.time - b.time);
+}
+
+export const TIMING_NOTE = "A signal is decided when the current bar closes and fills at the next bar's open.";
+export const RULES_NOTE =
+  "The strategy's entry and exit rules are not used. Its timeframe, session, sizing, stop and target still apply, and every risk check still runs.";
+
+export const SIGNAL_ACTIONS: { action: SignalAction; label: string }[] = [
+  { action: "ENTER_LONG", label: "Enter long" },
+  { action: "ENTER_SHORT", label: "Enter short" },
+  { action: "EXIT", label: "Exit" },
+];
+
+export function signalConfirm(action: SignalAction, instrument: string): { title: string; consequence: string } {
+  const label = SIGNAL_ACTIONS.find((a) => a.action === action)?.label ?? action;
+  return {
+    title: `${label} on ${instrument}?`,
+    consequence: `This sends a paper ${action} signal. ${TIMING_NOTE} Risk checks still run; no real order is placed.`,
+  };
+}
+
+export function isOutsideSignal(deployment: Pick<PaperDeployment, "signal_source">): boolean {
+  return deployment.signal_source === "external";
+}
+
+export function statusBadge(status: PaperSignal["status"]): BadgeVariant {
+  if (status === "CONSUMED") return "reviewed";
+  if (status === "PENDING") return "live-paper";
+  return "status";
+}
+
+export function webhookUrl(origin: string, path: string): string {
+  return `${origin.replace(/\/+$/, "")}${path}`;
+}
+
+/** The body a sender posts, formatted for copying. */
+export function webhookBodyText(token: SignalToken): string {
+  return JSON.stringify(token.body_example, null, 2);
 }

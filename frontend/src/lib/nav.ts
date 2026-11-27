@@ -50,7 +50,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: "signals",
     label: "Signals",
     group: "run",
-    comingSoon: "Outside signals, the webhook and the signals table will live here.",
+    comingSoon: "",
     ownerOnly: false,
   },
   {

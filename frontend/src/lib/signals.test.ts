@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Bar } from "./candles";
-import { buildSignalMarkers } from "./signals";
+import { buildSignalMarkers, TIMING_NOTE, isOutsideSignal, signalConfirm, statusBadge, webhookBodyText, webhookUrl } from "./signals";
 
 const secs = (iso: string) => Math.floor(Date.parse(iso) / 1000);
 
@@ -47,5 +47,31 @@ describe("buildSignalMarkers", () => {
     expect(markers.map((m) => m.text)).toEqual(["SHORT", "COVER"]);
     expect(markers[0]).toMatchObject({ position: "aboveBar", shape: "arrowDown" });
     expect(markers[1]).toMatchObject({ position: "belowBar", shape: "arrowUp" });
+  });
+});
+
+describe("outside signals", () => {
+  it("states the timing and the paper-only consequence in the confirm", () => {
+    const c = signalConfirm("ENTER_SHORT", "NIFTY 50");
+    expect(c.title).toBe("Enter short on NIFTY 50?");
+    expect(c.consequence).toContain("ENTER_SHORT");
+    expect(c.consequence).toContain(TIMING_NOTE);
+    expect(c.consequence).toContain("no real order is placed");
+    expect(TIMING_NOTE).toBe("A signal is decided when the current bar closes and fills at the next bar's open.");
+  });
+  it("recognises outside-signal deployments only", () => {
+    expect(isOutsideSignal({ signal_source: "external" })).toBe(true);
+    expect(isOutsideSignal({ signal_source: "rules" })).toBe(false);
+    expect(isOutsideSignal({})).toBe(false);
+  });
+  it("picks a badge per status", () => {
+    expect(statusBadge("CONSUMED")).toBe("reviewed");
+    expect(statusBadge("PENDING")).toBe("live-paper");
+    expect(statusBadge("IGNORED")).toBe("status");
+    expect(statusBadge("EXPIRED")).toBe("status");
+  });
+  it("builds the webhook URL without a double slash and formats the body", () => {
+    expect(webhookUrl("http://x.test/", "/api/v1/signals/webhook")).toBe("http://x.test/api/v1/signals/webhook");
+    expect(webhookBodyText({ token: "t", webhook_path: "/p", body_example: { token: "t", action: "ENTER_LONG" } })).toBe('{\n  "token": "t",\n  "action": "ENTER_LONG"\n}');
   });
 });
