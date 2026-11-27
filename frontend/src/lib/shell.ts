@@ -1,7 +1,6 @@
 import type { LiveStatus } from "../api/connections";
 import type { RatesMeta } from "../api/rates";
 import { restartBanner } from "./connections";
-import { LIVE_MODE } from "./live";
 import type { ViewId } from "./nav";
 
 export type Tone = "danger" | "warn" | "info";
@@ -125,17 +124,6 @@ export function roleLabel(role: string | null): string {
     return "";
   }
   return role.charAt(0).toUpperCase() + role.slice(1);
-}
-
-export interface ModeBadge {
-  variant: "paper" | "live-paper";
-  text: string;
-}
-
-/** PAPER always; LIVE PAPER while a paper-live deployment is enabled. */
-export function modeBadge(deployments: { mode: string; enabled: boolean }[]): ModeBadge {
-  const live = deployments.some((d) => d.enabled && d.mode === LIVE_MODE);
-  return live ? { variant: "live-paper", text: "LIVE PAPER" } : { variant: "paper", text: "PAPER" };
 }
 
 const CLOCK = new Intl.DateTimeFormat("en-GB", {

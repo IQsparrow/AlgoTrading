@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { LiveStatus } from "../../api/connections";
 import type { AuthUser } from "../../api/auth";
+import type { MarketStatus } from "../../api/market";
+import { marketText, modeBadgeFor } from "../../lib/marketStatus";
 import { feedPill, formatClock, ownerGate, roleLabel } from "../../lib/shell";
-import type { ModeBadge } from "../../lib/shell";
 import type { ViewId } from "../../lib/nav";
 import { Badge } from "../ui/Badge";
 import { StatusPill } from "../ui/StatusPill";
@@ -11,7 +12,8 @@ import { NavIcon } from "./NavIcon";
 interface Props {
   title: string;
   user: AuthUser | null;
-  mode: ModeBadge;
+  market: MarketStatus | null;
+  marketFailed: boolean;
   status: LiveStatus | null;
   statusFailed: boolean;
   killSwitchOn: boolean | null;
@@ -24,7 +26,7 @@ interface Props {
 
 /** Title, mode badge, IST clock, feed pill, kill switch and user menu (docs/25 §3). */
 export function TopBar(props: Props) {
-  const { title, user, mode, status, statusFailed, killSwitchOn, killSwitchBusy } = props;
+  const { title, user, market, marketFailed, status, statusFailed, killSwitchOn, killSwitchBusy } = props;
   const [now, setNow] = useState(() => new Date());
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -57,6 +59,8 @@ export function TopBar(props: Props) {
   }, [menuOpen]);
 
   const pill = feedPill(status, statusFailed);
+  const mode = modeBadgeFor(market?.live_paper_active ?? null);
+  const exchange = marketText(market, marketFailed);
   const gate = ownerGate(user?.role ?? null);
   const killLabel = killSwitchOn ? "KILL SWITCH ON" : "Kill switch";
 
@@ -67,6 +71,14 @@ export function TopBar(props: Props) {
       </button>
       <h1 className="topbar-title">{title}</h1>
       <Badge variant={mode.variant}>{mode.text}</Badge>
+      <span className="market-status">
+        <StatusPill tone={exchange.tone}>{exchange.text}</StatusPill>
+        {exchange.warning !== null && (
+          <span className="warn-mark" role="img" title={exchange.warning} aria-label={exchange.warning}>
+            !
+          </span>
+        )}
+      </span>
       <span className="topbar-spacer" />
       <span className="topbar-clock mono" title="Indian Standard Time" aria-label="IST clock">
         {formatClock(now)} IST

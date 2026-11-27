@@ -5,7 +5,6 @@ import {
   feedPill,
   formatClock,
   killSwitchConfirm,
-  modeBadge,
   ownerGate,
   roleLabel,
   selectBanners,
@@ -134,17 +133,6 @@ describe("ownerGate", () => {
   it("labels roles for display", () => {
     expect(roleLabel("owner")).toBe("Owner");
     expect(roleLabel(null)).toBe("");
-  });
-});
-
-describe("modeBadge", () => {
-  it("is PAPER unless a paper-live deployment is enabled", () => {
-    expect(modeBadge([])).toEqual({ variant: "paper", text: "PAPER" });
-    expect(modeBadge([{ mode: "paper-live", enabled: false }, { mode: "paper", enabled: true }]).text).toBe("PAPER");
-    expect(modeBadge([{ mode: "paper-live", enabled: true }])).toEqual({
-      variant: "live-paper",
-      text: "LIVE PAPER",
-    });
   });
 });
 

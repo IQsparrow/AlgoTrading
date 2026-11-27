@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { getMe, type AuthUser } from "../../api/auth";
 import { getLiveStatus, type LiveStatus } from "../../api/connections";
-import { listAccounts, listDeployments } from "../../api/paper";
+import { getMarketStatus, type MarketStatus } from "../../api/market";
 import { getRates, type RatesMeta } from "../../api/rates";
 import { getGlobalKillSwitch, setGlobalKillSwitch } from "../../api/system";
 import { STATUS_POLL_MS } from "../../lib/live";
@@ -16,10 +16,11 @@ import {
   type ViewId,
 } from "../../lib/nav";
 import { errorText } from "../../lib/connections";
-import { killSwitchConfirm, modeBadge, selectBanners, type Banner } from "../../lib/shell";
+import { killSwitchConfirm, selectBanners, type Banner } from "../../lib/shell";
 import { AlertsPanel } from "../AlertsPanel";
 import { Connections } from "../Connections";
 import { DailySummary } from "../DailySummary";
+import { MarketCalendar } from "../MarketCalendar";
 import { OptionChain } from "../OptionChain";
 import { PaperPanel } from "../PaperPanel";
 import { StrategyStudio } from "../StrategyStudio";
@@ -30,9 +31,17 @@ import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 
 const RATES_DISMISSED_KEY = "algo.ratesBannerDismissed";
-const DEPLOYMENT_POLL_MS = 30_000;
+const MARKET_POLL_MS = 60_000;
 
-function Screen({ view }: { view: ViewId }) {
+function Screen({
+  view,
+  role,
+  onCalendarSaved,
+}: {
+  view: ViewId;
+  role: string | null;
+  onCalendarSaved: () => void;
+}) {
   switch (view) {
     case "chart":
       return <TradingScreen />;
@@ -50,6 +59,7 @@ function Screen({ view }: { view: ViewId }) {
       return (
         <div className="paper">
           <AlertsPanel />
+          <MarketCalendar role={role} onSaved={onCalendarSaved} />
         </div>
       );
     default:
@@ -72,7 +82,8 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   const [ratesDismissed, setRatesDismissed] = useState(
     () => window.sessionStorage.getItem(RATES_DISMISSED_KEY) === "1",
   );
-  const [deployments, setDeployments] = useState<{ mode: string; enabled: boolean }[]>([]);
+  const [market, setMarket] = useState<MarketStatus | null>(null);
+  const [marketFailed, setMarketFailed] = useState(false);
 
   const role = user?.role ?? null;
   const activeView = resolveView(view, role ?? "owner");
@@ -123,21 +134,23 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
     };
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    const load = () => {
-      listAccounts()
-        .then((accounts) => Promise.all(accounts.map((a) => listDeployments(a.id))))
-        .then((lists) => active && setDeployments(lists.flat()))
-        .catch(() => undefined);
-    };
-    load();
-    const timer = window.setInterval(load, DEPLOYMENT_POLL_MS);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
+  const refreshMarket = useCallback(() => {
+    getMarketStatus()
+      .then((next) => {
+        setMarket(next);
+        setMarketFailed(false);
+      })
+      .catch(() => {
+        setMarket(null);
+        setMarketFailed(true);
+      });
   }, []);
+
+  useEffect(() => {
+    refreshMarket();
+    const timer = window.setInterval(refreshMarket, MARKET_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [refreshMarket]);
 
   useEffect(() => {
     if (!drawerOpen) {
@@ -196,7 +209,8 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
         <TopBar
           title={navItem(activeView).label}
           user={user}
-          mode={modeBadge(deployments)}
+          market={market}
+          marketFailed={marketFailed}
           status={status}
           statusFailed={statusFailed}
           killSwitchOn={killOn}
@@ -213,7 +227,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
           </p>
         )}
         <main className="shell-content">
-          <Screen view={activeView} />
+          <Screen view={activeView} role={role} onCalendarSaved={refreshMarket} />
         </main>
       </div>
     </div>
