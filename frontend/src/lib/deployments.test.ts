@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PaperDeployment } from "../api/types";
-import { dayRealized, deploymentPayload, istDay, signalSourceLabel } from "./deployments";
+import { ApiError } from "../api/client";
+import { duplicateDeploymentId, dayRealized, deploymentPayload, istDay, signalSourceLabel } from "./deployments";
 import { sumDecimalStrings } from "./format";
 
 describe("Exact deployment P&L", () => {
@@ -33,5 +34,14 @@ describe("New deployment contract", () => {
     expect(deploymentPayload({ ...draft, lots: "0" }).ok).toBe(false);
     expect(deploymentPayload({ ...draft, date: "2026-02-30" }).ok).toBe(false);
     expect(deploymentPayload({ ...draft, instrumentId: "" }).ok).toBe(false);
+  });
+});
+describe("duplicateDeploymentId", () => {
+  it("returns the existing deployment's id only for DUPLICATE_DEPLOYMENT", () => {
+    expect(duplicateDeploymentId(new ApiError(422, "DUPLICATE_DEPLOYMENT", "x", { deployment_id: "d9" }))).toBe("d9");
+    expect(duplicateDeploymentId(new ApiError(422, "DUPLICATE_DEPLOYMENT", "x", {}))).toBeNull();
+    expect(duplicateDeploymentId(new ApiError(422, "DUPLICATE_DEPLOYMENT", "x"))).toBeNull();
+    expect(duplicateDeploymentId(new ApiError(422, "VALIDATION_ERROR", "x", { deployment_id: "d9" }))).toBeNull();
+    expect(duplicateDeploymentId(new Error("x"))).toBeNull();
   });
 });

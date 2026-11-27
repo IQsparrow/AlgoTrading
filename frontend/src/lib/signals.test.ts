@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Bar } from "./candles";
-import { buildSignalMarkers, TIMING_NOTE, isOutsideSignal, signalAtIso, signalConfirm, statusBadge, webhookBodyText, webhookUrl } from "./signals";
+import { buildSignalMarkers, TIMING_NOTE, isOutsideSignal, isIndexDeployment, waitingLine, INDEX_HINT, signalAtIso, signalConfirm, statusBadge, webhookBodyText, webhookUrl } from "./signals";
 
 const secs = (iso: string) => Math.floor(Date.parse(iso) / 1000);
 
@@ -80,5 +80,21 @@ describe("signalAtIso", () => {
   it("turns an IST wall-clock input into an aware timestamp and refuses the rest", () => {
     expect(signalAtIso("2026-11-25T10:05")).toBe("2026-11-25T10:05:00+05:30");
     for (const bad of ["", "2026-11-25", "2026-11-25T24:00", "2026-11-25T10:60", "25/11/2026 10:05"]) expect(signalAtIso(bad)).toBeNull();
+  });
+});
+
+describe("waiting and index hints", () => {
+  it("shows the waiting note only for a waiting signal that has one", () => {
+    expect(waitingLine({ waiting_for_bars: true, waiting_note: " Needs a newer bar. " })).toBe("Needs a newer bar.");
+    expect(waitingLine({ waiting_for_bars: false, waiting_note: "x" })).toBeNull();
+    expect(waitingLine({ waiting_for_bars: true, waiting_note: "" })).toBeNull();
+    expect(waitingLine({})).toBeNull();
+  });
+  it("recognises an index deployment", () => {
+    const inst = (segment: string) => ({ instrument: { symbol: "S", segment, expiry: null, strike: null, option_type: null } });
+    expect(isIndexDeployment(inst("IDX"))).toBe(true);
+    expect(isIndexDeployment(inst("EQ"))).toBe(false);
+    expect(isIndexDeployment({ instrument: null })).toBe(false);
+    expect(INDEX_HINT).toContain("size below one lot or insufficient cash");
   });
 });

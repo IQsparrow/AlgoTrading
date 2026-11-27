@@ -38,7 +38,7 @@ describe("Signals", () => {
     expect(screen.getByText("A signal is decided when the current bar closes and fills at the next bar's open.")).toBeTruthy();
     expect(screen.getByText("PAPER")).toBeTruthy();
     const table = await screen.findByRole("region", { name: "Outside signals" });
-    expect(within(table).getByText("CONSUMED")).toBeTruthy();
+    expect(await within(table).findByText("CONSUMED")).toBeTruthy();
     expect(within(table).getByText("no bar")).toBeTruthy();
   });
 
@@ -68,6 +68,38 @@ describe("Signals", () => {
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send signal" }));
     await waitFor(() => expect(paper.submitSignal).toHaveBeenCalledWith("d1", { action: "EXIT", at: "2026-11-25T10:05:00+05:30" }));
     await waitFor(() => expect((screen.getByLabelText("Signal time (IST, optional)") as HTMLInputElement).value).toBe(""));
+  });
+
+  it("shows the waiting note under a waiting signal and right after sending one", async () => {
+    const waiting = { ...signal("s9", "PENDING"), waiting_for_bars: true, waiting_note: "Waiting for bars after 27 Nov, 15:20 IST.", last_bar_ts: "2026-11-27T09:50:00Z" };
+    vi.mocked(paper.getDeploymentSignals).mockResolvedValue({ items: [waiting, signal("s1", "CONSUMED")] });
+    vi.mocked(paper.submitSignal).mockResolvedValue(waiting);
+    render(<SignalsScreen />);
+    const table = await screen.findByRole("region", { name: "Outside signals" });
+    expect(within(table).getAllByText("Waiting for bars after 27 Nov, 15:20 IST.")).toHaveLength(1);
+    fireEvent.click(btn("Enter long"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send signal" }));
+    expect(await screen.findByText("Sent. Waiting for bars after 27 Nov, 15:20 IST.")).toBeTruthy();
+  });
+
+  it("says nothing extra for a signal that is not waiting", async () => {
+    vi.mocked(paper.submitSignal).mockResolvedValue(signal("s3", "PENDING"));
+    render(<SignalsScreen />);
+    await screen.findByLabelText("Deployment");
+    fireEvent.click(btn("Exit"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send signal" }));
+    await screen.findByText("Signal sent.");
+    expect(screen.queryByText(/^Sent\./)).toBeNull();
+  });
+
+  it("warns that an index may be too big for a small account, and not for equities", async () => {
+    render(<SignalsScreen />);
+    expect(await screen.findByText(/This is an index\. One lot can cost more than a small account holds/)).toBeTruthy();
+    cleanup();
+    vi.mocked(paper.listDeployments).mockResolvedValue([{ ...external, instrument: { symbol: "RELIANCE", segment: "EQ", expiry: null, strike: null, option_type: null } }]);
+    render(<SignalsScreen />);
+    await screen.findByLabelText("Deployment");
+    expect(screen.queryByText(/This is an index/)).toBeNull();
   });
 
   it("shows a server refusal such as the signal limit", async () => {

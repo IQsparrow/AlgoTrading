@@ -393,6 +393,10 @@ export interface PaperSignal {
   status_reason: string;
   bar_ts: string | null;
   note: string;
+  /** True for a PENDING signal no stored bar can decide yet (D103). */
+  waiting_for_bars?: boolean;
+  waiting_note?: string;
+  last_bar_ts?: string | null;
 }
 
 export interface ReconcileCheck {

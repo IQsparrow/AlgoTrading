@@ -3,11 +3,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PaperPanel } from "./PaperPanel";
 import * as paper from "../api/paper";
-import { apiRequest } from "../api/client";
+import { ApiError, apiRequest } from "../api/client";
 import { listStrategies, listVersions } from "../api/strategies";
 import type { PaperAccountView, PaperDeployment } from "../api/types";
 
-vi.mock("../api/client", () => ({ apiRequest: vi.fn(), errorMessage: (error: Error) => error.message }));
+vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), apiRequest: vi.fn(), errorMessage: (error: Error) => error.message }));
 vi.mock("../api/strategies", () => ({ listStrategies: vi.fn(), listVersions: vi.fn() }));
 vi.mock("../api/paper", () => ({ createAccount: vi.fn(), createDeployment: vi.fn(), getAccount: vi.fn(), getLedger: vi.fn(), getOrderDetail: vi.fn(),
   getOrders: vi.fn(), getReconciliation: vi.fn(), getRiskEvents: vi.fn(), listAccounts: vi.fn(), listDeployments: vi.fn(),
@@ -64,6 +64,28 @@ describe("Deployments workspace", () => {
     fireEvent.click(within(drawer).getByRole("button", { name: "Deploy strategy" }));
     await screen.findByText("Deployment created. Step it to process bars.");
     expect(paper.createDeployment).toHaveBeenCalledWith({ account_id: "a1", strategy_version_id: "v1", instrument_id: "i1", from_ts: "2026-11-27T09:15:00+05:30", slippage_bps: "5", contract_mode: "specific", mode: "paper", signal_source: "external", lots: 2 });
+  });
+  it("explains a duplicate deployment and links to the one that exists", async () => {
+    vi.mocked(paper.createDeployment).mockRejectedValue(new ApiError(422, "DUPLICATE_DEPLOYMENT", "this account already has a deployment on this instrument", { deployment_id: "d1" }));
+    render(<PaperPanel role="owner" />); await loaded(); fireEvent.click(screen.getByRole("button", { name: "New deployment" }));
+    const drawer = screen.getByRole("dialog");
+    fireEvent.change(within(drawer).getByLabelText("Start date"), { target: { value: "2026-11-27" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Deploy strategy" }));
+    expect(await within(drawer).findByText("This account already runs a deployment on this instrument")).toBeTruthy();
+    expect(screen.queryByText(/this account already has a deployment on this instrument/)).toBeNull();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Show that deployment" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((screen.getByLabelText("Selected deployment") as HTMLSelectElement).value).toBe("d1");
+    expect(screen.queryByText("This account already runs a deployment on this instrument")).toBeNull();
+  });
+  it("shows other create errors as they come, with no link", async () => {
+    vi.mocked(paper.createDeployment).mockRejectedValue(new ApiError(422, "VALIDATION_ERROR", "bad start date"));
+    render(<PaperPanel role="owner" />); await loaded(); fireEvent.click(screen.getByRole("button", { name: "New deployment" }));
+    const drawer = screen.getByRole("dialog");
+    fireEvent.change(within(drawer).getByLabelText("Start date"), { target: { value: "2026-11-27" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Deploy strategy" }));
+    expect(await within(drawer).findByText("bad start date")).toBeTruthy();
+    expect(within(drawer).queryByRole("button", { name: "Show that deployment" })).toBeNull();
   });
   it("requires confirmation for pause and preserves manual Step", async () => {
     render(<PaperPanel role="owner" />); await loaded(); fireEvent.click(screen.getByRole("button", { name: "Step" }));

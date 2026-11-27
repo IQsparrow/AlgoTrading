@@ -1,3 +1,4 @@
+import { ApiError } from "../api/client";
 import type { DeploymentRequest } from "../api/paper";
 import type { PaperDeployment } from "../api/types";
 import { sumDecimalStrings } from "./format";
@@ -9,6 +10,15 @@ export function istDay(now: Date): string {
 
 export function dayRealized(deployments: PaperDeployment[], day: string): string | null {
   return sumDecimalStrings(deployments.map((deployment) => deployment.realized_by_day[day] ?? "0"));
+}
+
+export const DUPLICATE_DEPLOYMENT_TEXT = "This account already runs a deployment on this instrument";
+
+/** The id of the deployment a refused duplicate collides with, or null for any other error. */
+export function duplicateDeploymentId(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.code !== "DUPLICATE_DEPLOYMENT") return null;
+  const id = (error.details as { deployment_id?: unknown } | null | undefined)?.deployment_id;
+  return typeof id === "string" && id !== "" ? id : null;
 }
 
 export function signalSourceLabel(source: PaperDeployment["signal_source"]): string {

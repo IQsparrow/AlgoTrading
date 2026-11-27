@@ -65,6 +65,18 @@ export function signalAtIso(local: string): string | null {
   return `${m[1]}T${m[2]}:${m[3]}:00+05:30`;
 }
 
+export const INDEX_HINT =
+  "This is an index. One lot can cost more than a small account holds, so the risk checks may refuse entries with \"size below one lot or insufficient cash\".";
+
+export function isIndexDeployment(deployment: Pick<PaperDeployment, "instrument">): boolean {
+  return deployment.instrument?.segment === "IDX";
+}
+
+/** The line shown with a signal no stored bar can decide yet; null when it is not waiting or has no note. */
+export function waitingLine(signal: Pick<PaperSignal, "waiting_for_bars" | "waiting_note">): string | null {
+  return signal.waiting_for_bars === true && (signal.waiting_note ?? "").trim() !== "" ? (signal.waiting_note ?? "").trim() : null;
+}
+
 export function isOutsideSignal(deployment: Pick<PaperDeployment, "signal_source">): boolean {
   return deployment.signal_source === "external";
 }

@@ -9,7 +9,7 @@ import type { PaperDeployment, PaperSignal } from "../api/types";
 import { formatAsOf } from "../lib/market";
 import { describeInstrument } from "../lib/paper";
 import {
-  SIGNAL_ACTIONS, TIMING_NOTE, RULES_NOTE, isOutsideSignal, signalAtIso, signalConfirm, statusBadge, webhookBodyText, webhookUrl,
+  INDEX_HINT, SIGNAL_ACTIONS, TIMING_NOTE, RULES_NOTE, isIndexDeployment, isOutsideSignal, signalAtIso, waitingLine, signalConfirm, statusBadge, webhookBodyText, webhookUrl,
 } from "../lib/signals";
 import type { ViewId } from "../lib/nav";
 import { Badge } from "./ui/Badge";
@@ -37,6 +37,7 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
   const [retry, setRetry] = useState(0);
   const [note, setNote] = useState("");
   const [at, setAt] = useState("");
+  const [sentWaiting, setSentWaiting] = useState<string | null>(null);
   const [pending, setPending] = useState<SignalAction | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -74,7 +75,7 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
   }, [selectedId]);
 
   useEffect(() => loadSignals(), [loadSignals, retry]);
-  useEffect(() => setToken(null), [selectedId]);
+  useEffect(() => { setToken(null); setSentWaiting(null); }, [selectedId]);
 
   const selected = items?.find((i) => i.deployment.id === selectedId) ?? null;
   const name = selected ? describeInstrument(selected.deployment.instrument, "this instrument") : "";
@@ -83,7 +84,8 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
     if (!selected) return;
     setBusy(true);
     try {
-      await submitSignal(selected.deployment.id, { action, ...(note.trim() ? { note: note.trim() } : {}), ...(atIso ? { at: atIso } : {}) });
+      const sent = await submitSignal(selected.deployment.id, { action, ...(note.trim() ? { note: note.trim() } : {}), ...(atIso ? { at: atIso } : {}) });
+      setSentWaiting(waitingLine(sent));
       setPending(null);
       setNote("");
       setAt("");
@@ -167,6 +169,7 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
 
           <section className="ui-card" aria-label="Send a signal">
             <h3>Send a signal</h3>
+            {isIndexDeployment(selected.deployment) && <Banner tone="info" text={INDEX_HINT} />}
             <FormField label="Note (optional)" value={note} onValueChange={setNote} maxLength={200} hint="Shown in the signals table." />
             <FormField label="Signal time (IST, optional)" type="datetime-local" value={at} onValueChange={setAt}
               hint="Leave empty to send now. Pick a time inside the replayed history to test a deployment that has no live bars."
@@ -177,6 +180,7 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
               ))}
             </div>
             <p className="ui-field-hint">{TIMING_NOTE}</p>
+            {sentWaiting && <Banner tone="info" text={`Sent. ${sentWaiting}`} />}
           </section>
 
           <section className="rates-block" aria-label="Signals received">
@@ -190,7 +194,10 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
                 { key: "source", label: "Source", render: (s) => s.source },
                 { key: "action", label: "Action", render: (s) => s.action },
                 { key: "status", label: "Status", render: (s) => <Badge variant={statusBadge(s.status)}>{s.status}</Badge> },
-                { key: "reason", label: "Reason", render: (s) => s.status_reason },
+                { key: "reason", label: "Reason", render: (s) => {
+                  const waiting = waitingLine(s);
+                  return waiting ? <>{s.status_reason}<span className="ui-field-hint" style={{ display: "block" }}>{waiting}</span></> : s.status_reason;
+                } },
                 { key: "bar", label: "Bar IST", render: (s) => (s.bar_ts ? formatAsOf(s.bar_ts) : "--") },
                 { key: "note", label: "Note", render: (s) => s.note },
               ]} />

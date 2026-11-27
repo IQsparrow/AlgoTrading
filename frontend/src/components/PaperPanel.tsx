@@ -14,7 +14,7 @@ import type { Instrument, PaperAccount, PaperAccountView, PaperDeployment, Paper
 import { LIVE_MODE, LIVE_POLL_MS, canManuallyStep, feedLag } from "../lib/live";
 import { formatAsOf, instrumentsUrl } from "../lib/market";
 import { describeInstrument, reconcileLabel, stepSummary, validateCapital } from "../lib/paper";
-import { dayRealized, deploymentPayload, istDay, signalSourceLabel } from "../lib/deployments";
+import { DUPLICATE_DEPLOYMENT_TEXT, dayRealized, deploymentPayload, duplicateDeploymentId, istDay, signalSourceLabel } from "../lib/deployments";
 import { InstrumentPicker } from "./InstrumentPicker";
 import { RiskLimitsForm } from "./RiskLimitsForm";
 import { DeploymentDetails } from "./DeploymentDetails";
@@ -60,6 +60,7 @@ export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [duplicateId, setDuplicateId] = useState("");
   const [notice, setNotice] = useState("");
   const [retry, setRetry] = useState(0);
   const [drawer, setDrawer] = useState<"account" | "deployment" | null>(null);
@@ -113,9 +114,12 @@ export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
   }, [accountId, hasLive]);
 
   async function runAction(task: () => Promise<string | void>) {
-    setBusy(true); setActionError(""); setNotice("");
+    setBusy(true); setActionError(""); setDuplicateId(""); setNotice("");
     try { const message = await task(); if (message) setNotice(message); }
-    catch (error) { setActionError(errorMessage(error)); }
+    catch (error) {
+      const existing = duplicateDeploymentId(error);
+      if (existing) { setDuplicateId(existing); setActionError(DUPLICATE_DEPLOYMENT_TEXT); } else setActionError(errorMessage(error));
+    }
     finally {
       if (accountId) {
         try { setData(await loadAccount(accountId)); }
@@ -124,6 +128,10 @@ export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
       setBusy(false);
     }
   }
+
+  const showExisting = duplicateId && data?.deployments.some((d) => d.id === duplicateId)
+    ? { label: "Show that deployment", onClick: () => { setSelectedId(duplicateId); setDrawer(null); setActionError(""); setDuplicateId(""); } }
+    : undefined;
 
   async function onCreateAccount() {
     const error = validateCapital(newCapital);
@@ -179,7 +187,7 @@ export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
       {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
     </select></label>
     {loadError && <Banner tone="danger" text={loadError} action={{ label: "Retry", onClick: () => setRetry((value) => value + 1) }} />}
-    {actionError && drawer === null && <Banner tone="danger" text={actionError} />}
+    {actionError && drawer === null && <Banner tone="danger" text={actionError} action={showExisting} />}
     {loading && <div className="ui-kpi-grid">{["Cash", "Equity", "Day P&L", "Open positions"].map((label) => <KpiCard key={label} label={label} value="--" context="Loading account" loading />)}</div>}
     {!loading && !loadError && !data && <EmptyState message="No paper accounts yet." action={{ label: "Create account", onClick: () => openDrawer("account") }} />}
     {data && <>
@@ -241,7 +249,7 @@ export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
     </>}
 
     <Drawer open={drawer !== null} title={drawer === "account" ? "New paper account" : "New deployment"} onClose={() => { if (!busy) setDrawer(null); }}>
-      {actionError && <Banner tone="danger" text={actionError} />}
+      {actionError && <Banner tone="danger" text={actionError} action={showExisting} />}
       {drawer === "account" ? <><FormField label="Account name" value={newName} onValueChange={setNewName} disabled={busy} />
         <FormField label="Account capital" value={newCapital} onValueChange={setNewCapital} disabled={busy} />
         <Button variant="primary" busy={busy} onClick={() => void onCreateAccount()}>Create account</Button></>

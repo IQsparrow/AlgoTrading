@@ -1,6 +1,7 @@
 import { apiRequest } from "./client";
 import type {
   DailySummary,
+  InstrumentDisplay,
   PaperAccount,
   PaperAccountView,
   PaperDeployment,
@@ -138,4 +139,53 @@ export function rotateSignalToken(deploymentId: string): Promise<SignalToken> {
 
 export function revokeSignalToken(deploymentId: string): Promise<null> {
   return apiRequest(`${BASE}/deployments/${deploymentId}/signal-token`, { method: "DELETE" });
+}
+
+/** GET /paper/accounts/{id}/trades (D103). Money is a string. */
+export interface ClosedTrade {
+  id: string;
+  instrument_id: string;
+  instrument: InstrumentDisplay | null;
+  deployment_id: string | null;
+  direction: "LONG" | "SHORT";
+  qty: number;
+  entry_order_id: string;
+  entry_ts: string;
+  entry_price: string;
+  exit_order_id: string;
+  exit_ts: string;
+  exit_price: string;
+  exit_day_ist: string;
+  gross: string;
+  costs: string;
+  net: string;
+  exit_reason: string;
+}
+
+export interface OpenLot {
+  instrument_id: string;
+  instrument: InstrumentDisplay | null;
+  deployment_id: string | null;
+  direction: "LONG" | "SHORT";
+  qty: number;
+  entry_ts: string;
+  entry_price: string;
+}
+
+export interface TradesPage {
+  items: ClosedTrade[];
+  total: number;
+  truncated: boolean;
+  open: OpenLot[];
+}
+
+/** `from` is inclusive and `to` exclusive, both on the exit time. */
+export function getTrades(accountId: string, range: { from?: string; to?: string; limit?: number } = {}): Promise<TradesPage> {
+  const query = new URLSearchParams();
+  if (range.from) query.set("from", range.from);
+  if (range.to) query.set("to", range.to);
+  if (range.limit) query.set("limit", String(range.limit));
+  const text = query.toString();
+  const suffix = text === "" ? "" : `?${text}`;
+  return apiRequest(`${BASE}/accounts/${accountId}/trades${suffix}`);
 }
