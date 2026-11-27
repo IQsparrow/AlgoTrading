@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StrategyDsl } from "../api/types";
 import {
-  EMA_RSI_DEFAULTS,
-  applyEmaRsiParams,
   conditionLabel,
   dslToGraph,
   parseDsl,
@@ -36,34 +34,6 @@ const BASE: StrategyDsl = {
     target: { method: "rr", value: "2" },
   },
 };
-
-describe("applyEmaRsiParams", () => {
-  it("applies form fields without mutating the base DSL", () => {
-    const before = JSON.stringify(BASE);
-    const out = applyEmaRsiParams(BASE, {
-      ...EMA_RSI_DEFAULTS,
-      fastPeriod: 5,
-      slowPeriod: 34,
-      rsiThreshold: "55",
-      timeframe: "5m",
-      sessionStart: "09:30",
-      sessionEnd: "15:00",
-      stopPercent: "2",
-      targetRr: "3",
-      sizingPercent: "5",
-    });
-
-    expect(JSON.stringify(BASE)).toBe(before);
-    expect(out.indicators.find((i) => i.id === "ema_fast")?.params.period).toBe(5);
-    expect(out.indicators.find((i) => i.id === "ema_slow")?.params.period).toBe(34);
-    expect(out.entry.conditions[1]).toEqual({ type: "compare", left: "rsi14", op: ">", right: { const: "55" } });
-    expect(out.context.timeframe).toBe("5m");
-    expect(out.context.session_filter).toEqual({ start: "09:30", end: "15:00" });
-    expect(out.risk.stop_loss.value).toBe("2");
-    expect(out.risk.target).toEqual({ method: "rr", value: "3" });
-    expect(out.risk.position_sizing.value).toBe("5");
-  });
-});
 
 describe("dslToGraph", () => {
   it("builds indicator, rule, order and risk nodes with dataflow edges", () => {

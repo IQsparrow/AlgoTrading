@@ -3,54 +3,56 @@ import ReactFlow, { Background, Controls } from "reactflow";
 import type { Edge, Node } from "reactflow";
 import "reactflow/dist/style.css";
 import { errorMessage } from "../api/client";
-import { BacktestPanel } from "./BacktestPanel";
-import {
-  createStrategy,
-  listStrategies,
-  listTemplates,
-  listVersions,
-  saveVersion,
-  validateDsl,
-} from "../api/strategies";
-import { TIMEFRAMES } from "../api/types";
-import type {
-  StrategySummary,
-  StrategyTemplate,
-  StrategyVersion,
-  Timeframe,
-  ValidationIssue,
-} from "../api/types";
-import {
-  EMA_RSI_DEFAULTS,
-  applyEmaRsiParams,
-  dslToGraph,
-  parseDsl,
-} from "../lib/strategyDsl";
-import type { EmaRsiParams, StrategyGraph } from "../lib/strategyDsl";
+import { createStrategy, listStrategies, listTemplates, listVersions, saveVersion, validateDsl } from "../api/strategies";
+import type { StrategySummary, StrategyTemplate, StrategyVersion, ValidationIssue } from "../api/types";
+import { dslToGraph, parseDsl } from "../lib/strategyDsl";
+import type { StrategyGraph } from "../lib/strategyDsl";
+import { addOptionSelector, focusTarget, setIn } from "../lib/strategyForm";
+import { formatIstDate, formatIstTime } from "../lib/format";
+import { StrategyForm } from "./StrategyForm";
+import { Badge } from "./ui/Badge";
+import { Banner } from "./ui/Banner";
+import { Button } from "./ui/Button";
+import { EmptyState } from "./ui/EmptyState";
+import { FormField } from "./ui/FormField";
+import { Tabs } from "./ui/Tabs";
+import { Toast } from "./ui/Toast";
+
+const VALIDATE_DELAY_MS = 700;
 
 function toText(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
-/** Strategy Studio: build (form or JSON), validate, save immutable versions, and inspect the graph. */
-export function StrategyStudio() {
+interface Props {
+  /** Opens the Backtests screen on a saved version. */
+  onOpenBacktests?: (pick: { strategyId: string; versionId: string }) => void;
+  /** Set by "Use in strategy" on the option chain; adds an option selector once. */
+  optionHint?: "CE" | "PE" | null;
+  onOptionHintUsed?: () => void;
+}
+
+/** Strategies: list, form and JSON editors kept in sync, validation next to fields, versions. */
+export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHintUsed }: Props) {
   const [templates, setTemplates] = useState<StrategyTemplate[]>([]);
   const [strategies, setStrategies] = useState<StrategySummary[]>([]);
   const [strategyId, setStrategyId] = useState("");
   const [versions, setVersions] = useState<StrategyVersion[]>([]);
+  const [openedId, setOpenedId] = useState("");
   const [newName, setNewName] = useState("");
-  const [params, setParams] = useState<EmaRsiParams>(EMA_RSI_DEFAULTS);
   const [dslText, setDslText] = useState("");
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
+  const [validated, setValidated] = useState(false);
   const [notice, setNotice] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editorTab, setEditorTab] = useState("form");
+  const [railTab, setRailTab] = useState("validation");
+  const [retry, setRetry] = useState(0);
 
   const parsed = useMemo(() => parseDsl(dslText), [dslText]);
-
   const graph: StrategyGraph | null = useMemo(() => {
-    if (!parsed.ok) {
-      return null;
-    }
+    if (!parsed.ok) return null;
     try {
       return dslToGraph(parsed.dsl);
     } catch {
@@ -59,90 +61,86 @@ export function StrategyStudio() {
   }, [parsed]);
 
   useEffect(() => {
-    listTemplates()
-      .then((ts) => {
+    setLoadError("");
+    Promise.all([listTemplates(), listStrategies()])
+      .then(([ts, list]) => {
         setTemplates(ts);
-        if (ts[0]) {
-          setDslText(toText(ts[0].dsl_json));
-        }
+        setStrategies(list);
+        setDslText((current) => current || (ts[0] ? toText(ts[0].dsl_json) : ""));
       })
-      .catch((err: unknown) => setNotice(errorMessage(err)));
-    listStrategies()
-      .then(setStrategies)
-      .catch((err: unknown) => setNotice(errorMessage(err)));
-  }, []);
+      .catch((err: unknown) => setLoadError(errorMessage(err)));
+  }, [retry]);
 
   useEffect(() => {
     if (!strategyId) {
       setVersions([]);
       return;
     }
-    listVersions(strategyId)
-      .then(setVersions)
-      .catch((err: unknown) => setNotice(errorMessage(err)));
+    listVersions(strategyId).then(setVersions).catch((err: unknown) => setNotice(errorMessage(err)));
   }, [strategyId]);
 
-  const updateParam = <K extends keyof EmaRsiParams>(key: K, value: EmaRsiParams[K]) =>
-    setParams((p) => ({ ...p, [key]: value }));
+  useEffect(() => {
+    if (optionHint === null || !parsed.ok) return;
+    setDslText(toText(addOptionSelector(setIn(parsed.dsl, ["option"], undefined), optionHint)));
+    setNotice(`Option selector added (${optionHint}). Check the moneyness and expiry.`);
+    onOptionHintUsed?.();
+    // The hint is applied once, when it arrives and a DSL is loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [optionHint, parsed.ok]);
+
+  // Validation runs a moment after the last edit so errors appear next to their fields.
+  useEffect(() => {
+    if (!parsed.ok) {
+      setIssues([]);
+      setValidated(false);
+      return;
+    }
+    let cancelled = false;
+    setValidated(false);
+    const timer = window.setTimeout(() => {
+      validateDsl(parsed.dsl)
+        .then((result) => {
+          if (!cancelled) {
+            setIssues(result.errors);
+            setValidated(true);
+          }
+        })
+        .catch((err: unknown) => !cancelled && setNotice(errorMessage(err)));
+    }, VALIDATE_DELAY_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [parsed]);
 
   const loadTemplate = (t: StrategyTemplate) => {
     setDslText(toText(t.dsl_json));
-    setParams(EMA_RSI_DEFAULTS);
-    setIssues([]);
+    setOpenedId("");
     setNotice(`Loaded template: ${t.name}`);
   };
 
-  const applyFields = () => {
-    if (!parsed.ok) {
-      setNotice(parsed.error);
-      return;
-    }
-    try {
-      setDslText(toText(applyEmaRsiParams(parsed.dsl, params)));
-      setIssues([]);
-      setNotice("Form fields applied to the DSL");
-    } catch {
-      setNotice("Form fields need a DSL with the EMA + RSI template ids");
-    }
-  };
-
-  const runValidate = async () => {
-    if (!parsed.ok) {
-      setIssues([]);
-      setNotice(parsed.error);
-      return;
-    }
-    setBusy(true);
-    try {
-      const result = await validateDsl(parsed.dsl);
-      setIssues(result.errors);
-      setNotice(result.valid ? "DSL is valid" : `${result.errors.length} issue(s) found`);
-    } catch (err) {
-      setNotice(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+  const openVersion = (v: StrategyVersion) => {
+    setDslText(toText(v.dsl_json));
+    setOpenedId(v.id);
+    setNotice(`Opened v${v.version_int}. Saving creates a new version.`);
   };
 
   const runSave = async () => {
-    if (!strategyId) {
-      setNotice("Create or select a strategy first");
-      return;
-    }
-    if (!parsed.ok) {
-      setNotice(parsed.error);
-      return;
-    }
+    if (!strategyId || !parsed.ok) return;
     setBusy(true);
     try {
       const result = await validateDsl(parsed.dsl);
       setIssues(result.errors);
+      setValidated(true);
       if (!result.valid) {
         setNotice(`Not saved: ${result.errors.length} issue(s) found`);
+        setRailTab("validation");
         return;
       }
       const saved = await saveVersion(strategyId, parsed.dsl);
-      setVersions(await listVersions(strategyId));
+      const next = await listVersions(strategyId);
+      setVersions(next);
+      setOpenedId(saved.id);
       setNotice(`Saved version v${saved.version_int}`);
     } catch (err) {
       setNotice(errorMessage(err));
@@ -153,9 +151,7 @@ export function StrategyStudio() {
 
   const runCreate = async () => {
     const name = newName.trim();
-    if (!name) {
-      return;
-    }
+    if (!name) return;
     setBusy(true);
     try {
       const created = await createStrategy(name);
@@ -170,10 +166,13 @@ export function StrategyStudio() {
     }
   };
 
-  const openVersion = (v: StrategyVersion) => {
-    setDslText(toText(v.dsl_json));
-    setIssues([]);
-    setNotice(`Opened version v${v.version_int} (saving creates a new version)`);
+  const focusIssue = (path: string) => {
+    setEditorTab("form");
+    window.setTimeout(() => {
+      const ids = Array.from(document.querySelectorAll<HTMLElement>('[id^="f-"]')).map((e) => e.id);
+      const target = focusTarget(ids, path);
+      if (target) document.getElementById(target)?.focus();
+    }, 0);
   };
 
   const flowNodes: Node[] = graph
@@ -186,180 +185,117 @@ export function StrategyStudio() {
         selectable: false,
       }))
     : [];
-  const flowEdges: Edge[] = graph
-    ? graph.edges.map((e) => ({ id: e.id, source: e.source, target: e.target }))
-    : [];
+  const flowEdges: Edge[] = graph ? graph.edges.map((e) => ({ id: e.id, source: e.source, target: e.target })) : [];
+
+  const selected = strategies.find((s) => s.id === strategyId);
+  const target = versions.find((v) => v.id === openedId) ?? versions[versions.length - 1];
+  const invalid = !parsed.ok || issues.length > 0;
 
   return (
-    <div className="studio">
-      <section className="panel studio-side">
-        <h2>Strategy</h2>
-        <label>
-          Strategy
-          <select value={strategyId} onChange={(e) => setStrategyId(e.target.value)} aria-label="Strategy">
-            <option value="">(none)</option>
-            {strategies.map((s) => (
-              <option key={s.id} value={s.id}>
+    <div className="studio studio-grid">
+      <aside className="panel studio-side" aria-label="Strategies">
+        <h2>Strategies</h2>
+        {loadError && <Banner tone="danger" text={loadError} action={{ label: "Retry", onClick: () => setRetry((n) => n + 1) }} />}
+        {strategies.length === 0 && !loadError && <EmptyState message="No strategies yet. Create one to save versions." />}
+        <ul className="studio-list">
+          {strategies.map((s) => (
+            <li key={s.id}>
+              <Button className="studio-list-item" aria-pressed={s.id === strategyId} onClick={() => setStrategyId(s.id)}>
                 {s.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="studio-row">
-          <input
-            aria-label="New strategy name"
-            placeholder="New strategy name"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-          />
-          <button type="button" onClick={runCreate} disabled={busy || !newName.trim()}>
-            Create
-          </button>
-        </div>
-
-        <h3>Template</h3>
-        <div className="studio-row">
-          {templates.map((t) => (
-            <button key={t.id} type="button" onClick={() => loadTemplate(t)}>
-              {t.name}
-            </button>
+              </Button>
+            </li>
           ))}
-        </div>
+        </ul>
+        <FormField label="New strategy name" value={newName} onValueChange={setNewName} disabled={busy} />
+        <Button onClick={() => void runCreate()} disabled={busy || !newName.trim()}>Create strategy</Button>
+        <h3>New from template</h3>
+        <ul className="studio-list">
+          {templates.map((t) => (
+            <li key={t.id}>
+              <Button className="studio-list-item" onClick={() => loadTemplate(t)} title={t.description}>
+                {t.name} {t.category === "signals" && <Badge variant="status">signals</Badge>}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </aside>
 
-        <h3>Fields (EMA + RSI)</h3>
-        <div className="studio-fields">
-          <label>
-            Fast EMA
-            <input
-              type="number"
-              min={2}
-              value={params.fastPeriod}
-              onChange={(e) => updateParam("fastPeriod", Number(e.target.value))}
-            />
-          </label>
-          <label>
-            Slow EMA
-            <input
-              type="number"
-              min={2}
-              value={params.slowPeriod}
-              onChange={(e) => updateParam("slowPeriod", Number(e.target.value))}
-            />
-          </label>
-          <label>
-            RSI above
-            <input value={params.rsiThreshold} onChange={(e) => updateParam("rsiThreshold", e.target.value)} />
-          </label>
-          <label>
-            Timeframe
-            <select
-              value={params.timeframe}
-              onChange={(e) => updateParam("timeframe", e.target.value as Timeframe)}
-            >
-              {TIMEFRAMES.map((tf) => (
-                <option key={tf} value={tf}>
-                  {tf}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Session start
-            <input value={params.sessionStart} onChange={(e) => updateParam("sessionStart", e.target.value)} />
-          </label>
-          <label>
-            Session end
-            <input value={params.sessionEnd} onChange={(e) => updateParam("sessionEnd", e.target.value)} />
-          </label>
-          <label>
-            Stop loss %
-            <input value={params.stopPercent} onChange={(e) => updateParam("stopPercent", e.target.value)} />
-          </label>
-          <label>
-            Target R:R
-            <input value={params.targetRr} onChange={(e) => updateParam("targetRr", e.target.value)} />
-          </label>
-          <label>
-            Position size %
-            <input value={params.sizingPercent} onChange={(e) => updateParam("sizingPercent", e.target.value)} />
-          </label>
-        </div>
-        <button type="button" onClick={applyFields}>
-          Apply fields to DSL
-        </button>
-
-        <h3>Versions</h3>
-        {strategyId === "" ? (
-          <p className="muted">Select a strategy to see its versions.</p>
-        ) : versions.length === 0 ? (
-          <p className="muted">No saved versions yet.</p>
-        ) : (
-          <ul className="studio-versions">
-            {versions.map((v) => (
-              <li key={v.id}>
-                <button type="button" onClick={() => openVersion(v)}>
-                  v{v.version_int}
-                </button>{" "}
-                <span className="muted">{new Date(v.created_at).toLocaleString()}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="panel studio-main">
-        <div className="studio-row">
-          <button type="button" onClick={runValidate} disabled={busy}>
-            Validate
-          </button>
-          <button type="button" onClick={runSave} disabled={busy || !strategyId}>
-            Save version
-          </button>
-          <span className="studio-notice">{notice}</span>
-        </div>
-
-        {issues.length > 0 && (
-          <ul className="studio-issues" aria-label="Validation issues">
-            {issues.map((i) => (
-              <li key={`${i.path}:${i.message}`}>
-                <code>{i.path}</code> {i.message}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <label className="studio-editor-label">
-          Strategy DSL (JSON, source of truth)
-          <textarea
-            className="studio-editor"
-            spellCheck={false}
-            value={dslText}
-            onChange={(e) => setDslText(e.target.value)}
-            aria-label="Strategy DSL"
-          />
-        </label>
-
-        <h3>Graph</h3>
-        {graph ? (
-          <div className="flow-wrap">
-            <ReactFlow
-              nodes={flowNodes}
-              edges={flowEdges}
-              fitView
-              nodesConnectable={false}
-              elementsSelectable={false}
-            >
-              <Background />
-              <Controls showInteractive={false} />
-            </ReactFlow>
+      <section className="panel studio-main" aria-label="Strategy editor">
+        <div className="studio-head">
+          <div>
+            <h2>{selected?.name ?? "No strategy selected"}</h2>
+            <p className="ui-field-hint">{parsed.ok ? parsed.dsl.meta.name : "Invalid JSON"}</p>
           </div>
-        ) : (
-          <p className="muted">Graph unavailable until the DSL is valid JSON with the DSL structure.</p>
-        )}
-
-        <h3>Backtest</h3>
-        <BacktestPanel key={strategyId} versions={versions} />
+          <div className="studio-actions">
+            <Button variant="primary" onClick={() => void runSave()} busy={busy} disabled={!strategyId || invalid || !validated}
+              title={!strategyId ? "Create or select a strategy first" : invalid ? "Fix the issues first" : undefined}>
+              Save version
+            </Button>
+            <Button onClick={() => target && selected && onOpenBacktests?.({ strategyId: selected.id, versionId: target.id })}
+              disabled={!target || !selected || !onOpenBacktests}>
+              Backtest this version
+            </Button>
+          </div>
+        </div>
+        {!parsed.ok && <Banner tone="danger" text="The DSL is not valid JSON. Fix it in the JSON tab; the form returns when it parses." />}
+        <Tabs label="Editor" value={editorTab} onChange={setEditorTab} items={[
+          { id: "form", label: "Form" }, { id: "json", label: "JSON" }, { id: "graph", label: "Graph" },
+        ]} />
+        <div role="tabpanel">
+          {editorTab === "form" && (parsed.ok ? (
+            <StrategyForm dsl={parsed.dsl} issues={issues} onChange={(next) => setDslText(toText(next))} />
+          ) : <EmptyState message="Form unavailable while the JSON is invalid." />)}
+          {editorTab === "json" && (
+            <label className="studio-editor-label">
+              Strategy DSL (JSON). The form edits this same document.
+              <textarea className="studio-editor" spellCheck={false} value={dslText}
+                onChange={(e) => setDslText(e.target.value)} aria-label="Strategy DSL" />
+            </label>
+          )}
+          {editorTab === "graph" && (graph ? (
+            <div className="flow-wrap">
+              <ReactFlow nodes={flowNodes} edges={flowEdges} fitView nodesConnectable={false} elementsSelectable={false}>
+                <Background />
+                <Controls showInteractive={false} />
+              </ReactFlow>
+            </div>
+          ) : <EmptyState message="Graph unavailable until the DSL is valid JSON with the DSL structure." />)}
+        </div>
       </section>
+
+      <aside className="panel studio-rail" aria-label="Strategy details">
+        <Tabs label="Strategy details" value={railTab} onChange={setRailTab} items={[
+          { id: "validation", label: "Validation" }, { id: "ai", label: "AI draft" }, { id: "versions", label: "Versions" },
+        ]} />
+        <div role="tabpanel">
+          {railTab === "validation" && (!parsed.ok ? <Banner tone="danger" text="The DSL is not valid JSON." />
+            : !validated ? <p className="ui-field-hint" role="status">Checking...</p>
+            : issues.length === 0 ? <p role="status">DSL is valid.</p> : (
+              <ul className="studio-issues" aria-label="Validation issues">
+                {issues.map((i) => (
+                  <li key={`${i.path}:${i.message}`}>
+                    <button type="button" className="ui-button ui-button-ghost" onClick={() => focusIssue(i.path)}>
+                      <code>{i.path}</code> {i.message.replace(/^Value error, /, "")}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ))}
+          {railTab === "ai" && <EmptyState message="AI drafting arrives with the AI screen. Nothing is drafted or saved from here yet." />}
+          {railTab === "versions" && (strategyId === "" ? <EmptyState message="Select a strategy to see its versions." />
+            : versions.length === 0 ? <EmptyState message="No saved versions yet." /> : (
+              <ul className="studio-versions">
+                {versions.map((v) => (
+                  <li key={v.id}>
+                    <Button aria-pressed={v.id === openedId} onClick={() => openVersion(v)}>v{v.version_int}</Button>{" "}
+                    <span className="ui-field-hint">DSL {v.dsl_schema_version} · {formatIstDate(v.created_at)} {formatIstTime(v.created_at)} IST</span>
+                  </li>
+                ))}
+              </ul>
+            ))}
+        </div>
+      </aside>
+      {notice && <Toast message={notice} onDismiss={() => setNotice("")} />}
     </div>
   );
 }

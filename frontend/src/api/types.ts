@@ -101,7 +101,7 @@ export interface StrategyRisk {
   position_sizing: { method: string; value: string };
   stop_loss: { method: string; value: string };
   target?: { method: string; value: string } | null;
-  trailing_stop?: { enabled: boolean; method?: string | null; value?: string | null };
+  trailing_stop?: { enabled: boolean; method?: "percent" | "atr" | null; value?: string | null };
   max_risk_per_trade?: string | null;
   max_daily_loss?: string | null;
 }
@@ -112,6 +112,8 @@ export interface StrategyDsl {
   context: {
     timeframe: Timeframe;
     session_filter: { start: string; end: string } | null;
+    /** IST HH:MM, DSL 1.3. Open positions close at the first bar starting at or after it. */
+    exit_time?: string | null;
   };
   indicators: StrategyIndicator[];
   entry: RuleGroup;
@@ -125,6 +127,8 @@ export interface StrategyDsl {
 export interface StrategyTemplate {
   id: string;
   name: string;
+  /** "signals" marks the template for outside-signal deployments. */
+  category?: string;
   description: string;
   dsl_json: StrategyDsl;
 }

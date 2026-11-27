@@ -1,29 +1,4 @@
-import type { RuleCondition, RuleOperand, StrategyDsl, Timeframe } from "../api/types";
-
-/** Fields the Strategy Studio form edits on top of the EMA + RSI template. */
-export interface EmaRsiParams {
-  fastPeriod: number;
-  slowPeriod: number;
-  rsiThreshold: string;
-  timeframe: Timeframe;
-  sessionStart: string;
-  sessionEnd: string;
-  stopPercent: string;
-  targetRr: string;
-  sizingPercent: string;
-}
-
-export const EMA_RSI_DEFAULTS: EmaRsiParams = {
-  fastPeriod: 9,
-  slowPeriod: 21,
-  rsiThreshold: "50",
-  timeframe: "15m",
-  sessionStart: "09:15",
-  sessionEnd: "15:15",
-  stopPercent: "1.5",
-  targetRr: "2",
-  sizingPercent: "10",
-};
+import type { RuleCondition, RuleOperand, StrategyDsl } from "../api/types";
 
 export type ParsedDsl = { ok: true; dsl: StrategyDsl } | { ok: false; error: string };
 
@@ -33,30 +8,6 @@ export function parseDsl(text: string): ParsedDsl {
   } catch {
     return { ok: false, error: "DSL is not valid JSON" };
   }
-}
-
-/**
- * Applies form fields to a DSL that follows the EMA + RSI template ids
- * (`ema_fast`, `ema_slow`, `rsi14`). Returns a new object; `base` is not mutated.
- */
-export function applyEmaRsiParams(base: StrategyDsl, p: EmaRsiParams): StrategyDsl {
-  const dsl = JSON.parse(JSON.stringify(base)) as StrategyDsl;
-  for (const ind of dsl.indicators) {
-    if (ind.id === "ema_fast") {
-      ind.params.period = p.fastPeriod;
-    } else if (ind.id === "ema_slow") {
-      ind.params.period = p.slowPeriod;
-    }
-  }
-  dsl.entry.conditions = dsl.entry.conditions.map((c) =>
-    c.type === "compare" && c.left === "rsi14" ? { ...c, right: { const: p.rsiThreshold } } : c,
-  );
-  dsl.context.timeframe = p.timeframe;
-  dsl.context.session_filter = { start: p.sessionStart, end: p.sessionEnd };
-  dsl.risk.stop_loss.value = p.stopPercent;
-  dsl.risk.position_sizing.value = p.sizingPercent;
-  dsl.risk.target = { method: "rr", value: p.targetRr };
-  return dsl;
 }
 
 export function operandLabel(op: RuleOperand): string {
