@@ -836,3 +836,47 @@ input[type="date"] {
   background: rgba(255, 193, 7, 0.14);
   font-weight: 600;
 }
+
+/* Connections (B-20): broker cards, the add/edit form and the diagnostics box. */
+.conn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conn-form {
+  max-width: 520px;
+}
+
+.conn-saved {
+  color: var(--up);
+}
+
+.conn-problems {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.conn-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.conn-diagnostics {
+  max-height: 240px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.conn-card .paper-head,
+.conn-card .paper-actions {
+  flex-wrap: wrap;
+}

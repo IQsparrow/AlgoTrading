@@ -1,18 +1,22 @@
 import { useEffect, useState } from "react";
 import { AUTH_EXPIRED_EVENT, clearToken, getToken } from "./api/client";
+import { Connections } from "./components/Connections";
 import { DailySummary } from "./components/DailySummary";
 import { LoginForm } from "./components/LoginForm";
 import { OptionChain } from "./components/OptionChain";
 import { PaperPanel } from "./components/PaperPanel";
 import { StrategyStudio } from "./components/StrategyStudio";
 import { TradingScreen } from "./components/TradingScreen";
+import { initialViewFor } from "./lib/connections";
 
-type View = "trading" | "studio" | "paper" | "chain" | "summary";
+type View = "trading" | "studio" | "paper" | "chain" | "summary" | "connections";
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean>(() => getToken() !== null);
   const [health, setHealth] = useState<string>("checking...");
-  const [view, setView] = useState<View>("trading");
+  const [view, setView] = useState<View>(
+    () => initialViewFor(window.location.search) ?? "trading",
+  );
 
   useEffect(() => {
     fetch("/health")
@@ -75,6 +79,13 @@ export default function App() {
             >
               Daily summary
             </button>
+            <button
+              type="button"
+              className={view === "connections" ? "active" : ""}
+              onClick={() => setView("connections")}
+            >
+              Connections
+            </button>
           </nav>
         )}
         {authed && (
@@ -92,6 +103,8 @@ export default function App() {
           <OptionChain />
         ) : view === "summary" ? (
           <DailySummary />
+        ) : view === "connections" ? (
+          <Connections />
         ) : (
           <PaperPanel />
         )
