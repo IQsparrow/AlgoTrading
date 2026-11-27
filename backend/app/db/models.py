@@ -20,6 +20,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -374,3 +375,23 @@ class LiveQuoteSnapshot(UUIDMixin, TimestampMixin, Base):
     ask: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     ltp: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     quote_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class BrokerConnection(UUIDMixin, TimestampMixin, Base):
+    """A user's saved broker (D90, D91). Secrets are encrypted; `config` holds non-secret values.
+
+    `is_live` marks the one connection per user that feeds live paper trading."""
+
+    __tablename__ = "broker_connections"
+    __table_args__ = (UniqueConstraint("user_id", "label", name="uq_broker_connection_label"),)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    broker_id: Mapped[str] = mapped_column(String(32))
+    label: Mapped[str] = mapped_column(String(64))
+    secrets_encrypted: Mapped[str] = mapped_column(Text, default="")
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    is_live: Mapped[bool] = mapped_column(Boolean, default=False)
+    live_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_check_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    last_check_message: Mapped[str] = mapped_column(String(300), default="")
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

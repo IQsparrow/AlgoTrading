@@ -17,6 +17,7 @@ from app.api import (
     auth,
     backtests,
     broker,
+    brokers,
     candles,
     data,
     fno,
@@ -47,8 +48,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if not settings.live_runner_enabled:
         yield
         return
+    from app.brokers import service as broker_connections
+    from app.db.base import SessionLocal as LiveSession
     from app.live.runtime import get_runtime
 
+    with LiveSession() as live_db:
+        broker_connections.refresh_live(live_db)  # the saved live connection, else .env (D90)
     runtime = get_runtime()
     stop = asyncio.Event()
     tasks = [
@@ -99,6 +104,7 @@ app.include_router(backtests.router, prefix="/api/v1")
 app.include_router(paper.router, prefix="/api/v1")
 app.include_router(fno.router, prefix="/api/v1")
 app.include_router(broker.router, prefix="/api/v1")
+app.include_router(brokers.router, prefix="/api/v1")
 app.include_router(system.router, prefix="/api/v1")
 
 

@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     access_token_ttl_minutes: int = 60
+    # Encrypts saved broker credentials (D91). Empty in development derives a key from JWT_SECRET.
+    credentials_key: SecretStr = SecretStr("")
 
     # Market / session defaults
     market_timezone: str = "Asia/Kolkata"  # IST session context

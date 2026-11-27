@@ -14,7 +14,7 @@ from app.core.config import Settings, get_settings
 from app.core.time import now_utc
 from app.db import base as db_base
 from app.live.feed import FlattradeFeed, WebsocketsTransport
-from app.live.flattrade_api import FlattradeClient
+from app.live.flattrade_api import FlattradeClient, FlattradeCredentials
 from app.live.quotes import QuoteBook, rules_from_settings
 from app.live.runner import LiveRunner
 from app.live.session import SessionStore
@@ -31,6 +31,24 @@ class LiveRuntime:
 
 
 _runtime: LiveRuntime | None = None
+_live_credentials: FlattradeCredentials | None = None
+
+
+def live_credentials() -> FlattradeCredentials:
+    """The live connection's values (D90), or the .env values when no connection is live."""
+    if _live_credentials is not None:
+        return _live_credentials
+    return FlattradeCredentials.from_settings(get_settings())
+
+
+def set_live_credentials(credentials: FlattradeCredentials | None) -> None:
+    """Called when the live broker connection changes. A different API key ends the session,
+    because the token belongs to the old key."""
+    global _live_credentials
+    before = live_credentials().api_key
+    _live_credentials = credentials
+    if _runtime is not None and live_credentials().api_key != before:
+        _runtime.sessions.clear()
 
 
 def _session() -> Session:
@@ -59,7 +77,7 @@ def get_runtime() -> LiveRuntime:
         settings = get_settings()
         sessions = SessionStore()
         quotes = QuoteBook()
-        client = FlattradeClient(settings, sessions)
+        client = FlattradeClient(settings, sessions, credentials=live_credentials)
         runner = LiveRunner(
             session_factory=_session,
             sessions=sessions,

@@ -12,35 +12,44 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import RedirectResponse
+from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.brokers import service as connections
 from app.core.config import get_settings
 from app.core.errors import AppError, ValidationError
 from app.core.time import now_utc
+from app.db.base import get_db
 from app.db.models import User
-from app.live.runtime import get_runtime
+from app.live.runtime import get_runtime, live_credentials
 
 router = APIRouter(prefix="/broker/flattrade", tags=["broker"])
 
 
 @router.get("/login-url")
-def login_url(user: User = Depends(get_current_user)) -> dict[str, Any]:
+def login_url(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Login URL of the live Flattrade connection, or of the .env keys when none is live."""
     del user
-    settings = get_settings()
-    if not settings.flattrade_api_key:
-        raise ValidationError("FLATTRADE_API_KEY is not set in .env")
-    return {
-        "url": f"{settings.flattrade_auth_url}?app_key={quote(settings.flattrade_api_key)}",
-        "redirect_url": settings.flattrade_redirect_url or None,
-    }
+    connections.refresh_live(db)
+    url = get_runtime().client.login_url()
+    if url is None:
+        raise ValidationError(
+            "No Flattrade API key. Add a Flattrade connection and set it live, "
+            "or set FLATTRADE_API_KEY in .env"
+        )
+    return {"url": url, "redirect_url": live_credentials().redirect_url or None}
 
 
 @router.get("/callback")
 def callback(
     request_code: str | None = Query(default=None),
     code: str | None = Query(default=None),
+    db: Session = Depends(get_db),
 ) -> RedirectResponse:
     settings = get_settings()
+    connections.refresh_live(db)
     base = settings.frontend_url.rstrip("/") + "/"
     value = request_code or code
     if not value:

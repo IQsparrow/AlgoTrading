@@ -24,9 +24,17 @@ def is_production(settings: Settings) -> bool:
 
 
 def secret_problems(settings: Settings) -> list[str]:
+    problems = []
     if settings.jwt_secret.strip() in ("", DEV_JWT_SECRET):
-        return ["JWT_SECRET is empty or the development default; set a strong secret in .env"]
-    return []
+        problems.append(
+            "JWT_SECRET is empty or the development default; set a strong secret in .env"
+        )
+    if not settings.credentials_key.get_secret_value().strip():
+        problems.append(
+            "CREDENTIALS_KEY is empty; create one with "
+            "python -m scripts.generate_credentials_key and set it in .env"
+        )
+    return problems
 
 
 def seed_password_problems(db: Session) -> list[str]:

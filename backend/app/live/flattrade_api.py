@@ -10,7 +10,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any, Final
+from urllib.parse import quote
 
 import httpx
 
@@ -43,6 +46,29 @@ _EXPIRED = re.compile(r"session expired|invalid session", re.IGNORECASE)
 _MAX_REASON = 160
 
 
+@dataclass(frozen=True)
+class FlattradeCredentials:
+    """Per-connection values. From a saved broker connection, or from .env as a fallback (D90)."""
+
+    api_key: str = ""
+    api_secret: str = field(default="", repr=False)
+    redirect_url: str = ""
+    expected_ip: str = ""
+    body_encoding: str = "form"
+    scrip_master_url_nfo: str = ""
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> FlattradeCredentials:
+        return cls(
+            api_key=settings.flattrade_api_key,
+            api_secret=settings.flattrade_api_secret.get_secret_value(),
+            redirect_url=settings.flattrade_redirect_url,
+            expected_ip=settings.flattrade_expected_ip,
+            body_encoding=settings.flattrade_body_encoding,
+            scrip_master_url_nfo=settings.flattrade_scrip_master_url_nfo,
+        )
+
+
 def session_hash(api_key: str, request_code: str, api_secret: str) -> str:
     """SHA-256 hex of key, code and secret joined with no separator (gettoken.py)."""
     return hashlib.sha256(f"{api_key}{request_code}{api_secret}".encode()).hexdigest()
@@ -73,18 +99,23 @@ class FlattradeClient:
         *,
         http: httpx.Client | None = None,
         limiter: CompositeLimiter | None = None,
+        credentials: Callable[[], FlattradeCredentials] | None = None,
     ) -> None:
         self._settings = settings
         self._session = session
+        self._credentials = credentials or (lambda: FlattradeCredentials.from_settings(settings))
         self._http = http or httpx.Client(timeout=10.0)
         self._limiter = limiter or CompositeLimiter(per_second=40, per_minute=200)
 
     def exchange_code(self, request_code: str) -> None:
         """Exchange the one-time code for a session and store it in memory. Logs nothing secret."""
-        key = self._settings.flattrade_api_key
-        secret = self._settings.flattrade_api_secret.get_secret_value()
+        creds = self._credentials()
+        key, secret = creds.api_key, creds.api_secret
         if not key or not secret:
-            raise ValidationError("FLATTRADE_API_KEY and FLATTRADE_API_SECRET must be set in .env")
+            raise ValidationError(
+                "Flattrade API key and secret are not set. Add a Flattrade connection, "
+                "or set FLATTRADE_API_KEY and FLATTRADE_API_SECRET in .env"
+            )
         payload = {
             "api_key": key,
             "request_code": request_code,
@@ -96,7 +127,7 @@ class FlattradeClient:
             raise BrokerRequestFailed("could not reach the Flattrade token service") from exc
         data = _reply(response)
         if is_ip_refusal(response.status_code, _reason(data)):
-            raise BrokerIPRejected(self._ip_message())
+            raise BrokerIPRejected(self._ip_message(creds.expected_ip))
         if data.get("stat") != "Ok" or not data.get("token"):
             raise BrokerRequestFailed(
                 f"Flattrade refused the login: {_reason(data) or 'no reason given'}"
@@ -130,7 +161,7 @@ class FlattradeClient:
         return data
 
     def _post(self, url: str, body: dict[str, Any], token: str) -> httpx.Response:
-        encoding = self._settings.flattrade_body_encoding
+        encoding = self._credentials().body_encoding or "form"
         if encoding == "form":
             return self._http.post(
                 url, data={"jData": json.dumps(body, separators=(",", ":")), "jKey": token}
@@ -141,10 +172,11 @@ class FlattradeClient:
 
     def download_scrip_master(self) -> str:
         """Fetch the NFO scrip master text from the configured URL (one call per day, D80 job)."""
-        url = self._settings.flattrade_scrip_master_url_nfo
+        url = self._credentials().scrip_master_url_nfo
         if not url:
             raise ValidationError(
-                "FLATTRADE_SCRIP_MASTER_URL_NFO is not set; confirm the URL in docs/20 section 7"
+                "The Flattrade NFO scrip master URL is not set (connection setting, or "
+                "FLATTRADE_SCRIP_MASTER_URL_NFO); confirm the URL in docs/20 section 7"
             )
         try:
             response = self._http.get(url)
@@ -154,8 +186,14 @@ class FlattradeClient:
             raise BrokerRequestFailed(f"scrip master download returned HTTP {response.status_code}")
         return response.text
 
-    def _ip_message(self) -> str:
-        expected = self._settings.flattrade_expected_ip or "not set (FLATTRADE_EXPECTED_IP)"
+    def login_url(self) -> str | None:
+        key = self._credentials().api_key
+        if not key:
+            return None
+        return f"{self._settings.flattrade_auth_url}?app_key={quote(key)}"
+
+    def _ip_message(self, expected_ip: str) -> str:
+        expected = expected_ip or "not set (expected IP)"
         return (
             "Flattrade refused the login from this server's IP address. The static IP registered "
             "on the API key must be this server's outbound IP. "

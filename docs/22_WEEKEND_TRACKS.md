@@ -66,18 +66,43 @@ Agent for all: `frontend-dev`. Skill: `ui-component`. Read `docs/16_CHART_INTERA
 
 | ID | Screen | Waits for |
 |---|---|---|
-| B-20 | Connections: add broker, enter keys, test, connect, status | A-02 API |
+| B-20 | Connections: add broker, enter keys, test, connect, status | **Ready** — contract below |
 | B-21 | Settings: charges and margin tables, alert channels | A-05 API |
 | B-22 | Signal sources and manual paper orders | A-06, A-08 API |
 | B-23 | AI assistant panel | A-10 API |
 | B-24 | Forex workspace | A-12 API |
 
+### B-20 Connections screen — API contract (A-01/A-02 done, D90/D91)
+
+All routes need the app bearer token. Base: `/api/v1`. Secrets are write-only: no route returns them.
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /brokers` | – | `{items:[{id,name,auth:"redirect"|"token",capabilities:[..],fields:[{name,label,secret,required,help,choices}],docs_url,notes,daily_login,data_cost,orders:false}]}` |
+| `GET /broker-connections` | – | `{items:[Connection]}` |
+| `POST /broker-connections` | `{broker_id,label,values:{field:value}}` | `201 Connection`; `422` with `details.problems` |
+| `GET /broker-connections/{id}` | – | `Connection` |
+| `PATCH /broker-connections/{id}` | `{label?,values?}` — a secret left out is kept; `""` clears a non-secret | `Connection` |
+| `DELETE /broker-connections/{id}` | – | `204` |
+| `POST /broker-connections/{id}/live` | `{live:true|false}` | `Connection` (only one live per user) |
+| `POST /broker-connections/{id}/check` | – | `{ok,message,live}` (`live:true` = the broker itself answered) |
+| `GET /broker-connections/{id}/login-url` | – | `{url,redirect_url,is_live,auth}` |
+
+`Connection` = `{id,broker_id,broker_name,label,config:{..non-secret..},secrets_set:[names],secrets_readable,is_live,live_since,last_check_at,last_check_ok,last_check_message,created_at}`.
+
+Screen behaviour:
+- Build the add/edit form from the broker's `fields` (password inputs for `secret:true`, a select when `choices` is non-empty, `help` as hint text). Never prefill a secret; show "saved" when its name is in `secrets_set` and "leave blank to keep".
+- Show capability chips and `data_cost`, `notes`, `daily_login` ("log in every trading day").
+- Row actions: Test (calls `/check`, shows the message), Set live / Stop live, Connect (only when live and `auth` is `redirect`: open `url` in the same tab; the existing callback returns to the app with `?flattrade=connected|error|missing-code`), Edit, Delete (confirm).
+- Reuse the session/feed status from `GET /broker/flattrade/status` (existing `LiveFeedPanel`) for the live connection.
+- If `secrets_readable` is false, show "Saved keys cannot be read; enter them again."
+
 ## Track A tasks (Claude)
 
 | ID | Task |
 |---|---|
-| A-01 | Broker contract (`app/brokers`): one interface, capability list, registry; Flattrade moved behind it with no behaviour change |
-| A-02 | Broker connections: per-user, credentials encrypted at rest, Connections API (list, create, test, connect, disconnect); `.env` keys become a fallback |
+| A-01 ✅ | Broker contract (`app/brokers`): one interface, capability list, registry; Flattrade moved behind it with no behaviour change |
+| A-02 ✅ | Broker connections: per-user, credentials encrypted at rest, Connections API (list, create, test, connect, disconnect); `.env` keys become a fallback |
 | A-03 | Per-user ownership audit: every account, strategy, connection, alert setting scoped to its user; tests |
 | A-04 | Dhan market-data adapter behind the contract (built against fakes; real check by the owner) |
 | A-05 | Charges and margin as stored, versioned settings per broker/segment; API |

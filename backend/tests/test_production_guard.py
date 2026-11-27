@@ -20,7 +20,12 @@ STRONG_SECRET = "x" * 48
 
 
 def _settings(**overrides) -> Settings:
-    values = {"environment": "production", "jwt_secret": STRONG_SECRET, **overrides}
+    values = {
+        "environment": "production",
+        "jwt_secret": STRONG_SECRET,
+        "credentials_key": "a-real-credentials-key",
+        **overrides,
+    }
     return Settings(**values)
 
 
@@ -76,3 +81,8 @@ def test_the_seed_refuses_to_run_in_production(monkeypatch):
     monkeypatch.setattr(seed, "get_settings", lambda: _settings())
     with pytest.raises(SystemExit, match="create_owner"):
         seed.main()
+
+
+def test_production_refuses_an_empty_credentials_key(db):
+    with pytest.raises(ProductionConfigError, match="CREDENTIALS_KEY is empty"):
+        assert_production_ready(_settings(credentials_key=""), lambda: db)
