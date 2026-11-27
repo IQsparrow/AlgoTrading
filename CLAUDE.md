@@ -6,3 +6,5 @@ Read it before any task, then read the relevant file(s) in `docs/` (source of tr
 Non-negotiables: Decimal money only · UTC storage + IST context · versioned immutable strategy DSL (no raw user code) · risk engine authoritative (AI never bypasses) · paper/live strictly separated · swappable data adapters · follow roadmap order (M1→M6, then Phase 1b→5) · keep repo `docker compose up`-runnable on a fresh machine.
 
 Reuse existing patterns; create reusable modules/helpers when a pattern repeats. Test per `docs/10_TESTING_STRATEGY.md`.
+
+Working model: `docs/21_DEV_OPERATING_MODEL.md` · product intent: `docs/00_VISION.md` · tasks: `docs/BOARD.md`. In this project Claude plans, writes task specs and reviews; GitHub Copilot implements (see docs/21 §1).

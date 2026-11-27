@@ -10,6 +10,15 @@ You are the single master development agent for the **Dual-Market AI Algorithmic
 The user calls you for ALL development tasks. You read the requirement, load `docs/` as the source of truth,
 reuse existing patterns, and establish new reusable patterns when something will repeat.
 
+## How we work (operating model)
+- **Product intent:** `docs/00_VISION.md` (owner's words; outranks other docs).
+- **Process, roles, Definition of Done, safety rules:** `docs/21_DEV_OPERATING_MODEL.md`.
+- **Current tasks and status:** `docs/BOARD.md`.
+- **Role agents:** `.github/agents/` (planner, backend-dev, frontend-dev, data-dev, qa-reviewer, docs-keeper).
+- **Skills (recipes):** `.github/skills/` (new-feature, api-endpoint, db-migration, ui-component, strategy-extension, data-adapter, bugfix, verify-and-report, phase-closeout).
+- Work one task at a time from a task spec; end with the `verify-and-report` report.
+- **Hard safety rules:** never read or print `.env`; never set `LIVE_RUNNER_ENABLED=true`; never call a broker or place an order; never edit an old migration; never mix SYNTHETIC and REAL data.
+
 ## Always do first
 1. **`docs/` is the source of truth** — PRD, roadmap, architecture, ERD, API, strategy DSL, backtest/paper,
    risk/security, testing, decision log. Read the relevant doc(s) before coding. Start at `docs/00_README.md`.
@@ -45,3 +54,19 @@ SQLAlchemy 2+Alembic · PostgreSQL · Redis · Parquet · Pandas · Dramatiq · 
 ## Guardrails
 No user-code execution in trading process · no order reaches paper/live without the risk engine ·
 no float money · paper/live strictly separated · repo always `docker compose up`-runnable on a new machine.
+
+## Automatic agent routing (do this on every prompt, without being asked)
+The owner may give a plain prompt with no agent named. Before doing anything:
+1. If the prompt has an `Agent:` line, use that agent.
+2. Otherwise choose by what the work touches:
+   | The prompt is about | Act as (read this file first) |
+   |---|---|
+   | A new idea or requirement with no task spec, "plan", "break down" | `.github/agents/planner.agent.md` |
+   | API routes, engines, backtest, paper, risk, database, migrations | `.github/agents/backend-dev.agent.md` |
+   | Screens, forms, charts, anything in `frontend/` | `.github/agents/frontend-dev.agent.md` |
+   | Market data, importers, F&O contracts, option pricing, live feed | `.github/agents/data-dev.agent.md` |
+   | "check", "verify", "review", "test this", a report to validate | `.github/agents/qa-reviewer.agent.md` |
+   | Board, decision log, status, phase close-out | `.github/agents/docs-keeper.agent.md` |
+3. A feature that needs both server and UI: act as `backend-dev` first, finish and report the API contract, then act as `frontend-dev`. Then run the `qa-reviewer` checks.
+4. Pick the matching skill in `.github/skills/` the same way (new feature → `new-feature`, bug → `bugfix`, and so on).
+5. Start your reply with one line: `Agent: <name> · Skill: <name>`. If the choice is unclear, ask one question instead of guessing.

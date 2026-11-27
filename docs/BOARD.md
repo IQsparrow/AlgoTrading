@@ -1,0 +1,33 @@
+# Task Board
+
+One line per task. Status: Todo → Doing → Review → Done. Owner agent from `docs/21_DEV_OPERATING_MODEL.md`.
+Only the docs-keeper (or the tool finishing a task) edits this file. History of finished phases stays in `CONTINUE_HERE.md`.
+
+## Now — Phase 1b-d: live paper trading (Flattrade)
+
+| ID | Task | Agent | Status | Commit / note |
+|---|---|---|---|---|
+| LP-01 | Real login through Connect Flattrade; note redirect parameter and message | Owner | Todo | Key approved, values in `.env` |
+| LP-02 | Download NFO scrip master; run `inspect_fno_file`; report layout | Owner | Todo | Sets `FLATTRADE_SCRIP_MASTER_URL_NFO` |
+| LP-03 | Diagnostics call: body encoding, timestamp time zone, history depth | Owner | Todo | docs/20 §7 step 3 |
+| LP-04 | Fix `layouts.py` and `app/live/clock.py` from LP-02/LP-03 results; tests | data-dev | Todo | Blocked by LP-02, LP-03 |
+| LP-05 | First market-hours run: NIFTY future + NIFTY ATM CE, 30 min | Owner + qa-reviewer | Todo | Blocked by LP-04 |
+| LP-06 | Phase 1b-d close-out and tag | docs-keeper | Todo | Blocked by LP-05 |
+
+## Next — Realignment (blocked on `docs/00_VISION.md`)
+
+| ID | Task | Agent | Status | Commit / note |
+|---|---|---|---|---|
+| RA-01 | Owner fills `docs/00_VISION.md` sections 1–10 | Owner | Todo | |
+| RA-02 | Gap analysis: vision vs built; keep / change / drop list | Claude (planner) | Todo | Blocked by RA-01 |
+| RA-03 | Revised roadmap and task list from RA-02 | Claude (planner) | Todo | Owner approves |
+
+## Housekeeping
+
+| ID | Task | Agent | Status | Commit / note |
+|---|---|---|---|---|
+| HK-01 | Private GitHub remote and first push (backup; CI runs) | Owner | Todo | Code exists only on this Mac |
+| HK-02 | Move old rounds in `CONTINUE_HERE.md` to a history section | docs-keeper | Todo | |
+
+## Later (not started; order decided after RA-03)
+- Real option premiums in backtests (D72) · Dhan historical data adapter (D74) · VPS deployment · Phase 2 Forex · Phase 3 AI assistant · Phase 4 real-money live
