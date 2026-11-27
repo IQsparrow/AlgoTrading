@@ -7,6 +7,7 @@ import { getGlobalKillSwitch, setGlobalKillSwitch } from "../../api/system";
 import { STATUS_POLL_MS } from "../../lib/live";
 import {
   initialView,
+  isForexView,
   loadFolded,
   navItem,
   resolveView,
@@ -23,6 +24,9 @@ import { AiSettings } from "../AiSettings";
 import { AlertsPanel } from "../AlertsPanel";
 import { Connections } from "../Connections";
 import { DailySummary } from "../DailySummary";
+import { FxBacktestScreen } from "../fx/FxBacktestScreen";
+import { FxChartScreen } from "../fx/FxChartScreen";
+import { FxToolsScreen } from "../fx/FxToolsScreen";
 import { JournalScreen } from "../JournalScreen";
 import { MarketCalendar } from "../MarketCalendar";
 import { OptionChain } from "../OptionChain";
@@ -96,6 +100,12 @@ function Screen({
       return <RatesScreen role={role} onChanged={onRatesChanged} />;
     case "summary":
       return <DailySummary />;
+    case "fx-chart":
+      return <FxChartScreen role={role} />;
+    case "fx-tools":
+      return <FxToolsScreen />;
+    case "fx-backtest":
+      return <FxBacktestScreen />;
     case "connections":
       return <Connections role={role} />;
     case "alerts":
@@ -253,6 +263,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
       <div className="shell-main">
         <TopBar
           title={navItem(activeView).label}
+          globalSim={isForexView(activeView)}
           user={user}
           market={market}
           marketFailed={marketFailed}

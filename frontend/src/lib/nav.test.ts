@@ -7,6 +7,7 @@ import {
   comingSoon,
   groupedNav,
   initialView,
+  isForexView,
   loadFolded,
   loadView,
   resolveView,
@@ -27,13 +28,14 @@ function fakeStorage(initial: Record<string, string> = {}) {
 }
 
 describe("navigation groups", () => {
-  it("lists the four groups in order with the screens docs/25 names", () => {
+  it("lists the groups in order with the screens docs/25 names", () => {
     const groups = groupedNav("owner");
-    expect(groups.map((g) => g.label)).toEqual(["Trade", "Build", "Run", "System"]);
+    expect(groups.map((g) => g.label)).toEqual(["Trade", "Build", "Run", "Forex", "System"]);
     expect(groups.map((g) => g.items.map((i) => i.label))).toEqual([
       ["Chart", "Option chain"],
       ["Strategies", "Backtests"],
       ["Deployments", "Signals", "Journal", "Daily summary"],
+      ["Pairs and chart", "Calculators", "Forex backtest"],
       ["Connections", "Charges and margin", "AI", "Alerts", "Users", "Account"],
     ]);
   });
@@ -42,6 +44,10 @@ describe("navigation groups", () => {
     expect(visibleItems("member").some((i) => i.id === "users")).toBe(false);
     expect(visibleItems("owner").some((i) => i.id === "users")).toBe(true);
     expect(visibleItems(null).some((i) => i.id === "users")).toBe(false);
+  });
+
+  it("marks only the Forex screens as Forex views", () => {
+    expect(NAV_ITEMS.filter((i) => isForexView(i.id)).map((i) => i.id)).toEqual(["fx-chart", "fx-tools", "fx-backtest"]);
   });
 
   it("has unique ids", () => {

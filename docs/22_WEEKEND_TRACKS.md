@@ -84,7 +84,7 @@ Agent for all: `frontend-dev`. Skill: `ui-component`. Read `docs/16_CHART_INTERA
 | B-21 | Settings: charges and margin (rate sets) | **Ready** — contract below |
 | B-22 | Signal sources (outside signals) | **Ready** — contract below (manual paper orders wait for A-08) |
 | B-23 | AI assistant panel | **Ready** — contract below |
-| B-24 | Forex workspace | A-12 API |
+| B-24 | Forex workspace — **built by Claude at the owner's request (2026-11-28)**: pairs and chart with bid/ask, calculators, Forex backtest, sidebar group and GLOBAL-SIM badge. Not built: bar replay on the Forex chart; `market_sessions` in the strategy form editor | A-12 API |
 | B-25 | Users and account screen | **Ready** — `GET /auth/me` → `{id,email,role}`; `POST /auth/password` `{current_password,new_password}` → 204; owner only: `GET /users` → `{items:[{id,email,role,is_active,created_at}]}`, `POST /users` `{email,password (≥12 chars),role?}`, `PATCH /users/{id}` `{role?,is_active?,password?}`. Hide owner-only controls (ingest, global kill switch write, test alert, live broker login/logout, Set live, Users) when `role` is `member`; a `403 FORBIDDEN` means owner only |
 
 ### B-20 Connections screen — API contract (A-01/A-02 done, D90/D91)

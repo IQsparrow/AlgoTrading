@@ -9,6 +9,9 @@ export type ViewId =
   | "signals"
   | "journal"
   | "summary"
+  | "fx-chart"
+  | "fx-tools"
+  | "fx-backtest"
   | "connections"
   | "rates"
   | "ai"
@@ -16,7 +19,7 @@ export type ViewId =
   | "users"
   | "account";
 
-export type GroupId = "trade" | "build" | "run" | "system";
+export type GroupId = "trade" | "build" | "run" | "forex" | "system";
 
 export interface NavItem {
   id: ViewId;
@@ -31,6 +34,7 @@ export const GROUP_LABELS: Record<GroupId, string> = {
   trade: "Trade",
   build: "Build",
   run: "Run",
+  forex: "Forex",
   system: "System",
 };
 
@@ -61,6 +65,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
     ownerOnly: false,
   },
   { id: "summary", label: "Daily summary", group: "run", comingSoon: "", ownerOnly: false },
+  { id: "fx-chart", label: "Pairs and chart", group: "forex", comingSoon: "", ownerOnly: false },
+  { id: "fx-tools", label: "Calculators", group: "forex", comingSoon: "", ownerOnly: false },
+  { id: "fx-backtest", label: "Forex backtest", group: "forex", comingSoon: "", ownerOnly: false },
   { id: "connections", label: "Connections", group: "system", comingSoon: "", ownerOnly: false },
   {
     id: "rates",
@@ -97,7 +104,7 @@ export const DEFAULT_VIEW: ViewId = "chart";
 export const VIEW_KEY = "algo.view";
 export const SIDEBAR_KEY = "algo.sidebar";
 
-const GROUP_ORDER: GroupId[] = ["trade", "build", "run", "system"];
+const GROUP_ORDER: GroupId[] = ["trade", "build", "run", "forex", "system"];
 
 type ReadableStorage = Pick<Storage, "getItem">;
 type WritableStorage = Pick<Storage, "setItem">;
@@ -156,4 +163,9 @@ export function saveFolded(storage: WritableStorage, folded: boolean): void {
 export function comingSoon(id: ViewId): string | null {
   const text = navItem(id).comingSoon;
   return text === "" ? null : text;
+}
+
+/** Forex screens are simulation only: the shell shows GLOBAL-SIM and Forex hours for them. */
+export function isForexView(id: ViewId): boolean {
+  return navItem(id).group === "forex";
 }

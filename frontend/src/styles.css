@@ -1872,3 +1872,23 @@ body {
 .drawing text { fill: var(--info); font: 11px var(--font-mono); }
 .drawing-selected line, .drawing-selected rect { stroke-width: 3; }
 .drawing-selected { filter: drop-shadow(0 0 3px var(--accent)); }
+
+/* B-24 Forex workspace (GLOBAL-SIM) */
+.fx-page { display: grid; gap: 16px; min-width: 0; padding: 16px; }
+.fx-page h2 .badge, .fx-result h3 .badge { margin-left: 8px; vertical-align: middle; }
+.fx-status { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.fx-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: start; min-width: 0; }
+.fx-form > .fx-costs, .fx-form > .fx-actions, .fx-form > .fx-wide { grid-column: 1 / -1; }
+.fx-costs { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.fx-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fx-check { margin-top: 0; align-self: center; min-height: 40px; }
+.fx-card { display: grid; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.fx-card h3, .fx-result h3 { margin: 0; font-size: 14px; }
+.fx-card > p { margin: 0; }
+.fx-result { display: grid; gap: 16px; min-width: 0; }
+.fx-chart-card { display: grid; gap: 8px; min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); }
+.fx-chart { width: 100%; height: 420px; min-width: 0; }
+.fx-equity { width: 100%; height: 160px; color: var(--accent); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+@media (max-width: 767px) {
+  .fx-chart { height: 300px; }
+}

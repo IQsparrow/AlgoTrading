@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { LiveStatus } from "../../api/connections";
 import type { AuthUser } from "../../api/auth";
+import { getFxMarket, type FxMarket } from "../../api/fx";
 import type { MarketStatus } from "../../api/market";
+import { fxMarketText } from "../../lib/fx";
 import { marketText, modeBadgeFor } from "../../lib/marketStatus";
 import { feedPill, formatClock, ownerGate, roleLabel } from "../../lib/shell";
 import type { ViewId } from "../../lib/nav";
@@ -11,6 +13,8 @@ import { NavIcon } from "./NavIcon";
 
 interface Props {
   title: string;
+  /** Forex screens: show GLOBAL-SIM and Forex hours in place of the paper mode and NSE status. */
+  globalSim?: boolean;
   user: AuthUser | null;
   market: MarketStatus | null;
   marketFailed: boolean;
@@ -29,6 +33,30 @@ export function TopBar(props: Props) {
   const { title, user, market, marketFailed, status, statusFailed, killSwitchOn, killSwitchBusy } = props;
   const [now, setNow] = useState(() => new Date());
   const [menuOpen, setMenuOpen] = useState(false);
+  const [fxMarket, setFxMarket] = useState<FxMarket | null>(null);
+  const [fxFailed, setFxFailed] = useState(false);
+  const globalSim = props.globalSim === true;
+
+  useEffect(() => {
+    if (!globalSim) return;
+    let active = true;
+    const load = () =>
+      getFxMarket()
+        .then((next) => {
+          if (!active) return;
+          setFxMarket(next);
+          setFxFailed(false);
+        })
+        .catch(() => {
+          if (active) setFxFailed(true);
+        });
+    void load();
+    const timer = window.setInterval(load, 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [globalSim]);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -70,10 +98,14 @@ export function TopBar(props: Props) {
         <NavIcon name="menu" />
       </button>
       <h1 className="topbar-title">{title}</h1>
-      <Badge variant={mode.variant}>{mode.text}</Badge>
+      {globalSim ? <Badge variant="synthetic">GLOBAL-SIM</Badge> : <Badge variant={mode.variant}>{mode.text}</Badge>}
       <span className="market-status">
-        <StatusPill tone={exchange.tone}>{exchange.text}</StatusPill>
-        {exchange.warning !== null && (
+        {globalSim ? (
+          <StatusPill tone={fxMarketText(fxMarket, fxFailed).tone}>{fxMarketText(fxMarket, fxFailed).text}</StatusPill>
+        ) : (
+          <StatusPill tone={exchange.tone}>{exchange.text}</StatusPill>
+        )}
+        {!globalSim && exchange.warning !== null && (
           <span className="warn-mark" role="img" title={exchange.warning} aria-label={exchange.warning}>
             !
           </span>
