@@ -69,7 +69,7 @@ Agent for all: `frontend-dev`. Skill: `ui-component`. Read `docs/16_CHART_INTERA
 | B-20 | Connections: add broker, enter keys, test, connect, status | **Ready** — contract below |
 | B-21 | Settings: charges and margin tables, alert channels | A-05 API |
 | B-22 | Signal sources and manual paper orders | A-06, A-08 API |
-| B-23 | AI assistant panel | A-10 API |
+| B-23 | AI assistant panel | **Ready** — contract below |
 | B-24 | Forex workspace | A-12 API |
 
 ### B-20 Connections screen — API contract (A-01/A-02 done, D90/D91)
@@ -97,6 +97,30 @@ Screen behaviour:
 - Use the broker-neutral live routes: `GET /broker/live/status` (adds `broker_id`, `restart_needed`), `GET /broker/live/login-url`, `POST /broker/live/logout`, `GET /broker/live/diagnostics`. Show a banner "Restart the backend to switch broker" when `restart_needed` is true.
 - If `secrets_readable` is false, show "Saved keys cannot be read; enter them again."
 
+### B-23 AI assistant — API contract (A-10 done, D94)
+
+Base `/api/v1/ai`, app bearer token on every route. The API key is write-only.
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /providers` | – | `{items:[{id,name,fields:[{name,label,secret,required,help,choices}],models:[{id,label,tier}],default_model,docs_url,notes}],use_cases:["strategy_draft","explain_backtest"],default_monthly_token_budget}` |
+| `GET /connections` | – | `{items:[AIConnection]}` |
+| `POST /connections` | `{provider_id,label,secrets:{api_key},config:{monthly_token_budget?,model_strategy_draft?,model_explain_backtest?}}` | `201 AIConnection` |
+| `PATCH /connections/{id}` | `{label?,secrets?,config?,is_default?}` — a secret left out is kept; `config` replaces the stored settings | `AIConnection` |
+| `DELETE /connections/{id}` | – | `204` |
+| `GET /usage` | – | `{month_start,input_tokens,output_tokens,calls,used_tokens,budget_tokens,remaining_tokens,configured}` |
+| `POST /strategy-draft` | `{idea (1–4000 chars),timeframe?,segment?: "EQ"|"IDX"|"FUT"|"OPT"}` | `{valid,dsl_json,errors:[{path,message}],notes,attempts,refused,saved:false,usage}` |
+| `POST /explain-backtest` | `{run_id,question?}` | `{run_id,text,refused,truncated,unverified_numbers:[..],trades_omitted,usage}` |
+
+`AIConnection` = `{id,provider_id,provider_name,label,config,secrets_set,secrets_readable,is_default,created_at}`.
+Errors (shape `{error:{code,message,details}}`): `409 AI_NOT_CONFIGURED`, `409 AI_BUDGET_EXCEEDED`, `502 AI_PROVIDER_ERROR` (`details.retryable`), `422` validation.
+
+Screens:
+- **Settings → AI:** provider form built from `fields` (password input for the key), model select per use case from `models`, monthly token budget, a usage bar from `/usage`, "Make default", delete. Never prefill the key.
+- **Strategy Studio → "Draft with AI":** a text box for the idea, optional timeframe and segment, a Draft button with a clear busy state (a draft can take a minute). Show `notes`, load `dsl_json` into the existing form/JSON editor as an **unsaved draft**, and show `errors` next to the fields when `valid` is false. The user saves with the existing Save version button; the AI route never saves. If `refused`, say the provider declined and nothing was drafted. Label the result "AI draft — review before saving".
+- **Backtest result → "Explain":** optional question box; render `text` as paragraphs; if `unverified_numbers` is not empty show a warning "These figures are not in the stored result: …"; if `trades_omitted` > 0 say how many trades the AI did not see. Label it "AI commentary".
+- When the API returns `AI_NOT_CONFIGURED`, link to Settings → AI. Show token usage after each call from `usage`.
+
 ## Track A tasks (Claude)
 
 | ID | Task |
@@ -110,7 +134,7 @@ Screen behaviour:
 | A-07 | Strategy features: multi-leg options, trailing stop, partial exit, time rules, per-trade loss limit |
 | A-08 | Manual paper orders |
 | A-09 | Telegram signal reader v1 (paper only) |
-| A-10 | AI framework (provider contract, encrypted key, logging, budget) + AI-1 idea → DSL draft with validator repair loop + AI-2 explain backtest (`docs/09` §5) |
+| A-10 ✅ | AI framework (provider contract, encrypted key, logging, budget) + AI-1 idea → DSL draft with validator repair loop + AI-2 explain backtest (`docs/09` §5) |
 | A-11 | Backtest extras: real premiums when present, parameter sweep, compare |
 | A-12 | Forex simulation P2.1–P2.3 |
 | A-13 | Strategy-import plug point (for later bot analysis) |

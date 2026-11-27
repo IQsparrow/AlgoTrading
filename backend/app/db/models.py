@@ -395,3 +395,34 @@ class BrokerConnection(UUIDMixin, TimestampMixin, Base):
     last_check_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     last_check_message: Mapped[str] = mapped_column(String(300), default="")
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AIConnection(UUIDMixin, TimestampMixin, Base):
+    """A user's saved AI provider (D94). The API key is encrypted like broker secrets (D91).
+
+    `config` holds non-secret settings: the model per use case and the monthly token budget."""
+
+    __tablename__ = "ai_connections"
+    __table_args__ = (UniqueConstraint("user_id", "label", name="uq_ai_connection_label"),)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    provider_id: Mapped[str] = mapped_column(String(32))
+    label: Mapped[str] = mapped_column(String(64))
+    secrets_encrypted: Mapped[str] = mapped_column(Text, default="")
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AICall(UUIDMixin, TimestampMixin, Base):
+    """One AI request (D94): who, what for, which model, token counts and the outcome. The prompt
+    and the answer are not stored."""
+
+    __tablename__ = "ai_calls"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    connection_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    use_case: Mapped[str] = mapped_column(String(32))
+    provider_id: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(64))
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    outcome: Mapped[str] = mapped_column(String(24))  # ok | refused | truncated | error

@@ -118,7 +118,12 @@ class BrokerIntegration(Protocol):
         ...
 
 
-def missing_required(descriptor: BrokerDescriptor, credentials: BrokerCredentials) -> list[str]:
+class HasFields(Protocol):
+    @property
+    def fields(self) -> tuple[FieldSpec, ...]: ...
+
+
+def missing_required(descriptor: HasFields, credentials: BrokerCredentials) -> list[str]:
     return [
         f"{spec.label} is required"
         for spec in descriptor.fields
@@ -126,7 +131,7 @@ def missing_required(descriptor: BrokerDescriptor, credentials: BrokerCredential
     ]
 
 
-def bad_choices(descriptor: BrokerDescriptor, credentials: BrokerCredentials) -> list[str]:
+def bad_choices(descriptor: HasFields, credentials: BrokerCredentials) -> list[str]:
     problems = []
     for spec in descriptor.fields:
         value = credentials.get(spec.name).strip()

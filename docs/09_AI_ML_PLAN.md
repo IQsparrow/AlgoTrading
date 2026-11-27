@@ -58,8 +58,8 @@ Rule that does not change: **AI proposes, deterministic code decides.** Every AI
 
 | # | Use | Value | Model class | Guardrail | Status |
 |---|---|---|---|---|---|
-| AI-1 | **Idea → strategy draft**: plain words → strategy DSL JSON | High: removes the JSON barrier | High-end reasoning model | Output must pass the DSL validator; validator errors are fed back for up to N repair turns; saved only as a new draft version the owner approves | To build (A-10) |
-| AI-2 | **Explain a backtest / a trade / a signal** | High: turns numbers into decisions | Mid model | Reads only the stored result; every number quoted must come from the result (checked) | To build (A-10) |
+| AI-1 | **Idea → strategy draft**: plain words → strategy DSL JSON | High: removes the JSON barrier | High-end reasoning model | Output must pass the DSL validator; validator errors are fed back for up to N repair turns; saved only as a new draft version the owner approves | **Built (D94)**; real-API check pending |
+| AI-2 | **Explain a backtest / a trade / a signal** | High: turns numbers into decisions | Mid model | Reads only the stored result; every number quoted must come from the result (checked) | **Built (D94)**; real-API check pending |
 | AI-3 | **Signal parsing**: Telegram or pasted text → structured signal (instrument, side, entry, stop, target) | High for signal followers | Fast model with a strict JSON schema | Low-confidence or ambiguous → rejected, not guessed; result enters the signal-source path and the risk engine; paper only | To build (A-06, A-09) |
 | AI-4 | **Bot / trade-log reverse engineering**: trades (+ optional bot code) → hypothesized rules as DSL | High, hard | High-end reasoning model + deterministic search | Each hypothesis is backtested against the same period and scored on how well it reproduces the trades; only reproducing rules are kept | Later (A-13 plug point first) |
 | AI-5 | **Daily review**: summary + risk events → what went wrong, what to check | Medium | Mid model | Read-only; clearly labelled as commentary | After AI-2 |

@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api import (
+    ai,
     alerts,
     auth,
     backtests,
@@ -92,6 +93,7 @@ async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
 
 
 app.include_router(health.router)
+app.include_router(ai.router, prefix="/api/v1")
 app.include_router(alerts.router, prefix="/api/v1")
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(instruments.router, prefix="/api/v1")
