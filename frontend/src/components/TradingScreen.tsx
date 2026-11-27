@@ -30,7 +30,8 @@ import {
 import { nextBarFromIso, replayIntervalMs, stepBackBars, type ReplaySpeed } from "../lib/replay";
 import { buildSignalMarkers } from "../lib/signals";
 import { displayBars } from "../lib/chartPresentation";
-import { PanelLeft, PanelRight, PencilRuler, LayoutGrid, Search } from "lucide-react";
+import { PanelLeft, PanelRight, LayoutGrid, Search } from "lucide-react";
+import { drawingsKey, loadDrawings, saveDrawings, type Drawing, type DrawingTool } from "../lib/drawingsStore";
 import { Button } from "./ui/Button";
 import { Banner } from "./ui/Banner";
 import { EmptyState } from "./ui/EmptyState";
@@ -38,6 +39,7 @@ import { Money } from "./ui/Money";
 import { ChartContextRail } from "./ChartContextRail";
 import { ChartPanel, type ChartView } from "./ChartPanel";
 import { IndicatorBar } from "./IndicatorBar";
+import { DrawingToolbar } from "./DrawingToolbar";
 import { IngestPanel } from "./IngestPanel";
 import { ReplayBar } from "./ReplayBar";
 import { StrategyBar, type StrategyPick } from "./StrategyBar";
@@ -484,6 +486,45 @@ export function TradingScreen({ role = null }: { role?: string | null }) {
     };
   }, [strategyPick, instrumentId, timeframe, cursorIso]);
 
+  const drawingsStorageKey = instrumentId ? drawingsKey(instrumentId, timeframe) : null;
+  const [drawings, setDrawings] = useState<Drawing[]>([]);
+  const [tool, setTool] = useState<DrawingTool>("select");
+  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+
+  // Drawings belong to one instrument and timeframe; switching either loads that series' own list.
+  useEffect(() => {
+    setDrawings(drawingsStorageKey ? loadDrawings(window.localStorage, drawingsStorageKey) : []);
+    setSelectedDrawingId(null);
+    setTool("select");
+  }, [drawingsStorageKey]);
+
+  const changeDrawings = useCallback((next: Drawing[]) => {
+    setDrawings(next);
+    if (drawingsStorageKey) saveDrawings(window.localStorage, drawingsStorageKey, next);
+  }, [drawingsStorageKey]);
+
+  const deleteSelected = useCallback(() => {
+    if (selectedDrawingId === null) return;
+    changeDrawings(drawings.filter((d) => d.id !== selectedDrawingId));
+    setSelectedDrawingId(null);
+  }, [changeDrawings, drawings, selectedDrawingId]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      if ((event.key === "Delete" || event.key === "Backspace") && selectedDrawingId !== null) {
+        event.preventDefault();
+        deleteSelected();
+      } else if (event.key === "Escape") {
+        setTool("select");
+        setSelectedDrawingId(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [deleteSelected, selectedDrawingId]);
+
   const signalMarkers = useMemo(() => buildSignalMarkers(signals, bars), [signals, bars]);
 
   const intraday = isIntraday(timeframe);
@@ -505,8 +546,6 @@ export function TradingScreen({ role = null }: { role?: string | null }) {
             onClick={() => setWatchlistOpen((open) => !open)}><PanelLeft size={18} aria-hidden="true" /></Button>
           <Button aria-label="Toggle chart context" title="Toggle chart context" aria-pressed={contextOpen}
             onClick={() => setContextOpen((open) => !open)}><PanelRight size={18} aria-hidden="true" /></Button>
-          <Button disabled title="Drawing tools are not available yet" aria-label="Drawing tools unavailable">
-            <PencilRuler size={18} aria-hidden="true" /></Button>
           <Button disabled title="Multi-chart layouts are not available yet" aria-label="Chart layout unavailable">
             <LayoutGrid size={18} aria-hidden="true" /> 1</Button>
         </div>
@@ -563,6 +602,7 @@ export function TradingScreen({ role = null }: { role?: string | null }) {
           if (instrumentId) void loadWindow(instrumentId, timeframe, mode === "history" && last ? { end: last.time } : null);
         } }} />}
 
+        <DrawingToolbar tool={tool} hasSelection={selectedDrawingId !== null} count={drawings.length} replay={replay} onTool={setTool} onDelete={deleteSelected} />
         <div className={`chart-canvas-wrap ${pane ? "has-oscillator" : ""}`} aria-busy={status === "Loading..."}>
 
         <ChartPanel
@@ -577,6 +617,13 @@ export function TradingScreen({ role = null }: { role?: string | null }) {
           onAnchorChange={(time) => {
             anchorRef.current = time;
           }}
+          drawings={drawings}
+          tool={tool}
+          selectedDrawingId={selectedDrawingId}
+          replay={replay}
+          onDrawingsChange={changeDrawings}
+          onSelectDrawing={setSelectedDrawingId}
+          onToolChange={setTool}
         />
 
         {status === "Loading..." && <div className="chart-state"><span className="ui-skeleton" role="status" aria-label="Loading chart" /></div>}

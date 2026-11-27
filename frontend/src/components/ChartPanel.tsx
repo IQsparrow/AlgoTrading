@@ -16,6 +16,8 @@ import { type Bar, formatAxisTime, formatIst, isIntraday } from "../lib/candles"
 import { formatChange, formatPrice, formatVolume, legendAt } from "../lib/market";
 import type { OverlayLine, PaneSpec } from "../lib/indicators";
 import type { SignalMarker } from "../lib/signals";
+import type { Drawing, DrawingTool } from "../lib/drawingsStore";
+import { DrawingLayer } from "./DrawingLayer";
 
 /**
  * Viewport request. A new `key` resets the view. `time` is the reference bar and
@@ -56,6 +58,15 @@ interface Props {
   markers: SignalMarker[];
   onNearStart: () => void;
   onAnchorChange: (time: number) => void;
+  /** Drawings for this instrument and timeframe, and how they are edited. */
+  drawings: Drawing[];
+  tool: DrawingTool;
+  selectedDrawingId: string | null;
+  /** True while replaying: drawings are cut off at the newest bar. */
+  replay: boolean;
+  onDrawingsChange: (next: Drawing[]) => void;
+  onSelectDrawing: (id: string | null) => void;
+  onToolChange: (tool: DrawingTool) => void;
 }
 
 function asEpoch(time: Time): number {
@@ -95,6 +106,13 @@ export function ChartPanel({
   markers,
   onNearStart,
   onAnchorChange,
+  drawings,
+  tool,
+  selectedDrawingId,
+  replay,
+  onDrawingsChange,
+  onSelectDrawing,
+  onToolChange,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -123,6 +141,7 @@ export function ChartPanel({
   onAnchorChangeRef.current = onAnchorChange;
 
   const [hoverTime, setHoverTime] = useState<number | null>(null);
+  const [chartApi, setChartApi] = useState<{ chart: IChartApi; candles: ISeriesApi<"Candlestick"> } | null>(null);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -188,6 +207,7 @@ export function ChartPanel({
     chartRef.current = chart;
     candlesRef.current = candles;
     volumeRef.current = volume;
+    setChartApi({ chart, candles });
     const overlays = overlayRefs.current;
 
     return () => {
@@ -428,6 +448,8 @@ export function ChartPanel({
         )}
       </div>
       <div ref={containerRef} className="chart-canvas" />
+      <DrawingLayer host={containerRef.current} chart={chartApi?.chart ?? null} series={chartApi?.candles ?? null} bars={bars} drawings={drawings} tool={tool}
+        selectedId={selectedDrawingId} replay={replay} onChange={onDrawingsChange} onSelect={onSelectDrawing} onToolChange={onToolChange} />
       {pane && (
         <div className="indicator-pane">
           <span className="pane-label">{pane.title}</span>

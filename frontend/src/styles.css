@@ -1859,3 +1859,16 @@ body {
 .ai-usage-bar[data-high="true"] > span { background: var(--warn); }
 .ai-text p { margin: 0 0 8px; }
 .ai-panel { display: grid; gap: 12px; min-width: 0; }
+
+/* B-03 chart drawings */
+.drawing-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.drawing-toolbar .ui-button { min-width: 40px; padding: 4px 8px; }
+.drawing-hint { flex: 1 1 220px; min-width: 0; }
+.drawing-layer { position: absolute; top: 0; left: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+.drawing line { stroke: var(--info); stroke-width: 1.5; }
+.drawing rect { stroke: var(--info); stroke-width: 1.5; fill: color-mix(in srgb, var(--info) 14%, transparent); }
+.drawing-trend line { stroke: var(--accent); }
+.drawing-vline line { stroke: var(--text-2); stroke-dasharray: 4 4; }
+.drawing text { fill: var(--info); font: 11px var(--font-mono); }
+.drawing-selected line, .drawing-selected rect { stroke-width: 3; }
+.drawing-selected { filter: drop-shadow(0 0 3px var(--accent)); }
