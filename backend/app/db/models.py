@@ -32,6 +32,7 @@ MONEY = Numeric(20, 6)  # Decimal money — never float (D8)
 VOLUME = Numeric(24, 6)  # Traded quantity / open interest
 
 
+PAPER_LIVE_MODE = "paper-live"  # deployments stepped by the live runner (D80)
 ROLE_OWNER = "owner"
 ROLE_MEMBER = "member"
 ROLES = (ROLE_OWNER, ROLE_MEMBER)
@@ -491,3 +492,11 @@ class RateSet(UUIDMixin, TimestampMixin, Base):
     values: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MarketHoliday(Base):
+    """An exchange holiday entered by the server owner (D102). Weekends need no row."""
+
+    __tablename__ = "market_holidays"
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), default="")

@@ -16,6 +16,7 @@ Read in this order: `AGENTS.md` → `docs/21_DEV_OPERATING_MODEL.md` (how we wor
 | Editable, versioned charge and margin rates (D97) | Done (backend); UI is task B-21 |
 | UI: final design written (`docs/25`); Connections screen built (B-20, `1c0e68d`) | Shell, tokens and shared components next (UI-01, UI-02) |
 | Trailing stop, time exit (DSL 1.3), per-trade loss limit, manual-signals template (D99–D101) | Done (backend). Multi-leg options and partial exits deferred |
+| Market status route and owner-entered holiday calendar (D102); UI shell and Midnight theme built (UI-01, `d5ff2a4`) | Holiday calendar still empty: the owner must enter the NSE list |
 | Weekend build 28–29 Nov | In progress: `docs/22_WEEKEND_TRACKS.md` |
 
 - Paper only. The live runner is off (`LIVE_RUNNER_ENABLED=false`) until the owner's real checks pass.

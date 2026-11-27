@@ -12,6 +12,7 @@ Only the docs-keeper (or the tool finishing a task) edits this file. History of 
 | LP-03 | Diagnostics call: body encoding, timestamp time zone, history depth | Owner | Todo | docs/20 §7 step 3 |
 | LP-04 | Fix `layouts.py` and `app/live/clock.py` from LP-02/LP-03 results; tests | data-dev | Todo | Blocked by LP-02, LP-03 |
 | LP-05 | First market-hours run: NIFTY future + NIFTY ATM CE, 30 min | Owner + qa-reviewer | Todo | Blocked by LP-04 |
+| LP-00 | Enter the NSE holiday list (System → market calendar, or `PUT /market/holidays`) from the exchange's published list | Owner | Todo | Until then every weekday counts as a trading day (D102) |
 | LP-06 | Phase 1b-d close-out and tag | docs-keeper | Todo | Blocked by LP-05 |
 
 ## Weekend build (28–29 Nov) — see `docs/22_WEEKEND_TRACKS.md`

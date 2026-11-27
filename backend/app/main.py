@@ -26,6 +26,7 @@ from app.api import (
     indicators,
     instruments,
     live,
+    market,
     paper,
     rates,
     signals,
@@ -74,18 +75,24 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 def _load_rates() -> None:
-    """Put the owner's active rate set in force (D97). A database that is not ready yet (first
-    start before migrations) leaves the built-in rates in place."""
+    """Put the owner's active rate set and holiday calendar in force (D97, D102).
+
+    A database that is not ready yet (first start before migrations) leaves the built-in rates
+    and an empty calendar in place."""
     from sqlalchemy.exc import SQLAlchemyError
 
+    from app.api.market import load_holidays_from_db
     from app.db.base import SessionLocal
     from app.fno import rate_sets
 
     try:
         with SessionLocal() as db:
             rate_sets.load_active(db)
+            load_holidays_from_db(db)
     except SQLAlchemyError:
-        logging.getLogger(__name__).warning("rate sets not loaded; using built-in rates")
+        logging.getLogger(__name__).warning(
+            "rate sets and holidays not loaded; using built-in rates and no holidays"
+        )
 
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
@@ -120,6 +127,7 @@ app.include_router(candles.router, prefix="/api/v1")
 app.include_router(indicators.router, prefix="/api/v1")
 app.include_router(data.router, prefix="/api/v1")
 app.include_router(live.router, prefix="/api/v1")
+app.include_router(market.router, prefix="/api/v1")
 app.include_router(strategies.router, prefix="/api/v1")
 app.include_router(backtests.router, prefix="/api/v1")
 app.include_router(paper.router, prefix="/api/v1")

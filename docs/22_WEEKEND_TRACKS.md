@@ -182,6 +182,21 @@ Screen behaviour (Settings → Charges and margin):
 - History table of rate sets (version, label, status, as-of, activated). ACTIVE and ARCHIVED sets are read-only. A "Use built-in rates" button with a confirm.
 - Members see everything read-only.
 
+### Market status and holidays — API contract (D102; asked for in the UI-01 report)
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /api/v1/market/status` | – | `{exchange:"NSE", open, trading_day, session_open:"09:15", session_close:"15:30", now_ist, closes_at: ISO|null, next_open_at: ISO|null, holiday: string|null, holidays_loaded, live_paper_active}` |
+| `GET /api/v1/market/holidays` | – | `{holidays:[{day:"YYYY-MM-DD", name}], holidays_loaded}` |
+| `PUT /api/v1/market/holidays` (owner) | `{holidays:[{day, name?}]}` — replaces the whole list; weekend dates and duplicates are `422` | same as GET |
+
+UI use:
+- **Top bar**: "NSE open · closes 15:30" when `open`; else "NSE closed · opens Mon 09:15" from `next_open_at` (show in IST); when `holiday` is set, "NSE holiday: <name>". If `holidays_loaded` is false add a small warn mark with the tooltip "Holiday calendar not entered: weekdays are treated as trading days." Poll every 60 s.
+- **Mode badge**: use `live_paper_active` from this route for PAPER / LIVE PAPER and remove the accounts-then-deployments polling.
+- **System → Alerts or a new "Market calendar" block** (owner): a table of holidays with add, remove and Save (sends the whole list), plus a paste box that accepts lines of `YYYY-MM-DD name`. Members see it read-only.
+
+UI-01 is accepted (`d5ff2a4`). Left from its report, to do in the tasks named: owner-only gating inside existing screens (Alerts "Send test alert", Connections Set live / Connect / Disconnect / Diagnostics, data ingest) → UI-03d; the three-row phone top bar → B-02.
+
 ### Strategy and risk changes for the UI (D99–D101)
 
 - **Strategy form**: `context.exit_time` ("Exit all positions at", HH:MM IST, optional; needs `dsl_schema_version` "1.3"; set the version automatically when the field is filled). `risk.trailing_stop`: an on/off switch, method (percent / ATR) and value; ATR needs an ATR indicator and is disabled when an option selector is set. Remove any "trailing stops are not supported" text.
