@@ -8,7 +8,7 @@ This is the design every screen follows. Visual reference: the design canvas "Al
 2. **Safety is always one click away.** The kill switch and the feed status sit in the top bar on every screen. Destructive or server-wide actions ask for confirmation and say what will happen.
 3. **One job per screen.** A screen answers one question: "What is the market doing?", "What are my rules?", "How did it test?", "What is running?", "How is the server set up?".
 4. **Numbers are the content.** Prices, P&L and quantities are right-aligned, in a tabular-number font, with a sign and a colour, never colour alone.
-5. **Calm by default.** Dark, low-contrast surfaces; colour is reserved for state (profit, loss, warning, live). No gradients, no decoration.
+5. **Calm by default.** A near-black canvas with quiet surfaces; colour is reserved for state (profit, loss, warning, live) and one ember accent. No gradients on surfaces, no decoration behind data.
 6. **The same thing looks the same everywhere.** One badge component, one table style, one form style, one empty state.
 
 ## 2. Information architecture
@@ -57,41 +57,55 @@ Top bar items, left to right:
 
 Banners (full width, under the top bar, stack in this order): kill switch on → feed halt / token expired → restart needed to switch broker → rates to review (dismissible per session).
 
-## 4. Design tokens
+## 4. Design tokens — "Midnight" theme
 
-Dark theme is the default; a light theme uses the same token names. Put these in `frontend/src/styles.css` as CSS variables and use only the variables in components.
+The look: a near-black canvas, quiet slate surfaces with hairline borders, white ink, **white pill buttons** for the primary action, **pill tabs and chips**, large tight headings, small monospace captions, and one warm **ember** accent used sparingly (active marker, links, focus). The mood follows the reference the owner chose (hedgewall.in): dark, calm, premium. It is our own palette and our own layouts; do not copy that site's logo, artwork, text or exact colours.
+
+Dark is the default; a light theme uses the same token names. Put these in `frontend/src/styles.css` as CSS variables and use only the variables in components.
 
 **Colour**
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
-| `--bg` | `#0B0F14` | `#F6F7F9` | App background |
-| `--surface` | `#121821` | `#FFFFFF` | Cards, panels, sidebar |
-| `--surface-2` | `#18202B` | `#F0F2F5` | Table header, inputs, hover |
-| `--border` | `#243040` | `#D8DEE6` | Hairlines |
-| `--text` | `#E6EDF3` | `#17202A` | Primary text |
-| `--text-2` | `#9AA7B4` | `#55616E` | Secondary text, labels |
-| `--accent` | `#4C8DFF` | `#1F5FD6` | Primary action, selection, links |
-| `--up` | `#2EBD85` | `#0E8A5F` | Profit, buy, rising |
-| `--down` | `#F0616D` | `#C8323F` | Loss, sell, falling |
-| `--warn` | `#E3A13B` | `#A8650A` | Needs review, stale |
+| `--bg` | `#08090B` | `#F6F7F9` | App background, sidebar, top bar |
+| `--surface` | `#111317` | `#FFFFFF` | Cards, panels, drawers |
+| `--surface-2` | `#1A1D23` | `#F0F2F5` | Inputs, table header, hover, neutral chips |
+| `--surface-inset` | `#0C0E11` | `#F3F4F6` | Rule rows, code, wells |
+| `--border` | `#262A32` | `#D8DEE6` | Hairlines |
+| `--border-strong` | `#3A404C` | `#B9C2CE` | Dashed guides, emphasis |
+| `--text` | `#F4F5F7` | `#14171C` | Primary text |
+| `--text-2` | `#A4ABB8` | `#55616E` | Secondary text, labels |
+| `--text-3` | `#CDD2DB` | `#39424D` | Body text on cards |
+| `--primary` | `#F4F5F7` | `#14171C` | Primary button fill (text is `--bg`) |
+| `--selected` | `#23262E` | `#E6EAF0` | Selected chip, tab, nav item, mode badge |
+| `--accent` | `#F2A65A` | `#B5621A` | Ember: active marker, links, focus ring, logo |
+| `--up` | `#34C98E` | `#0E8A5F` | Profit, buy, rising |
+| `--down` | `#F0647A` | `#C8323F` | Loss, sell, falling |
+| `--warn` | `#E5C453` | `#8F6F0A` | Needs review, stale |
 | `--danger` | `#E5484D` | `#C62A2F` | Kill switch, destructive |
-| `--info` | `#7A8CFF` | `#4553C9` | AI labels, neutral notices |
+| `--info` | `#8E9BFF` | `#4553C9` | AI labels |
 
-Colour is never the only signal: profit and loss carry `+` / `−` and an arrow; states carry text.
+Tinted badge backgrounds: up `#12382C`, down `#3A1C20`, warn `#3A2E14`, danger `#3A1518`, info `#232A5C`, each with a light text of the same hue. Colour is never the only signal: profit and loss carry `+` / `−` and an arrow; states carry text.
 
-**Type**: Inter for text; `"IBM Plex Mono"` with `font-variant-numeric: tabular-nums` for every price, quantity, P&L, time and id.
+**Type**: Inter for text; `"IBM Plex Mono"` with `font-variant-numeric: tabular-nums` for every price, quantity, P&L, time and id, and for small uppercase captions.
 
 | Role | Size / weight |
 |---|---|
-| Page title | 20 / 600 |
+| Page title | 22 / 700, letter-spacing −0.02em |
 | Section title | 15 / 600 |
 | Body | 14 / 400 |
-| Label, table header | 12 / 500, `--text-2`, uppercase off |
+| Label, table header | 12 / 500, `--text-2` |
+| Caption (sidebar groups, chart captions) | 11 / 500 mono, uppercase, letter-spacing 0.08em |
 | KPI value | 24 / 600 mono |
-| Caption, badge | 11 / 600 |
+| Badge | 11 / 600 |
 
-**Spacing**: 4-px scale: 4, 8, 12, 16, 24, 32. Card padding 16. Gap between cards 16. **Radius**: 6 (inputs, buttons, badges), 10 (cards), 999 (pills). **Row height**: tables 36, dense tables (chain, orders) 30. **Touch target**: 40 on phones.
+**Shape**: buttons, chips, badges, segmented tabs and the feed pill are **pills** (radius 999). Inputs and nav items radius 8. Cards and drawers radius 14. Borders are 1 px hairlines; no shadows on the dark theme, no gradients on surfaces.
+
+**Buttons**: primary = white pill with dark text (one per view); secondary = `--surface-2` pill with a hairline; ghost = text only; danger = red-outlined pill (solid red only for an active kill switch); AI action = `--info` tinted pill.
+
+**Spacing**: 4-px scale: 4, 8, 12, 16, 24, 32. Card padding 16. Gap between cards 16. **Row height**: tables 36, dense tables 30. **Touch target**: 44 on phones.
+
+**Optional atmosphere** (login and empty states only, never behind data): a very faint warm glow at the top of the page. No starfield or artwork copied from the reference.
 
 ## 5. Components (build once, reuse)
 
@@ -176,7 +190,7 @@ No horizontal page scroll at 360, 768 or 1280 px.
 
 ## 8. Accessibility
 
-Real `<button>`, `<a>`, `<input>` + `<label>`; visible focus ring (2 px `--accent`); text contrast ≥ 4.5:1 (including 11 px badges); icon-only buttons have `aria-label`; tables use `<th scope>`; dialogs trap focus and close on Esc; live regions announce feed halts and kill-switch changes.
+Real `<button>`, `<a>`, `<input>` + `<label>`; visible focus ring (2 px `--accent`, ember); text contrast ≥ 4.5:1 (including 11 px badges); icon-only buttons have `aria-label`; tables use `<th scope>`; dialogs trap focus and close on Esc; live regions announce feed halts and kill-switch changes.
 
 ## 9. Implementation rules (for Copilot)
 
