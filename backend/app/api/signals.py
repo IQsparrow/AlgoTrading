@@ -54,7 +54,7 @@ def submit_signal(
         note=body.note,
         dedupe_key=body.dedupe_key,
     )
-    return service.to_public(signal)
+    return service.to_public(signal, service.last_bar_ts(db, user, deployment_id))
 
 
 @router.get("/paper/deployments/{deployment_id}/signals")
@@ -64,7 +64,8 @@ def list_signals(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     rows = service.list_signals(db, user, deployment_id)
-    return {"items": [service.to_public(r) for r in rows]}
+    newest = service.last_bar_ts(db, user, deployment_id)
+    return {"items": [service.to_public(r, newest) for r in rows]}
 
 
 @router.post("/paper/deployments/{deployment_id}/signal-token")

@@ -3,11 +3,11 @@ owner-scoped (404 otherwise)."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -277,6 +277,60 @@ def get_orders(
     orders = service.list_orders(db, user, account_id)
     instruments = _instrument_out(db, {o.instrument_id for o in orders})
     return [_order_out(o, instruments) for o in orders]
+
+
+@router.get("/paper/accounts/{account_id}/trades")
+def get_trades(
+    account_id: str,
+    from_ts: datetime | None = Query(default=None, alias="from"),
+    to_ts: datetime | None = Query(default=None, alias="to"),
+    limit: int = Query(default=500, ge=1, le=2000),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Closed trades (newest exit first) for the Journal. `from` is inclusive and `to` exclusive,
+    both on the exit time; a time without an offset is read as UTC."""
+    result = service.closed_trades(db, user, account_id, from_ts=from_ts, to_ts=to_ts, limit=limit)
+    ids = {t.instrument_id for t in result["trades"]} | {o.instrument_id for o in result["open"]}
+    instruments = _instrument_out(db, ids)
+    return {
+        "items": [
+            {
+                "id": t.id,
+                "instrument_id": t.instrument_id,
+                "instrument": instruments.get(t.instrument_id),
+                "deployment_id": t.deployment_id,
+                "direction": t.direction,
+                "qty": t.qty,
+                "entry_order_id": t.entry_order_id,
+                "entry_ts": _iso(t.entry_ts),
+                "entry_price": str(t.entry_price),
+                "exit_order_id": t.exit_order_id,
+                "exit_ts": _iso(t.exit_ts),
+                "exit_price": str(t.exit_price),
+                "exit_day_ist": to_ist(t.exit_ts).date().isoformat(),
+                "gross": str(t.gross),
+                "costs": str(t.costs),
+                "net": str(t.net),
+                "exit_reason": t.exit_reason,
+            }
+            for t in result["trades"]
+        ],
+        "total": result["total"],
+        "truncated": result["truncated"],
+        "open": [
+            {
+                "instrument_id": o.instrument_id,
+                "instrument": instruments.get(o.instrument_id),
+                "deployment_id": o.deployment_id,
+                "direction": o.direction,
+                "qty": o.qty,
+                "entry_ts": _iso(o.entry_ts),
+                "entry_price": str(o.entry_price),
+            }
+            for o in result["open"]
+        ],
+    }
 
 
 @router.get("/paper/accounts/{account_id}/risk-events")

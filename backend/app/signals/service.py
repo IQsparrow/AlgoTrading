@@ -17,7 +17,14 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, NotFoundError, ValidationError
 from app.core.time import as_utc, now_utc
-from app.db.models import Account, ExternalSignal, Instrument, PaperDeployment, User
+from app.db.models import (
+    Account,
+    Candle,
+    ExternalSignal,
+    Instrument,
+    PaperDeployment,
+    User,
+)
 from app.signals.sources import ACTIONS, ENTER_SHORT, QueuedSignal, QueuedSignals
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar, in_session
@@ -182,17 +189,41 @@ def list_signals(
     )
 
 
-def to_public(signal: ExternalSignal) -> dict[str, Any]:
+def last_bar_ts(db: Session, user: User, deployment_id: str) -> datetime | None:
+    """Open time of the newest stored bar of the deployment's series, or None with no bars."""
+    dep = _owned_deployment(db, user, deployment_id)
+    newest = db.scalar(
+        select(func.max(Candle.ts_utc)).where(
+            Candle.instrument_id == dep.instrument_id, Candle.timeframe == dep.timeframe
+        )
+    )
+    return None if newest is None else as_utc(newest)
+
+
+WAITING_NOTE = (
+    "No bar after this signal is stored yet. It is decided when newer bars arrive; "
+    "to replay stored history, send the signal with a time inside that history."
+)
+
+
+def to_public(signal: ExternalSignal, newest_bar: datetime | None = None) -> dict[str, Any]:
+    """`waiting_for_bars` marks a pending signal that cannot be decided from the stored bars: it
+    fills at the open of the bar after its own, and that bar is not stored yet."""
+    received = as_utc(signal.received_at)
+    waiting = signal.status == PENDING and (newest_bar is None or received >= newest_bar)
     return {
         "id": signal.id,
         "deployment_id": signal.deployment_id,
         "source": signal.source,
         "action": signal.action,
-        "received_at": as_utc(signal.received_at).isoformat(),
+        "received_at": received.isoformat(),
         "status": signal.status,
         "status_reason": signal.status_reason,
         "bar_ts": None if signal.bar_ts is None else as_utc(signal.bar_ts).isoformat(),
         "note": signal.note,
+        "waiting_for_bars": waiting,
+        "waiting_note": WAITING_NOTE if waiting else "",
+        "last_bar_ts": None if newest_bar is None else newest_bar.isoformat(),
     }
 
 

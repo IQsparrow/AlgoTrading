@@ -33,6 +33,13 @@ class ValidationError(AppError):
     http_status = 422
 
 
+class DuplicateDeployment(ValidationError):
+    """An account runs one deployment per instrument. Still a 422; the code lets a screen link
+    to the existing deployment (its id is in details)."""
+
+    code = "DUPLICATE_DEPLOYMENT"
+
+
 class NotFoundError(AppError):
     code = "NOT_FOUND"
     http_status = 404

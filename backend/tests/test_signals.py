@@ -320,3 +320,16 @@ def test_a_flood_of_signals_is_refused(client, auth_headers, setup):
         for _ in range(signal_service.MAX_PER_MINUTE + 1)
     ]
     assert codes[:-1] == [201] * signal_service.MAX_PER_MINUTE and codes[-1] == 429
+
+
+def test_a_signal_after_the_last_stored_bar_says_it_is_waiting(client, auth_headers, setup):
+    bars, dep_id = setup["bars"], setup["dep"]["id"]
+    inside = _signal(client, auth_headers, dep_id, "ENTER_LONG", bars[4].ts + timedelta(minutes=1))
+    assert inside.json()["waiting_for_bars"] is False and inside.json()["waiting_note"] == ""
+    now = _signal(client, auth_headers, dep_id, "EXIT").json()  # the server clock, past all bars
+    assert now["waiting_for_bars"] is True and "newer bars" in now["waiting_note"]
+    assert now["last_bar_ts"].startswith(bars[-1].ts.isoformat()[:16])
+    _step(client, auth_headers, dep_id)
+    by_action = {s["action"]: s for s in _signals(client, auth_headers, dep_id)}
+    assert by_action["ENTER_LONG"]["waiting_for_bars"] is False  # decided
+    assert by_action["EXIT"]["status"] == "PENDING" and by_action["EXIT"]["waiting_for_bars"]

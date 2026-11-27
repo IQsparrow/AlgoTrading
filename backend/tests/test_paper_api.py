@@ -282,6 +282,8 @@ def test_duplicate_deployment_on_the_same_instrument_is_refused(client, auth_hea
         headers=auth_headers,
     )
     assert r.status_code == 422
+    error = r.json()["error"]
+    assert error["code"] == "DUPLICATE_DEPLOYMENT" and error["details"]["deployment_id"]
 
 
 def test_daily_timeframe_is_refused_for_paper_trading(client, auth_headers, instrument):

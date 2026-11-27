@@ -22,7 +22,12 @@ from app.alerts.service import notify
 from app.backtest.costs import equity_cost_model
 from app.backtest.service import BLOCKING_FLAGS
 from app.backtest.simulator import SimConfig, SimulationError
-from app.core.errors import DuplicateOrder, NotFoundError, ValidationError
+from app.core.errors import (
+    DuplicateDeployment,
+    DuplicateOrder,
+    NotFoundError,
+    ValidationError,
+)
 from app.core.money import money
 from app.core.time import as_utc, now_utc, to_ist
 from app.core.valuation import OpenValue, account_equity
@@ -53,6 +58,8 @@ from app.paper.risk import (
     RULE_MAX_DAILY_LOSS,
     RiskLimits,
 )
+from app.paper.trades import Fill as TradeFill
+from app.paper.trades import pair_fills
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 from app.strategies.validator import shorts_rejected
@@ -396,6 +403,56 @@ def list_orders(db: Session, user: User, account_id: str, limit: int = 200) -> l
     )
 
 
+def closed_trades(
+    db: Session,
+    user: User,
+    account_id: str,
+    *,
+    from_ts: datetime | None = None,
+    to_ts: datetime | None = None,
+    limit: int = 500,
+) -> dict[str, Any]:
+    """Closed trades of an account, newest exit first, and the lots still open. The whole fill
+    history is paired (an old entry can close inside the window); the window filters exits."""
+    account = _owned_account(db, user, account_id)
+    rows = db.execute(
+        select(Execution, Order)
+        .join(Order, Order.id == Execution.order_id)
+        .where(Execution.account_id == account.id)
+        .order_by(Execution.ts_utc, Execution.seq)
+    ).all()
+    fills = [
+        TradeFill(
+            seq=e.seq,
+            order_id=o.id,
+            deployment_id=o.deployment_id,
+            instrument_id=e.instrument_id,
+            side=e.side,
+            qty=e.qty,
+            price=e.price,
+            fee=e.fee,
+            ts=as_utc(e.ts_utc),
+            reason=o.reason,
+        )
+        for e, o in rows
+    ]
+    trades, open_lots = pair_fills(fills)
+    lower = None if from_ts is None else as_utc(from_ts)
+    upper = None if to_ts is None else as_utc(to_ts)
+    chosen = [
+        t
+        for t in trades
+        if (lower is None or t.exit_ts >= lower) and (upper is None or t.exit_ts < upper)
+    ]
+    chosen.sort(key=lambda t: (t.exit_ts, t.id), reverse=True)
+    return {
+        "trades": chosen[:limit],
+        "total": len(chosen),
+        "truncated": len(chosen) > limit,
+        "open": open_lots,
+    }
+
+
 def list_risk_events(db: Session, user: User, account_id: str, limit: int = 200) -> list[RiskEvent]:
     account = _owned_account(db, user, account_id)
     return list(
@@ -526,7 +583,7 @@ def create_deployment(
         )
     )
     if existing is not None:
-        raise ValidationError(
+        raise DuplicateDeployment(
             "this account already has a deployment on this instrument",
             details={"deployment_id": existing},
         )

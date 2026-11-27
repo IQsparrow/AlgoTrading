@@ -204,6 +204,21 @@ UI-01 is accepted (`d5ff2a4`). Left from its report, to do in the tasks named: o
 - **Risk limits form**: `PATCH /paper/accounts/{id}/risk-profile` accepts optional `max_trade_loss` (0 = no limit) and `max_daily_loss`; the account view returns both. Label: "Max loss per trade (at the stop)". A blocked entry shows the risk event `MAX_TRADE_LOSS`.
 - **Templates**: a third template, "Manual and outside signals" (category `signals`). In the new-deployment drawer, when "Outside signals" is chosen, suggest it.
 
+### Journal, signals and deployments — API additions (D103; asked for in the B-06 and B-08a reports)
+**Closed trades.** `GET /api/v1/paper/accounts/{id}/trades?from=&to=&limit=` (login needed, own accounts only).
+- `from` is inclusive and `to` exclusive, both on the exit time (ISO, with offset). `limit` 1–2000, default 500.
+- Response: `{items:[trade], total, truncated, open:[lot]}`, newest exit first.
+- trade: `{id, instrument_id, instrument:{symbol,segment,expiry,strike,option_type}, deployment_id, direction:"LONG"|"SHORT", qty, entry_order_id, entry_ts, entry_price, exit_order_id, exit_ts, exit_price, exit_day_ist:"YYYY-MM-DD", gross, costs, net, exit_reason}`. Money is a string. `id` is the same on every call, so local notes and tags can key on it.
+- lot (still open): `{instrument_id, instrument, deployment_id, direction, qty, entry_ts, entry_price}`.
+- UI: the Journal reads this route instead of fetching every order. Group by `exit_day_ist`. If `truncated`, say "Showing the newest N of TOTAL; narrow the dates". Existing local notes are keyed on order ids: migrate them once with `entry_order_id`/`exit_order_id`, or keep reading the old key as a fallback.
+
+**Signals.** Every signal in `POST`/`GET …/signals` now carries `waiting_for_bars` (bool), `waiting_note` (text, empty when not waiting) and `last_bar_ts`.
+- `waiting_for_bars` is true for a PENDING signal dated at or after the newest stored bar: it cannot be decided until newer bars arrive.
+- UI: show an info line with `waiting_note` under such a signal and after sending one; keep the optional "Signal time (IST)" field for replaying history.
+
+**Duplicate deployment.** `POST /paper/deployments` on an account and instrument that already has one still returns 422, now with `error.code = "DUPLICATE_DEPLOYMENT"` and `error.details.deployment_id`.
+- UI: show "This account already runs a deployment on this instrument" with a link that selects it.
+
 ## Track A tasks (Claude)
 
 | ID | Task |
