@@ -18,15 +18,19 @@ VALUES = {"api_key": "KEY-ONE", "api_secret": "SECRET-ONE", "expected_ip": "203.
 
 @pytest.fixture(autouse=True)
 def reset_live_credentials():
-    live_runtime.set_live_credentials(None)
+    live_runtime.set_live(None, None)
     yield
-    live_runtime.set_live_credentials(None)
+    live_runtime.set_live(None, None)
 
 
 def _create(client, headers, **overrides):
     body = {"broker_id": "flattrade", "label": "My Flattrade", "values": dict(VALUES)}
     body.update(overrides)
     return client.post("/api/v1/broker-connections", json=body, headers=headers)
+
+
+def _live_key() -> str:
+    return live_runtime.live_selection()[1].get("api_key")
 
 
 def _set_live(client, headers, connection_id, live=True):
@@ -117,18 +121,23 @@ def test_only_one_live_connection_per_user_and_it_feeds_the_runtime(client, auth
         label="Second",
         values={"api_key": "KEY-B", "api_secret": "SECRET-B", "body_encoding": "json"},
     ).json()["id"]
-    assert live_runtime.live_credentials().api_key == get_settings().flattrade_api_key
+    assert _live_key() == get_settings().flattrade_api_key
 
     _set_live(client, auth_headers, first)
-    assert live_runtime.live_credentials().api_key == "KEY-ONE"
+    assert _live_key() == "KEY-ONE"
     _set_live(client, auth_headers, second)
     items = client.get("/api/v1/broker-connections", headers=auth_headers).json()["items"]
     assert [i["is_live"] for i in items] == [False, True]
-    live = live_runtime.live_credentials()
-    assert (live.api_key, live.api_secret, live.body_encoding) == ("KEY-B", "SECRET-B", "json")
+    broker_id, live = live_runtime.live_selection()
+    assert broker_id == "flattrade"
+    assert (live.get("api_key"), live.get("api_secret"), live.get("body_encoding")) == (
+        "KEY-B",
+        "SECRET-B",
+        "json",
+    )
 
     client.delete(f"/api/v1/broker-connections/{second}", headers=auth_headers)
-    assert live_runtime.live_credentials().api_key == get_settings().flattrade_api_key
+    assert _live_key() == get_settings().flattrade_api_key
 
 
 def test_changing_the_live_key_ends_the_broker_session(client, auth_headers):

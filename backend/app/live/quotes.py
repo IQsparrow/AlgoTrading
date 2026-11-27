@@ -72,6 +72,10 @@ class QuoteBook:
         quote.received_at = now
         self._quotes[key] = quote
 
+    def put(self, quote: Quote) -> None:
+        """Store a whole normalized quote. For brokers whose wire format is not parsed here."""
+        self._quotes[(quote.exchange, quote.token)] = quote
+
     def get(self, exchange: str, token: str) -> Quote | None:
         return self._quotes.get((exchange, token))
 

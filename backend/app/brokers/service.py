@@ -201,27 +201,26 @@ def check_connection(db: Session, user: User, connection_id: str) -> CheckResult
     return result
 
 
-def live_connection(db: Session, broker_id: str) -> BrokerConnection | None:
+def live_connection(db: Session) -> BrokerConnection | None:
     """The connection that feeds the live runner. One feed per backend process (D80), so with
     several users the most recently chosen live connection wins."""
     return db.scalar(
         select(BrokerConnection)
-        .where(BrokerConnection.broker_id == broker_id, BrokerConnection.is_live.is_(True))
+        .where(BrokerConnection.is_live.is_(True))
         .order_by(BrokerConnection.live_since.desc())
         .limit(1)
     )
 
 
 def refresh_live(db: Session) -> None:
-    """Push the live connection's values to the live runtime; fall back to .env when none."""
-    from app.brokers.flattrade import BROKER_ID, to_flattrade
-    from app.live.runtime import set_live_credentials
+    """Push the live connection's broker and values to the live runtime; .env when none."""
+    from app.live.runtime import set_live
 
-    connection = live_connection(db, BROKER_ID)
+    connection = live_connection(db)
     if connection is None:
-        set_live_credentials(None)
+        set_live(None, None)
         return
     try:
-        set_live_credentials(to_flattrade(credentials_of(connection)))
+        set_live(connection.broker_id, credentials_of(connection))
     except crypto.CredentialsUnreadable:
-        set_live_credentials(None)
+        set_live(None, None)

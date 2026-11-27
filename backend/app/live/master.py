@@ -22,7 +22,8 @@ LIVE_INDEX_TOKENS: Final = {"NIFTY": "26000", "BANKNIFTY": "26009"}  # docs/20 s
 SCRIP_MASTER_NAME: Final = "NFO scrip master"
 
 
-def flattrade_exchange(instrument: Instrument) -> str:
+def nse_venue(instrument: Instrument) -> str:
+    """Exchange code used on the wire by Indian brokers: derivatives trade on NFO."""
     return "NFO" if instrument.segment in ("FUT", "OPT") else instrument.exchange
 
 

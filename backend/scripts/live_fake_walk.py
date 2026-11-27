@@ -199,7 +199,7 @@ def _build_runtime(clock: SimClock):
     from app.live.flattrade_api import FlattradeClient
     from app.live.quotes import QuoteBook, rules_from_settings
     from app.live.runner import LiveRunner
-    from app.live.runtime import LiveRuntime, _credentials
+    from app.live.runtime import LiveRuntime
     from app.live.session import SessionStore
 
     settings = get_settings()
@@ -212,13 +212,15 @@ def _build_runtime(clock: SimClock):
         quotes=quotes,
         rules=rules_from_settings(settings),
         settings=settings,
-        fetch_quote=None,  # no REST fallback: the walk never calls Flattrade
+        pull_quote=None,  # no REST fallback: the walk never calls a broker
         fetch_master=None,
         clock=clock,
     )
     feed = FlattradeFeed(
         url=settings.flattrade_ws_url,
-        credentials=lambda: _credentials(sessions),
+        credentials=lambda: (
+            None if (login := sessions.current()) is None else (login.client, login.token)
+        ),
         transport_factory=lambda: WalkTransport(clock),
         quotes=quotes,
         clock=clock,

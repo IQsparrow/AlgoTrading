@@ -125,6 +125,9 @@ class FlattradeFeed:
                     self.depth.discard(key)
                     self._queue("ud", key)
 
+    def subscription_count(self) -> int:
+        return len(self.subscriptions) + len(self.depth)
+
     def _queue(self, kind: str, key: str) -> None:
         # Not connected: nothing is queued, because the next connect sends the full set.
         if self.state == "CONNECTED":

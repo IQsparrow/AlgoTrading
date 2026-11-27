@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+from typing import Any
 from urllib.parse import quote
 
 from app.brokers import registry
@@ -14,9 +16,14 @@ from app.brokers.contract import (
     bad_choices,
     missing_required,
 )
+from app.brokers.live import LiveContext, LiveStack
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.live.flattrade_api import FlattradeCredentials
+from app.live.feed import FlattradeFeed, Frame, WebsocketsTransport
+from app.live.flattrade_api import FlattradeClient, FlattradeCredentials
+from app.live.master import LIVE_INDEX_TOKENS, nse_venue
+from app.live.quotes import Quote, QuoteBook
+from app.live.session import SessionStore
 
 BROKER_ID = "flattrade"
 
@@ -82,8 +89,81 @@ def to_flattrade(credentials: BrokerCredentials) -> FlattradeCredentials:
     )
 
 
+def stack_from(
+    *, client: FlattradeClient, sessions: SessionStore, feed: FlattradeFeed, quotes: QuoteBook
+) -> LiveStack:
+    """Wrap Flattrade's client, session store and feed in the broker-neutral LiveStack (D92)."""
+
+    def pull_quote(exchange: str, token: str, now: datetime) -> Quote | None:
+        data: dict[str, Any] = client.call("GetQuotes", {"exch": exchange, "token": token})
+        quotes.apply(Frame(kind="tf", exchange=exchange, token=token, data=data), now)
+        return quotes.get(exchange, token)
+
+    def ping() -> CheckResult:
+        if sessions.current() is None:
+            return CheckResult(ok=True, message="Log in with Connect to finish the check.")
+        try:
+            client.call("UserDetails", {})
+        except AppError as exc:
+            return CheckResult(ok=False, message=exc.message, live=True)
+        return CheckResult(ok=True, message="Flattrade answered: the session is valid.", live=True)
+
+    def diagnostics(instrument_token: str, exchange: str, now: datetime) -> dict[str, Any]:
+        quotes_raw = client.call("GetQuotes", {"exch": exchange, "token": instrument_token})
+        series = client.call(
+            "TPSeries",
+            {
+                "exch": exchange,
+                "token": instrument_token,
+                "st": str(int((now - timedelta(hours=2)).timestamp())),
+                "et": str(int(now.timestamp())),
+                "intrv": "1",
+            },
+        )
+        rows = series if isinstance(series, list) else []
+        return {"quotes": quotes_raw, "series_rows": len(rows), "series_first_rows": rows[:3]}
+
+    return LiveStack(
+        broker_id=BROKER_ID,
+        sessions=sessions,
+        feed=feed,
+        login_url=client.login_url,
+        complete_login=client.exchange_code,
+        pull_quote=pull_quote,
+        fetch_master=client.download_scrip_master,
+        exchange_of=nse_venue,
+        ping=ping,
+        diagnostics=diagnostics,
+        index_tokens=LIVE_INDEX_TOKENS,
+        client=client,
+    )
+
+
 class FlattradeIntegration:
     descriptor = DESCRIPTOR
+
+    def build_live(self, context: LiveContext) -> LiveStack:
+        settings = context.settings
+        sessions = SessionStore()
+        client = FlattradeClient(
+            settings, sessions, credentials=lambda: to_flattrade(context.credentials())
+        )
+
+        def socket_login() -> tuple[str, str] | None:
+            session = sessions.current()
+            return None if session is None else (session.client, session.token)
+
+        feed = FlattradeFeed(
+            url=settings.flattrade_ws_url,
+            credentials=socket_login,
+            transport_factory=WebsocketsTransport,
+            quotes=context.quotes,
+            clock=context.clock,
+            stale_seconds=settings.feed_stale_seconds,
+            on_token_expired=sessions.clear,
+            on_applied=context.on_quote,
+        )
+        return stack_from(client=client, sessions=sessions, feed=feed, quotes=context.quotes)
 
     def validate(self, credentials: BrokerCredentials) -> list[str]:
         problems = missing_required(DESCRIPTOR, credentials) + bad_choices(DESCRIPTOR, credentials)
@@ -105,22 +185,20 @@ class FlattradeIntegration:
         problems = self.validate(credentials)
         if problems:
             return CheckResult(ok=False, message="; ".join(problems))
-        from app.live.runtime import get_runtime, live_credentials
+        from app.live import runtime as live_runtime
 
-        runtime = get_runtime()
-        if live_credentials().api_key != credentials.get("api_key").strip():
+        live_id, live = live_runtime.live_selection()
+        same_key = live.get("api_key").strip() == credentials.get("api_key").strip()
+        if live_id != BROKER_ID or not same_key:
             return CheckResult(
                 ok=True, message="Values look complete. Set this connection live to log in."
             )
-        if runtime.sessions.current() is None:
+        stack = live_runtime.live_stack()
+        if stack.sessions.current() is None:
             return CheckResult(
                 ok=True, message="Values look complete. Log in with Connect to finish the check."
             )
-        try:
-            runtime.client.call("UserDetails", {})
-        except AppError as exc:
-            return CheckResult(ok=False, message=exc.message, live=True)
-        return CheckResult(ok=True, message="Flattrade answered: the session is valid.", live=True)
+        return stack.ping()
 
 
 registry.register(FlattradeIntegration())

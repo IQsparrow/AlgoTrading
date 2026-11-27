@@ -20,9 +20,9 @@ from app.live.controls import global_kill_on, set_global_kill
 from app.live.errors import LiveDataGap
 from app.live.market import IV_SOURCE_MARKET, market_iv
 from app.live.master import (
-    flattrade_exchange,
     is_listed_today,
     live_index_instrument,
+    nse_venue,
     refresh_scrip_master,
     require_listed,
 )
@@ -134,8 +134,8 @@ def test_derivatives_map_to_nfo_and_the_index_to_nse(db: Session):
         symbol="X", exchange="NSE", segment="FUT", name="x", data_source="scrip_master"
     )
     index = Instrument(symbol="NIFTY-LIVE", exchange="NSE", segment="IDX", name="i")
-    assert flattrade_exchange(fut) == "NFO"
-    assert flattrade_exchange(index) == "NSE"
+    assert nse_venue(fut) == "NFO"
+    assert nse_venue(index) == "NSE"
 
 
 def test_only_todays_scrip_master_contracts_are_listed(db: Session):

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import ValidationError
 from app.db.models import Instrument, PaperDeployment, StrategyVersion
-from app.live.master import flattrade_exchange
+from app.live.master import nse_venue
 from app.paper.engine import state_holds_position
 from app.strategies.dsl import StrategyDSL
 
@@ -33,7 +33,7 @@ def projected_keys(items: Iterable[tuple[Instrument, bool]]) -> int:
     windows: set[str] = set()
     for instrument, is_option in items:
         if instrument.instrument_token:
-            contracts.add((flattrade_exchange(instrument), instrument.instrument_token))
+            contracts.add((nse_venue(instrument), instrument.instrument_token))
         if instrument.underlying_symbol is None:
             continue
         underlyings.add(instrument.underlying_symbol)

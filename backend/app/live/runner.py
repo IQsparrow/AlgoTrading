@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.alerts.events import daily_summary, deployment_error, feed_halt, token_expired
 from app.alerts.service import notify
+from app.brokers.live import BrokerSession, LiveFeed
 from app.core.config import Settings
 from app.core.sessions import is_market_open, is_trading_day
 from app.core.time import as_utc, now_utc, to_ist
@@ -33,15 +34,13 @@ from app.db.models import (
 from app.fno.rates import strike_step
 from app.live.bars import ClosedMinute, MinuteBuilder
 from app.live.controls import global_kill_on
-from app.live.feed import FlattradeFeed, Frame
 from app.live.master import (
-    flattrade_exchange,
     is_listed_today,
     live_index_instrument,
+    nse_venue,
     refresh_scrip_master,
 )
 from app.live.quotes import Quote, QuoteBook, QuoteRules
-from app.live.session import SessionStore
 from app.live.steps import LiveHalt, live_halt, step_live
 from app.live.store import write_live_minutes
 from app.live.subscriptions import CHAIN_EXPIRIES, CHAIN_WIDTH, held_or_enabled
@@ -58,7 +57,7 @@ SUMMARY_AT = time(15, 35)  # IST; the daily summary goes out once the close is p
 SUMMARY_KEY = "daily_summary_sent"
 PAPER_LIVE = "paper-live"
 
-QuoteFetch = Callable[[str, str], dict[str, Any]]
+QuotePull = Callable[[str, str, datetime], Quote | None]  # stores the quote, returns it
 logger = logging.getLogger(__name__)
 
 
@@ -75,12 +74,13 @@ class LiveRunner:
         self,
         *,
         session_factory: Callable[[], Session],
-        sessions: SessionStore,
+        sessions: BrokerSession,
         quotes: QuoteBook,
         rules: QuoteRules,
         settings: Settings,
-        fetch_quote: QuoteFetch | None = None,
+        pull_quote: QuotePull | None = None,
         fetch_master: Callable[[], str] | None = None,
+        exchange_of: Callable[[Instrument], str] = nse_venue,
         clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._session_factory = session_factory
@@ -89,12 +89,13 @@ class LiveRunner:
         self._rules = rules
         self._settings = settings
         self._cutoff = _cutoff(settings.entry_cutoff_ist)
-        self._fetch_quote = fetch_quote
+        self._pull_quote = pull_quote
+        self._exchange_of = exchange_of
         self._fetch_master = fetch_master
         self._master_day: date | None = None
         self._master_retry_at: datetime | None = None
         self._clock = clock
-        self._feed: FlattradeFeed | None = None
+        self._feed: LiveFeed | None = None
         self._watch: dict[tuple[str, str], tuple[str, MinuteBuilder]] = {}
         self._subscribed: set[tuple[str, str]] = set()
         self._closed: dict[str, list[ClosedMinute]] = {}
@@ -105,7 +106,7 @@ class LiveRunner:
         self.last_error = ""
         self.last_summary: dict[str, Any] = {}
 
-    def attach(self, feed: FlattradeFeed) -> None:
+    def attach(self, feed: LiveFeed) -> None:
         self._feed = feed
 
     def on_quote_applied(self, quote: Quote) -> None:
@@ -123,7 +124,7 @@ class LiveRunner:
         for instrument in instruments:
             if not instrument.instrument_token:
                 continue
-            key = (flattrade_exchange(instrument), instrument.instrument_token)
+            key = (self._exchange_of(instrument), instrument.instrument_token)
             if key not in self._watch:
                 self._watch[key] = (instrument.id, MinuteBuilder())
             keys.append(key)
@@ -333,7 +334,7 @@ class LiveRunner:
 
     def _option_window(self, db: Session, index: Instrument, today: date) -> list[Instrument]:
         underlying = index.underlying_symbol or ""
-        index_key = (flattrade_exchange(index), index.instrument_token or "")
+        index_key = (self._exchange_of(index), index.instrument_token or "")
         quote = self._quotes.get(*index_key)
         if quote is None or quote.ltp is None or not underlying:
             return []
@@ -368,7 +369,7 @@ class LiveRunner:
 
     def _rest_fallback(self, now: datetime) -> int:
         """While the socket is down, pull quotes over REST so bars keep closing (docs/20 s2.4)."""
-        if self._fetch_quote is None:
+        if self._pull_quote is None:
             return 0
         pulled = 0
         for exchange, token in list(self._watch.keys())[:FALLBACK_MAX_KEYS]:
@@ -377,12 +378,10 @@ class LiveRunner:
             if age is not None and age < FALLBACK_FRESH_SECONDS:
                 continue
             try:
-                data = self._fetch_quote(exchange, token)
+                fresh = self._pull_quote(exchange, token, now)
             except Exception as exc:  # a failed pull is recorded and skipped, not retried here
                 self.last_error = type(exc).__name__
                 continue
-            self._quotes.apply(Frame(kind="tf", exchange=exchange, token=token, data=data), now)
-            fresh = self._quotes.get(exchange, token)
             if fresh is not None:
                 self.on_quote_applied(fresh)
             pulled += 1

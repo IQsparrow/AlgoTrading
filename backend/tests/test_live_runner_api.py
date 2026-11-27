@@ -19,7 +19,7 @@ from app.db.models import Instrument, PaperDeployment, RiskEvent
 from app.live import runtime as runtime_module
 from app.live.errors import BrokerIPRejected
 from app.live.fake_feed import FakeFeedTransport
-from app.live.feed import FlattradeFeed
+from app.live.feed import FlattradeFeed, Frame
 from app.live.flattrade_api import FlattradeClient
 from app.live.quotes import QuoteBook, rules_from_settings
 from app.live.runner import LiveRunner
@@ -134,7 +134,12 @@ def test_the_rest_fallback_pulls_quotes_while_the_socket_is_down(session_factory
 
     sessions = SessionStore(clock=lambda: OPEN)
     quotes = QuoteBook()
-    runner = _runner(session_factory, sessions, quotes, fetch_quote=fetch)
+    def pull(exchange: str, token: str, now):
+        data = fetch(exchange, token)
+        quotes.apply(Frame(kind="tf", exchange=exchange, token=token, data=data), now)
+        return quotes.get(exchange, token)
+
+    runner = _runner(session_factory, sessions, quotes, pull_quote=pull)
     runner.watch(
         [Instrument(symbol="X", exchange="NSE", segment="FUT", name="x", instrument_token="1")]
     )
