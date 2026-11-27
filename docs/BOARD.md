@@ -14,6 +14,11 @@ Only the docs-keeper (or the tool finishing a task) edits this file. History of 
 | LP-05 | First market-hours run: NIFTY future + NIFTY ATM CE, 30 min | Owner + qa-reviewer | Todo | Blocked by LP-04 |
 | LP-06 | Phase 1b-d close-out and tag | docs-keeper | Todo | Blocked by LP-05 |
 
+## Weekend build (28–29 Nov) — see `docs/22_WEEKEND_TRACKS.md`
+
+Track A (Claude, backend/framework): A-01 … A-13. Track B (Copilot, `frontend/` only): B-01 … B-08, then B-20 … B-24.
+Status is tracked in `docs/22_WEEKEND_TRACKS.md` during the weekend and folded back here on Monday.
+
 ## Next — Realignment (blocked on `docs/00_VISION.md`)
 
 | ID | Task | Agent | Status | Commit / note |
