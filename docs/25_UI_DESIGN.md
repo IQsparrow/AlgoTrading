@@ -131,6 +131,13 @@ Every data view has four states: loading (skeleton rows), empty (EmptyState), er
 
 ## 6. Screens
 
+### 6.0 Sign in
+- **Layout**: two panels, no shell. Left (fills, hidden under 768 px): logo with a `PAPER TRADING` outline pill, a mono caption, a large headline with one ember phrase, one supporting sentence, three small cards (Build · Test · Run), and a footer line with server reachability (`GET /health`) and market status. A faint warm glow at the top of this panel is the only place a glow is used.
+- **Right** (a centred column, max 380 px): "Sign in" title, one helper line, the error banner (only after a failed attempt), Email, Password with a Show/Hide button, and the primary white pill button "Sign in" (busy state "Signing in…", disabled while busy).
+- Under the form: "Forgot your password? Ask the server owner to reset it." and "New here? Accounts are created by the server owner." There is no sign-up and no reset link, because neither exists.
+- **Rules**: never prefill the email or password (remove the default `owner@local`); `autocomplete="username"` and `"current-password"`; Enter submits; focus starts on Email; a failed sign-in keeps the email, clears the password, focuses Password and shows "Could not sign in. Check the email and password." (do not say which one was wrong); a network failure shows "The server cannot be reached." with Retry; inputs are 44 px high; the token is stored exactly as today.
+- After sign-in, open the last view (or Chart). If the session expires, return here with the notice "Your session ended. Sign in again."
+
 ### 6.1 Chart (Trade)
 - **Layout**: watchlist rail 280 px (left, collapsible) · chart area (fills) · right rail 320 px (collapsible) with tabs **Positions** / **Signals** / **Notes**.
 - **Chart toolbar** (one row, wraps): instrument search, timeframe chips, indicators, drawing tools, layout picker (1 / 2 / 4), replay, go-to-date, and a `SYNTHETIC`/`REAL` badge for the series shown.

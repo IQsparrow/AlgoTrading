@@ -22,6 +22,7 @@ Every screen follows `docs/25_UI_DESIGN.md` (principles, navigation, shell, toke
 
 **New order for Track B** (replaces the order below; task text stays valid):
 1. **UI-01 Tokens and shell** = B-01, built to `docs/25` §3–§4: replace the `:root` variables in `styles.css` with the §4 tokens (keep old names as aliases), load Inter and IBM Plex Mono, build the sidebar (Trade · Build · Run · System), the top bar (mode badge, market status, IST clock, feed pill, kill switch, user menu) and the banner stack. Move the Connections tab into System.
+1a. **UI-00 Sign-in screen** (`docs/25` §6.0, canvas artboard "7 · Sign in"): two-panel layout, no prefilled email, Show/Hide password, error and network states, session-ended notice, phone layout (form only). Tests for the error-message helper and the session-ended notice.
 2. **UI-02 Shared components** (`docs/25` §5) in `frontend/src/components/ui/`: Badge, StatusPill, KpiCard, DataTable, Money/Delta, form field, Button, ConfirmDialog, Banner, EmptyState, Tabs, Drawer, Toast; helpers in `src/lib/format.ts` (money, delta, IST time, percent from a fraction string; no float math on money). Vitest for every helper and component state.
 3. Restyle existing screens to the shell and components, one task each: Chart (§6.1), Deployments (§6.5), Strategies (§6.3, with B-07), Backtests as its own screen (§6.4), Option chain (§6.2), Connections (§6.8, restyle B-20: list + right drawer).
 4. New screens: B-21 Charges and margin, B-23 AI, B-25 Users and Account, B-22 Signals, B-06 Journal.
