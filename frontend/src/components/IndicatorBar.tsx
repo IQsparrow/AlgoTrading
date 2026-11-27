@@ -2,6 +2,7 @@ import { TIMEFRAMES, type Timeframe } from "../api/types";
 import { timeframeSeconds } from "../lib/candles";
 import { PANES, OVERLAYS, type PaneDef } from "../lib/indicators";
 import { timeframeLabel } from "../lib/market";
+import { Button } from "./ui/Button";
 
 interface Props {
   enabled: string[];
@@ -30,7 +31,7 @@ export function IndicatorBar({
         {OVERLAYS.map((overlay) => {
           const on = enabled.includes(overlay.id);
           return (
-            <button
+            <Button
               key={overlay.id}
               type="button"
               className={`chip${on ? " active" : ""}`}
@@ -38,7 +39,7 @@ export function IndicatorBar({
               onClick={() => onToggle(overlay.id)}
             >
               {overlay.label}
-            </button>
+            </Button>
           );
         })}
       </div>

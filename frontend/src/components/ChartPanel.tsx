@@ -32,8 +32,13 @@ const RIGHT_PAD_BARS = 5;
 /** Ask for earlier history when the left edge is within this many bars. */
 const NEAR_START_BARS = 30;
 
-const UP = "#26a69a";
-const DOWN = "#ef5350";
+function paint(color: string): string {
+  const tokens: Record<string, string> = {
+    "#26a69a": "--up", "#ef5350": "--down", "#e3b341": "--warn", "#79c0ff": "--info",
+    "#d2a8ff": "--accent", "#58a6ff": "--info", "#ffa657": "--accent",
+  };
+  return getComputedStyle(document.documentElement).getPropertyValue(tokens[color] ?? (color.startsWith("--") ? color : "--accent")).trim();
+}
 /** Same price-axis width on both charts so their bars line up. */
 const PRICE_SCALE_WIDTH = 72;
 
@@ -128,12 +133,12 @@ export function ChartPanel({
     const chart = createChart(el, {
       width: el.clientWidth,
       height: el.clientHeight,
-      layout: { background: { color: "#0d1117" }, textColor: "#8b949e", fontSize: 12 },
-      grid: { vertLines: { color: "#161b22" }, horzLines: { color: "#161b22" } },
+      layout: { background: { color: paint("--bg") }, textColor: paint("--text-2"), fontSize: 12, fontFamily: "IBM Plex Mono" },
+      grid: { vertLines: { color: paint("--surface") }, horzLines: { color: paint("--surface") } },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor: "#21262d", minimumWidth: PRICE_SCALE_WIDTH },
+      rightPriceScale: { borderColor: paint("--border"), minimumWidth: PRICE_SCALE_WIDTH },
       timeScale: {
-        borderColor: "#21262d",
+        borderColor: paint("--border"),
         timeVisible: true,
         secondsVisible: false,
         tickMarkFormatter: (time: Time) =>
@@ -145,10 +150,10 @@ export function ChartPanel({
     });
 
     const candles = chart.addCandlestickSeries({
-      upColor: UP,
-      downColor: DOWN,
-      wickUpColor: UP,
-      wickDownColor: DOWN,
+      upColor: paint("--up"),
+      downColor: paint("--down"),
+      wickUpColor: paint("--up"),
+      wickDownColor: paint("--down"),
       borderVisible: false,
     });
     const volume = chart.addHistogramSeries({
@@ -218,13 +223,13 @@ export function ChartPanel({
       bars.map((b) => ({
         time: b.time,
         value: b.volume,
-        color: b.close >= b.open ? "rgba(38,166,154,0.5)" : "rgba(239,83,80,0.5)",
+        color: paint(b.close >= b.open ? "--up" : "--down"),
       })),
     );
 
     const newest = bars[bars.length - 1];
     if (newest) {
-      const color = newest.close >= newest.open ? UP : DOWN;
+      const color = paint(newest.close >= newest.open ? "--up" : "--down");
       if (priceLineRef.current) {
         priceLineRef.current.applyOptions({ price: newest.close, color });
       } else {
@@ -259,7 +264,7 @@ export function ChartPanel({
     if (!candles) {
       return;
     }
-    candles.setMarkers(markers.map((m) => ({ ...m, time: m.time as UTCTimestamp })));
+    candles.setMarkers(markers.map((m) => ({ ...m, color: paint(m.color), time: m.time as UTCTimestamp })));
   }, [markers, bars]);
 
   // Overlay lines on the price pane: created when enabled, removed when disabled.
@@ -280,7 +285,7 @@ export function ChartPanel({
       let series = lines.get(overlay.key);
       if (!series) {
         series = chart.addLineSeries({
-          color: overlay.color,
+          color: paint(overlay.color),
           lineWidth: 1,
           title: overlay.title,
           priceLineVisible: false,
@@ -303,12 +308,12 @@ export function ChartPanel({
     const pchart = createChart(el, {
       width: el.clientWidth,
       height: el.clientHeight,
-      layout: { background: { color: "#0d1117" }, textColor: "#8b949e", fontSize: 11 },
-      grid: { vertLines: { color: "#161b22" }, horzLines: { color: "#161b22" } },
+      layout: { background: { color: paint("--bg") }, textColor: paint("--text-2"), fontSize: 11, fontFamily: "IBM Plex Mono" },
+      grid: { vertLines: { color: paint("--surface") }, horzLines: { color: paint("--surface") } },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor: "#21262d", minimumWidth: PRICE_SCALE_WIDTH },
+      rightPriceScale: { borderColor: paint("--border"), minimumWidth: PRICE_SCALE_WIDTH },
       timeScale: {
-        borderColor: "#21262d",
+        borderColor: paint("--border"),
         timeVisible: true,
         secondsVisible: false,
         tickMarkFormatter: (time: Time) =>
@@ -364,7 +369,7 @@ export function ChartPanel({
         paneSeriesRef.current.push(series);
       } else {
         const series = pchart.addLineSeries({
-          color: line.color,
+          color: paint(line.color),
           lineWidth: 1,
           title: line.title,
           priceLineVisible: false,
@@ -380,7 +385,7 @@ export function ChartPanel({
       for (const level of pane.levels) {
         firstLine.createPriceLine({
           price: level,
-          color: "#30363d",
+          color: paint("--border-strong"),
           lineWidth: 1,
           lineStyle: LineStyle.Dotted,
           axisLabelVisible: true,

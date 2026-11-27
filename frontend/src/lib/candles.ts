@@ -8,6 +8,7 @@ export interface Bar {
   low: number;
   close: number;
   volume: number;
+  closeText?: string;
 }
 
 const IST_TIME_ZONE = "Asia/Kolkata";

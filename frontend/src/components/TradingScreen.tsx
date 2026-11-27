@@ -17,7 +17,6 @@ import {
   isIntraday,
   mergeBars,
   timeframeSeconds,
-  toBars,
   type Bar,
 } from "../lib/candles";
 import { formatAsOf, sourceLabel } from "../lib/market";
@@ -30,6 +29,13 @@ import {
 } from "../lib/indicators";
 import { nextBarFromIso, replayIntervalMs, stepBackBars, type ReplaySpeed } from "../lib/replay";
 import { buildSignalMarkers } from "../lib/signals";
+import { displayBars } from "../lib/chartPresentation";
+import { PanelLeft, PanelRight, PencilRuler, LayoutGrid, Search } from "lucide-react";
+import { Button } from "./ui/Button";
+import { Banner } from "./ui/Banner";
+import { EmptyState } from "./ui/EmptyState";
+import { Money } from "./ui/Money";
+import { ChartContextRail } from "./ChartContextRail";
 import { ChartPanel, type ChartView } from "./ChartPanel";
 import { IndicatorBar } from "./IndicatorBar";
 import { IngestPanel } from "./IngestPanel";
@@ -66,10 +72,12 @@ function fetchCandles(
     limit: String(PAGE_SIZE),
     ...extra,
   });
-  return apiRequest<CandleRow[]>(`/api/v1/candles?${params.toString()}`).then(toBars);
+  return apiRequest<CandleRow[]>(`/api/v1/candles?${params.toString()}`).then(displayBars);
 }
 
 export function TradingScreen() {
+  const [watchlistOpen, setWatchlistOpen] = useState(true);
+  const [contextOpen, setContextOpen] = useState(false);
   const [instrument, setInstrument] = useState<Instrument | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>("1d");
   const [mode, setMode] = useState<Mode>("latest");
@@ -373,7 +381,7 @@ export function TradingScreen() {
         if (cancelled) {
           return;
         }
-        const incoming = toBars(res.rows);
+        const incoming = displayBars(res.rows);
         setBars((prev) => mergeBars(prev, incoming));
         setLive({ marketOpen: res.market_open, dataSources: res.data_sources, asOf: res.as_of });
         setError(null);
@@ -483,10 +491,25 @@ export function TradingScreen() {
   const source = live ? sourceLabel(live.dataSources) : null;
 
   return (
-    <div className="trading">
-      <Watchlist selectedId={instrumentId} onSelect={selectInstrument} />
+    <div className={`trading chart-screen ${watchlistOpen ? "watchlist-open" : ""} ${contextOpen ? "context-open" : ""}`}>
+      <div className="chart-watchlist"><Watchlist selectedId={instrumentId} onSelect={selectInstrument} /></div>
 
       <section className="main-pane">
+        <div className={`chart-toolbar-wrap ${replay ? "chart-replaying" : ""}`}>
+        <div className="chart-rail-actions">
+          <Button title="Search instruments" aria-label="Search instruments" onClick={() => {
+            setWatchlistOpen(true);
+            window.requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".chart-screen .search")?.focus());
+          }}><Search size={18} aria-hidden="true" /></Button>
+          <Button aria-label="Toggle watchlist" title="Toggle watchlist" aria-pressed={watchlistOpen}
+            onClick={() => setWatchlistOpen((open) => !open)}><PanelLeft size={18} aria-hidden="true" /></Button>
+          <Button aria-label="Toggle chart context" title="Toggle chart context" aria-pressed={contextOpen}
+            onClick={() => setContextOpen((open) => !open)}><PanelRight size={18} aria-hidden="true" /></Button>
+          <Button disabled title="Drawing tools are not available yet" aria-label="Drawing tools unavailable">
+            <PencilRuler size={18} aria-hidden="true" /></Button>
+          <Button disabled title="Multi-chart layouts are not available yet" aria-label="Chart layout unavailable">
+            <LayoutGrid size={18} aria-hidden="true" /> 1</Button>
+        </div>
         <Toolbar
           instrument={instrument}
           timeframe={timeframe}
@@ -533,6 +556,15 @@ export function TradingScreen() {
           />
         </div>
 
+        {replay && <Banner tone="warn" text="Replay · bars after the cursor are hidden" />}
+        </div>
+
+        {error && <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => {
+          if (instrumentId) void loadWindow(instrumentId, timeframe, mode === "history" && last ? { end: last.time } : null);
+        } }} />}
+
+        <div className={`chart-canvas-wrap ${pane ? "has-oscillator" : ""}`} aria-busy={status === "Loading..."}>
+
         <ChartPanel
           bars={bars}
           timeframe={timeframe}
@@ -547,17 +579,25 @@ export function TradingScreen() {
           }}
         />
 
+        {status === "Loading..." && <div className="chart-state"><span className="ui-skeleton" role="status" aria-label="Loading chart" /></div>}
+        {bars.length === 0 && status !== "Loading..." && !error && <div className="chart-state">
+          <EmptyState message={instrument ? "No bars for this series yet." : "Select an instrument to view its chart."} />
+        </div>}
+        </div>
+
+        <div className="chart-quote-strip" aria-label="Chart quote">
+          <span><span className="caption">LTP</span> {last?.closeText ? <Money value={last.closeText} /> : <span className="ui-number">--</span>}</span>
+          <span title="The candle API does not provide exchange day change"><span className="caption">Day change</span> <span className="ui-number">--</span></span>
+          <span title="Bid and ask are not provided in the candle response"><span className="caption">Bid / Ask</span> <span className="ui-number">-- / --</span></span>
+          <span className="ui-number">{replay ? "Replay cursor" : live ? `As of ${formatAsOf(live.asOf)}` : "Data age unavailable"}</span>
+        </div>
+
         <footer className="statusbar">
           <span>{bars.length} bars</span>
           {first && <span>from {formatIst(first.time, intraday)}</span>}
           {last && <span>last {formatIst(last.time, intraday)}</span>}
-          {live && <span>as of {formatAsOf(live.asOf)}</span>}
+          {live && !replay && mode === "latest" && <span>as of {formatAsOf(live.asOf)}</span>}
           <span className="status-msg">{status}</span>
-          {error && (
-            <span role="alert" className="error">
-              {error}
-            </span>
-          )}
         </footer>
 
         {instrumentId && (
@@ -572,6 +612,9 @@ export function TradingScreen() {
           />
         )}
       </section>
+      <aside className="chart-context" aria-label="Chart context rail">
+        <ChartContextRail signals={signals} strategyLabel={strategyPick?.label} />
+      </aside>
     </div>
   );
 }

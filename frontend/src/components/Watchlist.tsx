@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import { apiRequest, errorMessage } from "../api/client";
 import type { Instrument } from "../api/types";
 import { instrumentsUrl } from "../lib/market";
+import { Button } from "./ui/Button";
+import { Badge } from "./ui/Badge";
+import { Banner } from "./ui/Banner";
+import { EmptyState } from "./ui/EmptyState";
 
 const SEGMENTS = ["ALL", "IDX", "EQ", "FUT", "OPT"] as const;
 type SegmentFilter = (typeof SEGMENTS)[number];
@@ -19,6 +23,7 @@ export function Watchlist({ selectedId, onSelect }: Props) {
   const [items, setItems] = useState<Instrument[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
 
   // Initial selection: NIFTY 50 when present, otherwise the first index.
   useEffect(() => {
@@ -77,7 +82,7 @@ export function Watchlist({ selectedId, onSelect }: Props) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [query, segment]);
+  }, [query, segment, retry]);
 
   return (
     <aside className="watchlist">
@@ -92,7 +97,7 @@ export function Watchlist({ selectedId, onSelect }: Props) {
       />
       <div className="chip-row" role="group" aria-label="Segment">
         {SEGMENTS.map((s) => (
-          <button
+          <Button
             key={s}
             type="button"
             className={`chip${s === segment ? " active" : ""}`}
@@ -100,19 +105,21 @@ export function Watchlist({ selectedId, onSelect }: Props) {
             onClick={() => setSegment(s)}
           >
             {s}
-          </button>
+          </Button>
         ))}
       </div>
       <div className="muted small">{loading ? "Searching..." : `${items.length} shown`}</div>
       {error && (
-        <div role="alert" className="error">
-          {error}
-        </div>
+        <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => setRetry((value) => value + 1) }} />
       )}
-      <ul className="instrument-list">
+      {loading && <div className="chart-watchlist-loading" aria-label="Loading instruments">
+        <span className="ui-skeleton" /><span className="ui-skeleton" /><span className="ui-skeleton" />
+      </div>}
+      {!loading && !error && items.length === 0 && <EmptyState message="No instruments match this search." />}
+      <ul className="instrument-list" aria-busy={loading}>
         {items.map((i) => (
           <li key={i.id}>
-            <button
+            <Button
               type="button"
               className={`instrument-row${i.id === selectedId ? " selected" : ""}`}
               onClick={() => onSelect(i)}
@@ -120,9 +127,9 @@ export function Watchlist({ selectedId, onSelect }: Props) {
               <span className="sym">{i.symbol}</span>
               <span className="seg">{i.segment}</span>
               {i.expiry_date && <span className="seg">{i.expiry_date}</span>}
-              {i.data_source === "synthetic" && <span className="seg">SYNTHETIC</span>}
+              {i.data_source && <Badge variant={i.data_source === "synthetic" ? "synthetic" : "real"}>{i.data_source}</Badge>}
               <span className="name">{i.name}</span>
-            </button>
+            </Button>
           </li>
         ))}
       </ul>

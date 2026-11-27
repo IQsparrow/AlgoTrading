@@ -2,6 +2,10 @@ import { useState, type FormEvent } from "react";
 import type { Instrument, Timeframe } from "../api/types";
 import { TIMEFRAMES } from "../api/types";
 import { timeframeLabel } from "../lib/market";
+import { CalendarDays, Radio } from "lucide-react";
+import { Badge } from "./ui/Badge";
+import { Button } from "./ui/Button";
+import { StatusPill } from "./ui/StatusPill";
 
 interface Source {
   label: string;
@@ -47,7 +51,7 @@ export function Toolbar({
 
       <div className="tf-group" role="group" aria-label="Timeframe">
         {TIMEFRAMES.map((tf) => (
-          <button
+          <Button
             key={tf}
             type="button"
             className={`tf-btn${tf === timeframe ? " active" : ""}`}
@@ -55,7 +59,7 @@ export function Toolbar({
             onClick={() => onTimeframe(tf)}
           >
             {timeframeLabel(tf)}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -66,26 +70,26 @@ export function Toolbar({
           value={gotoDate}
           onChange={(e) => setGotoDate(e.target.value)}
         />
-        <button type="submit" disabled={!gotoDate}>
-          Go
-        </button>
-        <button
+        <Button type="submit" disabled={!gotoDate} aria-label="Go to date" title="Go to date">
+          <CalendarDays size={16} aria-hidden="true" /> Go
+        </Button>
+        <Button
           type="button"
           className={mode === "latest" ? "active" : ""}
           onClick={onLatest}
         >
-          Latest
-        </button>
+          <Radio size={16} aria-hidden="true" /> Latest
+        </Button>
       </form>
 
       <div className="badges">
         {marketOpen !== null && (
-          <span className={`pill ${marketOpen ? "live" : "closed"}`}>
-            {marketOpen ? "LIVE" : "CLOSED"}
-          </span>
+          <StatusPill tone={marketOpen ? "green" : "grey"}>
+            {marketOpen ? "Market open" : "Market closed"}
+          </StatusPill>
         )}
         {source && (
-          <span className={`pill ${source.synthetic ? "synthetic" : "data"}`}>{source.label}</span>
+          <Badge variant={source.synthetic || source.label.includes("SYNTHETIC") ? "synthetic" : "real"}>{source.label}</Badge>
         )}
       </div>
     </header>

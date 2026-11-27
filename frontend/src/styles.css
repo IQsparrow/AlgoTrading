@@ -1808,3 +1808,64 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .ui-spinner { animation: none; }
 }
+
+.chart-screen { min-width: 0; width: 100%; overflow: hidden; }
+.chart-watchlist { display: none; width: 280px; flex: none; min-height: 0; }
+.chart-screen.watchlist-open .chart-watchlist { display: flex; }
+.chart-screen .watchlist { width: 280px; background: var(--bg); gap: 12px; padding: 16px; }
+.chart-screen .panel-title { font-family: var(--font-mono); font-size: 11px; }
+.chart-screen .chip-row { flex-wrap: wrap; gap: 4px; }
+.chart-screen .chip { padding: 4px 8px; min-height: 30px; }
+.chart-screen .instrument-row { display: grid; border-radius: 8px; text-align: left; min-height: 64px; padding: 12px; gap: 4px; }
+.chart-screen .instrument-row .badge { justify-self: start; }
+.chart-watchlist-loading { display: flex; flex-direction: column; gap: 12px; }
+.chart-screen .main-pane { overflow: auto; min-width: 0; }
+.chart-toolbar-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; flex: none; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.chart-rail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.chart-screen .toolbar { display: contents; }
+.chart-screen .symbol-block { min-width: 0; }
+.chart-screen .symbol { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.chart-screen .toolbar .tf-group, .chart-screen .goto { flex-wrap: wrap; gap: 4px; }
+.chart-screen .tf-btn { min-height: 32px; padding: 4px 8px; }
+.chart-screen .chart-tools { display: contents; }
+.chart-screen .tools-group, .chart-screen .strategy-bar, .chart-screen .replay-bar { flex-wrap: wrap; min-width: 0; }
+.chart-screen input, .chart-screen select { max-width: 100%; min-height: 36px; background: var(--surface-2); }
+.chart-screen .chart-replaying { background: var(--warn-bg); border-bottom-color: var(--warn); }
+.chart-replaying .banner { flex-basis: 100%; padding: 8px 0; border: 0; }
+.chart-canvas-wrap { position: relative; display: flex; flex: 1; min-height: 260px; min-width: 0; }
+.chart-canvas-wrap.has-oscillator { min-height: 420px; }
+.chart-screen .chart-wrap { flex: 1; min-width: 0; min-height: 260px; }
+.chart-screen .chart-canvas { min-height: 240px; }
+.chart-screen .chart-legend { font-family: var(--font-mono); background: var(--bg); }
+.chart-screen .indicator-pane { border-top: 1px solid var(--border); background: var(--bg); }
+.chart-state { position: absolute; inset: 44px 0 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.chart-state .ui-skeleton { width: 120px; }
+.chart-quote-strip { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 8px 16px; border-top: 1px solid var(--border); font-size: 12px; }
+.chart-quote-strip > span { display: inline-flex; align-items: baseline; gap: 8px; }
+.chart-screen .statusbar { flex-wrap: wrap; gap: 4px 12px; padding: 8px 16px; background: var(--bg); font-family: var(--font-mono); }
+.chart-screen .ingest-form { margin: 0; padding: 8px 16px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.chart-context { display: none; width: 320px; flex: none; border-left: 1px solid var(--border); overflow-y: auto; background: var(--bg); }
+.chart-screen.context-open .chart-context { display: block; }
+.chart-context-content { padding: 16px; }
+.chart-context .ui-tabs { gap: 12px; }
+.chart-context .ui-table { font-size: 12px; }
+
+@media (max-width: 1279px) {
+  .chart-screen { position: relative; }
+  .chart-context { position: absolute; right: 0; top: 0; bottom: 0; z-index: 10; background: var(--surface); }
+  .chart-screen .watchlist, .chart-watchlist { width: 240px; }
+}
+
+@media (max-width: 767px) {
+  .chart-screen { flex-direction: column; overflow-y: auto; }
+  .chart-screen .chart-watchlist { width: 100%; max-height: 240px; }
+  .chart-screen .watchlist { width: 100%; border-right: 0; border-bottom: 1px solid var(--border); }
+  .chart-screen .main-pane { flex: none; overflow: visible; }
+  .chart-toolbar-wrap { padding: 12px; }
+  .chart-screen .tf-group { width: 100%; }
+  .chart-screen .goto { width: 100%; }
+  .chart-screen .chart-tools { flex-direction: column; align-items: flex-start; }
+  .chart-screen .chart-canvas-wrap { height: 420px; }
+  .chart-context { position: static; width: 100%; border-left: 0; border-top: 1px solid var(--border); }
+  .chart-screen .ui-button { min-height: 44px; }
+}

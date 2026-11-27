@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { REPLAY_SPEEDS, type ReplaySpeed } from "../lib/replay";
+import { ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
+import { Button } from "./ui/Button";
 
 interface Props {
   active: boolean;
@@ -50,9 +52,9 @@ export function ReplayBar({
           value={date}
           onChange={(e) => setDate(e.target.value)}
         />
-        <button type="submit" disabled={!date || busy}>
-          Start
-        </button>
+        <Button type="submit" disabled={!date || busy} title="Start replay">
+          <Play size={16} aria-hidden="true" /> Start
+        </Button>
       </form>
     );
   }
@@ -60,12 +62,12 @@ export function ReplayBar({
   return (
     <div className="replay-bar">
       <span className="replay-label on">REPLAY</span>
-      <button type="button" aria-label="Step back" onClick={() => onStep(-1)} disabled={busy}>
-        Back
-      </button>
-      <button type="button" aria-label={playing ? "Pause" : "Play"} onClick={onTogglePlay}>
-        {playing ? "Pause" : "Play"}
-      </button>
+      <Button aria-label="Step back" title="Step back" onClick={() => onStep(-1)} disabled={busy}>
+        <ChevronLeft size={16} aria-hidden="true" />
+      </Button>
+      <Button aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause" : "Play"} onClick={onTogglePlay}>
+        {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
+      </Button>
       <label className="pane-select">
         <span className="muted small">Speed</span>
         <select
@@ -80,13 +82,11 @@ export function ReplayBar({
           ))}
         </select>
       </label>
-      <button type="button" aria-label="Step forward" onClick={() => onStep(1)} disabled={busy}>
-        Forward
-      </button>
+      <Button aria-label="Step forward" title="Step forward" onClick={() => onStep(1)} disabled={busy}>
+        <ChevronRight size={16} aria-hidden="true" />
+      </Button>
       {cursorLabel && <span className="muted small">at {cursorLabel}</span>}
-      <button type="button" onClick={onExit}>
-        Exit replay
-      </button>
+      <Button onClick={onExit} title="Exit replay"><X size={16} aria-hidden="true" /> Exit replay</Button>
     </div>
   );
 }
