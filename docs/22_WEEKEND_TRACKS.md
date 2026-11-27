@@ -86,6 +86,7 @@ Agent for all: `frontend-dev`. Skill: `ui-component`. Read `docs/16_CHART_INTERA
 | B-23 | AI assistant panel | **Ready** — contract below |
 | B-24 | Forex workspace — **built by Claude at the owner's request (2026-11-28)**: pairs and chart with bid/ask, calculators, Forex backtest, sidebar group and GLOBAL-SIM badge. Not built: bar replay on the Forex chart; `market_sessions` in the strategy form editor | A-12 API |
 | B-25 | Users and account screen | **Ready** — `GET /auth/me` → `{id,email,role}`; `POST /auth/password` `{current_password,new_password}` → 204; owner only: `GET /users` → `{items:[{id,email,role,is_active,created_at}]}`, `POST /users` `{email,password (≥12 chars),role?}`, `PATCH /users/{id}` `{role?,is_active?,password?}`. Hide owner-only controls (ingest, global kill switch write, test alert, live broker login/logout, Set live, Users) when `role` is `member`; a `403 FORBIDDEN` means owner only |
+| B-26 | Strategies: Import (rule document or signal list → unsaved draft) | **Ready** — contract below |
 
 ### B-20 Connections screen — API contract (A-01/A-02 done, D90/D91)
 
@@ -254,6 +255,27 @@ Forex is **simulation only** and lives in its own workspace with a `GLOBAL-SIM` 
 - **Strategy rules, schema version 1.4:** `context.market_sessions`: a list from `sydney, tokyo, london, new_york`; entries are decided only while one of them is in business hours. It requires `dsl_schema_version: "1.4"`. A strategy that uses it is refused on an Indian instrument. The form editor must keep the field when it syncs with the JSON, and should offer it only in the Forex workspace.
 - **Errors to show as they come:** `BACKTEST_REFUSED` "no rate to convert X to Y" (the account currency cannot be reached from the stored pairs); the data-quality refusal is the same as for Indian runs.
 
+### B-26 Strategy import — API contract (A-13 done, D106, `docs/26_STRATEGY_IMPORT.md`)
+Base `/api/v1/strategy-import`, app bearer token on every route, any signed-in user. Nothing is saved by these routes and the source is not stored.
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /importers` | – | `{items:[{id,name,kinds:["json"|"csv"|"text"],markets:["india"|"forex"],help,uses_ai,max_bytes,example}], limits:{max_bytes}, kinds, markets, reserved_ids}` |
+| `POST /importers/{id}/run` | `{kind, content, filename?, market?: "india"|"forex" (default "india")}` | `{importer_id, filename, valid, dsl_json|null, errors:[{path,message}], notes:[text], unmapped:[text], confidence:"exact"|"high"|"medium"|"low"|"none", summary:{..}, saved:false}` |
+
+- `content` is **text**. For an upload, read the file in the browser with `file.text()` and send it in the JSON body; there is no multipart route. Check `file.size` against the importer's `max_bytes` before sending.
+- Today's importers: `rules_json` (kind `json`: a rule document of schema 1.0 to 1.4, or an exported version that holds it under `dsl_json`) and `signal_list` (kind `csv`: `timestamp, action[, price]`, action `ENTER_LONG | ENTER_SHORT | EXIT`). Build the picker from `items`; do not hard-code the two. More importers will appear in the list later with no contract change.
+- A content problem is a normal `200`: `dsl_json` may be `null` (nothing usable; show `errors`) or present with `valid:false` (load it and show `errors` by `path`, as for an AI draft).
+- Refusals are `422 VALIDATION_ERROR` with `error.details.reason`: `too_large` (`details.limit_bytes`), `binary`, `empty`, `kind` (`details.accepted`), `market`. Unknown importer id: `404`.
+- `summary` for `signal_list`: `{rows, signals, skipped_rows, by_action:{ENTER_LONG,ENTER_SHORT,EXIT}, first_ts, last_ts, days, sides:["long","short"], with_price, sessions}`; `sessions` is `{timezone:"IST", earliest_entry, latest_entry, entries_outside_nse_hours, entries_outside_draft_session, entries_without_time}` for `india` and `{timezone:"UTC", by_centre:{sydney,tokyo,london,new_york}, entries_outside_all_centres, entries_while_market_closed, entries_without_time}` for `forex`. `summary` is `{}` for `rules_json`.
+
+Screen (Strategies → **Import** button beside "New" and "Draft with AI"; also in the Forex workspace's strategy list with `market:"forex"` preselected):
+1. **Pick importer**: cards from `items` with `name`, `help` and an "AI" chip when `uses_ai`. Market select (Indian / Forex) limited to the importer's `markets`.
+2. **Source**: a paste box and a file picker (accept `.json` for kind `json`, `.csv` for `csv`, `.txt` for `text`); show `example` as placeholder text and the size limit. Kind is the importer's only kind when it has one, else a select.
+3. **Review**: a `confidence` badge ("Exact copy", "High", "Medium", "Low — rules not known", "No draft"); `notes` as a list under "What was understood"; `unmapped` as a warning list under "Not carried into the draft" (always shown when not empty, never collapsed by default); `errors` with their paths; for `signal_list`, a small summary table from `summary`.
+4. **Load into editor**: enabled when `dsl_json` is not null. It opens the existing strategy editor with the document as an **unsaved draft** labelled "Imported draft — review before saving" (reuse the AI-draft loading path). The user saves with the existing Save version button; if `valid` is false the editor shows the errors and Save stays subject to the normal validation.
+- Never keep the pasted source in `localStorage`. Say on the screen: "The file is read as data. It is never run, and it is not stored."
+
 ## Track A tasks (Claude)
 
 | ID | Task |
@@ -270,7 +292,7 @@ Forex is **simulation only** and lives in its own workspace with a `GLOBAL-SIM` 
 | A-10 ✅ | AI framework (provider contract, encrypted key, logging, budget) + AI-1 idea → DSL draft with validator repair loop + AI-2 explain backtest (`docs/09` §5) |
 | A-11 | Backtest extras: real premiums when present, parameter sweep, compare |
 | A-12 | Forex simulation: P2.1, P2.3, P2.4 and the backtest half of P2.5 done (D104, D105). Paper trading dropped (D105). P2.2 and P2.6 are frontend (B-24) |
-| A-13 | Strategy-import plug point (for later bot analysis) |
+| A-13 ✅ | Strategy-import plug point (D106, `docs/26`): importer contract, registry, `rules_json` and `signal_list` importers (Indian and Forex), conformance kit, empty analyser slot for later bot analysis |
 
 ## Monday (owner)
 Flattrade real login, scrip-master and diagnostics checks (board LP-01..03), then the first live paper run at 09:15 IST.

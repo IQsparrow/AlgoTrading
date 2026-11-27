@@ -37,6 +37,7 @@ Read documents in order.
 | 23 | `23_MAINTENANCE.md` | Keeping the repo clean: routines and rules |
 | 24 | `24_ADDING_A_BROKER.md` | Generic broker framework: contract, steps, Copilot prompt |
 | 25 | `25_UI_DESIGN.md` | **Final UI design:** navigation, shell, tokens, components, every screen |
+| 26 | `26_STRATEGY_IMPORT.md` | Strategy import plug point: importer contract, limits, API, analyser slot |
 | – | `00_VISION.md` | **Owner's vision and requirements** (outranks other docs) |
 | – | `BOARD.md` | Current tasks and status |
 | – | `HISTORY.md` | Round-by-round build history |
