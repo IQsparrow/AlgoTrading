@@ -62,4 +62,5 @@ Repo root holds only: `README.md`, `AGENTS.md`, `CLAUDE.md`, `CONTINUE_HERE.md`,
 | Date | What | Why |
 |---|---|---|
 | 2026-11-27 | Removed `COPILOT_SETUP.md` (content folded into `docs/14`); rewrote `README.md`, `docs/14`; `.sahaa` skill reduced to a pointer; `CONTINUE_HERE.md` cut from 135 to ~45 lines with history moved to `docs/HISTORY.md`; added `.editorconfig`, `.gitattributes`, `Makefile`, Dependabot config | README and tool files were out of date and duplicated the rules; no single-command check existed |
+| 2026-11-28 | Stopped tracking `frontend/tsconfig.tsbuildinfo` and ignored `*.tsbuildinfo` | A build output that changed on every build and left the tree dirty |
 | 2026-11-27 | Checked: no junk tracked in git; no unused backend module; `.gitignore` covers caches, env, data | Baseline |

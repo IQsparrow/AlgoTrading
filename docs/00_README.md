@@ -36,6 +36,7 @@ Read documents in order.
 | 22 | `22_WEEKEND_TRACKS.md` | Weekend two-track build (28–29 Nov 2026) |
 | 23 | `23_MAINTENANCE.md` | Keeping the repo clean: routines and rules |
 | 24 | `24_ADDING_A_BROKER.md` | Generic broker framework: contract, steps, Copilot prompt |
+| 25 | `25_UI_DESIGN.md` | **Final UI design:** navigation, shell, tokens, components, every screen |
 | – | `00_VISION.md` | **Owner's vision and requirements** (outranks other docs) |
 | – | `BOARD.md` | Current tasks and status |
 | – | `HISTORY.md` | Round-by-round build history |

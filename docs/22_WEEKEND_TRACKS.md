@@ -16,6 +16,19 @@ Two tools build at the same time on `main` in the same folder. To avoid clashes 
 - One task per chat. End each task with the `verify-and-report` report. Frontend checks only for Track B: `npm run lint`, `npm run test`, `npm run build`.
 - Do not restart or rebuild the Docker backend (Track A does that). The frontend dev server may be restarted.
 
+## Design to follow (all Track B work)
+
+Every screen follows `docs/25_UI_DESIGN.md` (principles, navigation, shell, tokens, components, per-screen layout, responsive rules). The visual reference is the design canvas "Algo Platform UI Design" (six artboards: Chart, Deployments, Strategies, Backtest result, Connections, Phone). Where a task below and `docs/25` differ, `docs/25` wins.
+
+**New order for Track B** (replaces the order below; task text stays valid):
+1. **UI-01 Tokens and shell** = B-01, built to `docs/25` §3–§4: replace the `:root` variables in `styles.css` with the §4 tokens (keep old names as aliases), load Inter and IBM Plex Mono, build the sidebar (Trade · Build · Run · System), the top bar (mode badge, market status, IST clock, feed pill, kill switch, user menu) and the banner stack. Move the Connections tab into System.
+2. **UI-02 Shared components** (`docs/25` §5) in `frontend/src/components/ui/`: Badge, StatusPill, KpiCard, DataTable, Money/Delta, form field, Button, ConfirmDialog, Banner, EmptyState, Tabs, Drawer, Toast; helpers in `src/lib/format.ts` (money, delta, IST time, percent from a fraction string; no float math on money). Vitest for every helper and component state.
+3. Restyle existing screens to the shell and components, one task each: Chart (§6.1), Deployments (§6.5), Strategies (§6.3, with B-07), Backtests as its own screen (§6.4), Option chain (§6.2), Connections (§6.8, restyle B-20: list + right drawer).
+4. New screens: B-21 Charges and margin, B-23 AI, B-25 Users and Account, B-22 Signals, B-06 Journal.
+5. B-03 drawing tools, B-04 watchlists, B-05 multi-chart, then B-02 mobile pass and B-08 polish.
+
+Acceptance for every UI task, on top of its own: uses only the §4 tokens and §5 components; loading, empty and error states; no horizontal page scroll at 360, 768 and 1280 px; source, mode, rate and AI labels visible where the API provides them; owner-only controls disabled with "Owner only" for members.
+
 ## Track B tasks (Copilot, in this order)
 
 Agent for all: `frontend-dev`. Skill: `ui-component`. Read `docs/16_CHART_INTERACTION_AND_REPLAY.md` for chart work.
@@ -97,6 +110,7 @@ Screen behaviour:
 - Row actions: Test (calls `/check`, shows the message), Set live / Stop live, Connect (only when live and `auth` is `redirect`: open `url` in the same tab; the existing callback returns to the app with `?flattrade=connected|error|missing-code`), Edit, Delete (confirm).
 - Use the broker-neutral live routes: `GET /broker/live/status` (adds `broker_id`, `restart_needed`), `GET /broker/live/login-url`, `POST /broker/live/logout`, `GET /broker/live/diagnostics`. Show a banner "Restart the backend to switch broker" when `restart_needed` is true.
 - If `secrets_readable` is false, show "Saved keys cannot be read; enter them again."
+- Clarifications after B-20: `choices` is a list of plain strings. `GET /broker/live/diagnostics` returns broker-specific raw fields (`quotes`, `series_rows`, `series_first_rows`, `checked_at_utc` for Flattrade): show it as formatted JSON. Connect may use either `GET /broker/live/login-url` (the live connection) or the per-connection `login-url`; both return `url` and `redirect_url`. B-20 is done (`1c0e68d`); its row actions were not clicked in the walk because they act on a broker.
 
 ### B-23 AI assistant — API contract (A-10 done, D94)
 
