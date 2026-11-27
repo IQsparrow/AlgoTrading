@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { formatDelta, formatIstDate, formatIstTime, formatMoney, formatPercent } from "./format";
+
+describe("decimal string formatting", () => {
+  it("groups large numbers without losing digits", () => {
+    expect(formatMoney("900719925474099312345.995")).toBe("900,719,925,474,099,312,346.00");
+    expect(formatMoney("-1234.505")).toBe("−1,234.51");
+    expect(formatMoney("0")).toBe("0.00");
+    expect(formatMoney("-0.001")).toBe("0.00");
+    expect(formatMoney("1e-3")).toBe("0.00");
+    expect(formatMoney("2.4e4")).toBe("24,000.00");
+    expect(formatMoney("1.999", 0)).toBe("2");
+  });
+  it("uses signs and arrows for deltas, including rounded zero", () => {
+    expect(formatDelta("1234.5")).toEqual({ text: "+1,234.50", arrow: "▲", tone: "up" });
+    expect(formatDelta("-1234.5")).toEqual({ text: "−1,234.50", arrow: "▼", tone: "down" });
+    expect(formatDelta("-0.004")).toEqual({ text: "0.00", arrow: "", tone: "neutral" });
+    expect(formatDelta("9007199254740993").text).toBe("+9,007,199,254,740,993.00");
+  });
+  it("converts fraction strings to percent using decimal shifts", () => {
+    expect(formatPercent("0.18")).toBe("18.00%");
+    expect(formatPercent("-0.00555")).toBe("−0.56%");
+    expect(formatPercent("0")).toBe("0.00%");
+    expect(formatPercent("9007199254740993.12345")).toBe("900,719,925,474,099,312.35%");
+  });
+  it.each(["", "NaN", "Infinity", "1,000", "oops", "1e9999"])("rejects bad input %s", (value) => {
+    expect(formatMoney(value)).toBe("--");
+    expect(formatPercent(value)).toBe("--");
+    expect(formatDelta(value)).toEqual({ text: "--", arrow: "", tone: "neutral" });
+  });
+  it("rejects invalid precision", () => {
+    expect(formatMoney("10", -1)).toBe("--");
+    expect(formatPercent("10", 21)).toBe("--");
+  });
+});
+
+describe("IST formatting", () => {
+  it("formats time and date across midnight in IST", () => {
+    expect(formatIstTime("2026-11-27T18:45:01Z")).toBe("00:15:01");
+    expect(formatIstDate("2026-11-27T18:45:01Z")).toBe("28 Nov 2026");
+  });
+  it("rejects bad timestamps", () => {
+    expect(formatIstDate("bad")).toBe("--");
+    expect(formatIstTime("")).toBe("--");
+  });
+});

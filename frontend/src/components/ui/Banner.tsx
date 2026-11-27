@@ -1,33 +1,34 @@
+import { CircleAlert, Info, X } from "lucide-react";
 import type { Banner as BannerData } from "../../lib/shell";
+import { Button } from "./Button";
 
-interface Props {
-  banner: BannerData;
+type Props = {
   onAction?: () => void;
   onDismiss?: () => void;
-}
-
-const ICON: Record<BannerData["tone"], string> = { danger: "!", warn: "!", info: "i" };
+} & ({ banner: BannerData; tone?: never; text?: never; action?: never }
+  | { banner?: never; tone: BannerData["tone"]; text: string; action?: { label: string; onClick: () => void } });
 
 /** Full-width banner: icon, text, optional action and dismiss. */
-export function Banner({ banner, onAction, onDismiss }: Props) {
+export function Banner({ banner, tone, text, action, onAction, onDismiss }: Props) {
+  const variant = banner?.tone ?? tone;
+  const actionLabel = banner?.action?.label ?? action?.label;
+  const invoke = onAction ?? action?.onClick;
   return (
     <div
-      className={`banner banner-${banner.tone}`}
-      role={banner.tone === "info" ? "status" : "alert"}
+      className={`banner banner-${variant}`}
+      role={variant === "info" ? "status" : "alert"}
     >
       <span className="banner-icon" aria-hidden="true">
-        {ICON[banner.tone]}
+        {variant === "info" ? <Info size={16} /> : <CircleAlert size={16} />}
       </span>
-      <span className="banner-text">{banner.text}</span>
-      {banner.action !== undefined && onAction !== undefined && (
-        <button type="button" className="btn-ghost" onClick={onAction}>
-          {banner.action.label}
-        </button>
+      <span className="banner-text">{banner?.text ?? text}</span>
+      {actionLabel && invoke && (
+        <Button variant="ghost" onClick={invoke}>{actionLabel}</Button>
       )}
-      {banner.dismissible && onDismiss !== undefined && (
-        <button type="button" className="btn-ghost" onClick={onDismiss} aria-label="Dismiss">
-          Dismiss
-        </button>
+      {(banner ? banner.dismissible : true) && onDismiss && (
+        <Button variant="ghost" onClick={onDismiss} aria-label="Dismiss" title="Dismiss">
+          <X size={18} aria-hidden="true" />
+        </Button>
       )}
     </div>
   );
