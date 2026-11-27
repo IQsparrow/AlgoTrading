@@ -190,13 +190,14 @@ def test_daily_timeframe_is_refused(client, auth_headers, instrument):
     assert "BACKTEST_REFUSED" in r.text
 
 
-def test_trailing_stop_is_refused(client, auth_headers, instrument, csv_dir):
+def test_trailing_stop_runs_and_is_reproducible(client, auth_headers, instrument, csv_dir):
     _ingest(client, auth_headers, instrument, csv_dir)
     dsl = _dsl(trailing_stop={"enabled": True, "method": "percent", "value": "1"})
     version_id = _version(client, auth_headers, dsl)
-    r = client.post(BACKTESTS, json=_body(version_id, instrument), headers=auth_headers)
-    assert r.status_code == 422
-    assert "BACKTEST_REFUSED" in r.text
+    first = client.post(BACKTESTS, json=_body(version_id, instrument), headers=auth_headers)
+    again = client.post(BACKTESTS, json=_body(version_id, instrument), headers=auth_headers)
+    assert first.status_code == 200, first.text
+    assert first.json()["result_sha256"] == again.json()["result_sha256"]
 
 
 def test_runs_are_scoped_to_their_owner(client, auth_headers, instrument, csv_dir, db: Session):

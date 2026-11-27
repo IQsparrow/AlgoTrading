@@ -483,8 +483,6 @@ def create_deployment(
         raise ValidationError(
             "daily timeframe is not supported by paper trading in M6; use an intraday timeframe"
         )
-    if dsl.risk.trailing_stop.enabled:
-        raise ValidationError("trailing stops are not supported by paper trading in M6")
     instrument = db.get(Instrument, instrument_id)
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": instrument_id})

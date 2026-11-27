@@ -230,9 +230,10 @@ def test_max_daily_loss_blocks_new_entries_for_the_rest_of_that_day_only():
     assert len(result.trades) == 2  # entries resume on the next IST day
 
 
-def test_trailing_stop_is_refused_not_ignored():
-    with pytest.raises(SimulationError):
-        simulate(make_dsl(trailing=("percent", "1")), ohlc(DAY1, FOUR_BAR_DAY), config())
+def test_trailing_stop_is_applied_not_ignored():
+    """Full behaviour is in test_trailing_time_exit.py; here: enabling it no longer refuses."""
+    result = simulate(make_dsl(trailing=("percent", "1")), ohlc(DAY1, FOUR_BAR_DAY), config())
+    assert len(result.trades) == 1
 
 
 def test_empty_bars_and_out_of_range_start_are_refused():

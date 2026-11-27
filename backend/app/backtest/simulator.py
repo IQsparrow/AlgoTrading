@@ -20,8 +20,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from typing import Protocol
 
 from app.backtest.costs import CostBreakdown, CostModel, Side
 from app.backtest.exit_fill import STOP, TARGET, ExitFill, exit_fill, exit_reason
@@ -100,6 +101,7 @@ class _Open:
     margin: Decimal = ZERO
     option_leg: OptionContract | None = None
     entry_costs: CostBreakdown | None = None
+    trailed: bool = False  # the trailing stop has moved the stop from its entry level
 
 
 @dataclass(frozen=True)
@@ -393,6 +395,70 @@ def _closed(
     )
 
 
+STOP_HIT = "stop loss hit"
+TRAIL_HIT = "trailing stop hit"
+TIME_EXIT = "time exit"
+RULE_EXIT = "exit rules satisfied"
+
+
+class _Trailable(Protocol):
+    stop: Decimal
+    max_high: Decimal
+    min_low: Decimal
+    side: str
+    trailed: bool
+
+
+def stop_reason(pos: _Trailable) -> str:
+    return TRAIL_HIT if pos.trailed else STOP_HIT
+
+
+def ratchet_stop(
+    dsl: StrategyDSL,
+    pos: _Trailable,
+    values: Values,
+    atr_id: str | None,
+    i: int,
+    tick: Decimal,
+) -> None:
+    """Move the stop toward the price after bar i, never away from it (trailing stop).
+
+    Called only after bar i's stop and target check, so the new level is first tested on bar
+    i+1: the bar's own high is never used to raise a stop that the same bar's low then hits
+    (no look-ahead inside a bar). Long: best high so far minus the trail distance. Short: best
+    low so far plus it. Percent is taken from that best price; ATR uses the ATR at bar i."""
+    trail = dsl.risk.trailing_stop
+    if not trail.enabled or trail.method is None or trail.value is None:
+        return
+    long_pos = pos.side != "SHORT"
+    best = pos.max_high if long_pos else pos.min_low
+    if trail.method == "percent":
+        distance = best * trail.value / HUNDRED
+    else:
+        if atr_id is None:
+            raise SimulationError("an ATR trailing stop needs an ATR indicator in the strategy")
+        atr = values[atr_id]["value"][i]
+        if atr is None:
+            return  # ATR warm-up: the stop stays where it is
+        distance = trail.value * atr
+    if long_pos:
+        level = _tick_up(best - distance, tick)
+        if level > pos.stop:
+            pos.stop, pos.trailed = level, True
+    else:
+        level = _tick_down(best + distance, tick)
+        if level < pos.stop:
+            pos.stop, pos.trailed = level, True
+
+
+def time_exit_due(dsl: StrategyDSL, next_bar_ts: datetime) -> bool:
+    """True when the next bar starts at or after the strategy's exit time (IST)."""
+    exit_time = dsl.context.exit_time
+    if exit_time is None:
+        return False
+    return to_ist(next_bar_ts).time() >= time.fromisoformat(exit_time)
+
+
 def atr_indicator_id(dsl: StrategyDSL) -> str | None:
     return next((ind.id for ind in dsl.indicators if ind.type == "ATR"), None)
 
@@ -642,9 +708,6 @@ def simulate(
     """
     if not bars:
         raise SimulationError("no bars to simulate")
-    if dsl.risk.trailing_stop.enabled:
-        raise SimulationError("trailing stops are not supported by the M5 backtest")
-
     values = prepare(dsl, bars)
     atr_id = atr_indicator_id(dsl)
     n = len(bars)
@@ -655,6 +718,7 @@ def simulate(
     book = _Book(config.initial_capital, config.cost_model)
     result = SimResult()
     pending: str | None = None  # "ENTER", "ENTER_SHORT", or "EXIT", decided on the previous bar
+    pending_reason = RULE_EXIT
     pending_signal = -1
     pending_leg = None
     blocked_days: set[date] = set()
@@ -693,7 +757,7 @@ def simulate(
         # 1. Orders decided on bar i-1 fill at the open of bar i. An exit beats a roll on the
         # same open.
         if pending == "EXIT" and book.pos is not None:
-            _close_open(book, bar, raw_open, config, "exit rules satisfied")
+            _close_open(book, bar, raw_open, config, pending_reason)
         elif pending in ("ENTER", "ENTER_SHORT") and book.pos is None:
             if entry_blocked(day, expiry, config.no_entry_days_before_expiry):
                 result.skipped.append(Skip(bar.ts, "EXPIRY: no new entries this close to expiry"))
@@ -744,7 +808,7 @@ def simulate(
             fill: ExitFill | None = None
             if stop_hit:
                 fill = exit_fill(STOP, long_position=long_pos, level=pos.stop, bar_price=raw_open)
-                reason = exit_reason("stop loss hit", fill.gap_through)
+                reason = exit_reason(stop_reason(pos), fill.gap_through)
             elif target_hit and pos.target is not None:
                 fill = exit_fill(
                     TARGET, long_position=long_pos, level=pos.target, bar_price=raw_open
@@ -755,6 +819,8 @@ def simulate(
                     book.sell(bar, fill.price, reason)
                 else:
                     book.cover(bar, fill.price, reason)
+            else:
+                ratchet_stop(dsl, pos, values, atr_id, i, config.tick_size)
 
         # 3. Expiry, then MIS square-off. Equity (MIS, no expiry) only takes the second branch.
         if book.pos is not None and expiry is not None and day == expiry and last_of_day:
@@ -777,9 +843,11 @@ def simulate(
 
         # 5. Decide for bar i+1 using bar i only.
         if (config.daily_bars or not last_of_day) and i + 1 < n and i + 1 >= first:
+            # The time exit applies inside a day only; daily bars have no time of day.
+            timed_out = days[i + 1] == day and time_exit_due(dsl, bars[i + 1].ts)
             if book.pos is None:
-                long_ok = entry_allowed(dsl, bars, values, i)
-                short_ok = short_entry_allowed(dsl, bars, values, i)
+                long_ok = not timed_out and entry_allowed(dsl, bars, values, i)
+                short_ok = not timed_out and short_entry_allowed(dsl, bars, values, i)
                 if long_ok and short_ok:
                     result.skipped.append(
                         Skip(bar.ts, "entry and short entry both true; neither taken")
@@ -812,9 +880,11 @@ def simulate(
                             pending, pending_signal = ("ENTER_SHORT" if short_ok else "ENTER"), i
                             pending_leg = chosen
             elif book.pos.side == "SHORT" and short_exit_met(dsl, values, i):
-                pending = "EXIT"
+                pending, pending_reason = "EXIT", RULE_EXIT
             elif book.pos.side != "SHORT" and exit_met(dsl, values, i):
-                pending = "EXIT"
+                pending, pending_reason = "EXIT", RULE_EXIT
+            elif timed_out:
+                pending, pending_reason = "EXIT", TIME_EXIT
 
     if book.pos is not None and config.product == "MIS":
         raise RuntimeError("simulation ended with an open position")

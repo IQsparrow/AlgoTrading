@@ -31,6 +31,7 @@ from app.data.timeframes import Timeframe
 DSL_SCHEMA_VERSION = "1.0"
 DSL_SCHEMA_VERSION_SHORTS = "1.1"
 DSL_SCHEMA_VERSION_OPTIONS = "1.2"
+DSL_SCHEMA_VERSION_TIME_EXIT = "1.3"
 MAX_GROUP_DEPTH = 4
 MAX_CONDITIONS_PER_GROUP = 20
 MAX_INDICATORS = 12
@@ -94,8 +95,19 @@ class SessionFilter(StrictModel):
 
 
 class Context(StrictModel):
+    """`exit_time` (IST, v1.3): a held position is closed at the open of the first bar that starts
+    at or after this time, and no entry is decided for a bar that starts at or after it."""
+
     timeframe: Timeframe
     session_filter: SessionFilter | None = None
+    exit_time: HHMM | None = None
+
+    @model_validator(mode="after")
+    def _exit_after_session_start(self) -> Context:
+        if self.exit_time is not None and self.session_filter is not None:
+            if time.fromisoformat(self.exit_time) <= time.fromisoformat(self.session_filter.start):
+                raise ValueError("exit_time must be later than the session start")
+        return self
 
 
 class IndicatorSpec(StrictModel):
@@ -193,10 +205,10 @@ class OptionSelector(StrictModel):
 
 
 class StrategyDSL(StrictModel):
-    """v1.0 is long-only. v1.1 adds shorts. v1.2 adds an option selector. Older documents stay
-    valid."""
+    """v1.0 is long-only. v1.1 adds shorts. v1.2 adds an option selector. v1.3 adds a time exit
+    (and may use shorts and the option selector). Older documents stay valid."""
 
-    dsl_schema_version: Literal["1.0", "1.1", "1.2"]
+    dsl_schema_version: Literal["1.0", "1.1", "1.2", "1.3"]
     meta: Meta
     context: Context
     indicators: list[IndicatorSpec] = Field(default_factory=list, max_length=MAX_INDICATORS)
@@ -216,9 +228,11 @@ class StrategyDSL(StrictModel):
             )
         if (self.short_entry is None) != (self.short_exit is None):
             raise ValueError("short_entry and short_exit must both be set")
-        if self.option is not None and self.dsl_schema_version != "1.2":
+        if self.option is not None and self.dsl_schema_version not in ("1.2", "1.3"):
             raise ValueError(
                 "option selector requires dsl_schema_version 1.2; stored 1.0 and 1.1 documents "
                 "stay unchanged"
             )
+        if self.context.exit_time is not None and self.dsl_schema_version != "1.3":
+            raise ValueError("exit_time requires dsl_schema_version 1.3")
         return self

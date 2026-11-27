@@ -25,8 +25,8 @@ from typing import Any, Final, cast
 from app.backtest.costs import CostBreakdown, Side
 from app.backtest.exit_fill import STOP, TARGET, exit_fill, exit_reason
 from app.backtest.simulator import (
+    TIME_EXIT,
     SimConfig,
-    SimulationError,
     TradeRecord,
     atr_indicator_id,
     buy_fill,
@@ -34,10 +34,13 @@ from app.backtest.simulator import (
     loss_limit_hit,
     lot_for,
     plan_entry,
+    ratchet_stop,
     raw_ohlc,
     rolled_quantity,
     sell_fill,
     stop_and_target,
+    stop_reason,
+    time_exit_due,
 )
 from app.core.time import as_utc, to_ist
 from app.fno.continuous import RawQuote
@@ -71,7 +74,6 @@ EXIT = "EXIT"
 BUY: Final = "BUY"
 SELL: Final = "SELL"
 SQUARE_OFF = "MIS square-off at session end"
-STOP_REASON = "stop loss hit"
 TARGET_REASON = "target hit"
 EXIT_REASON = "exit rules satisfied"
 FORCE_REASON = "forced exit: no usable quote"
@@ -97,7 +99,7 @@ def _touched(
     """The stop, then the target, when this bar touched it (stop first on a shared bar)."""
     long_pos = pos.side != "SHORT"
     if (raw_low <= pos.stop) if long_pos else (raw_high >= pos.stop):
-        return STOP, pos.stop, STOP_REASON
+        return STOP, pos.stop, stop_reason(pos)
     if pos.target is None:
         return None
     if (raw_high >= pos.target) if long_pos else (raw_low <= pos.target):
@@ -163,6 +165,7 @@ class OpenPosition:
     margin: Decimal = ZERO
     entry_costs: CostBreakdown | None = None
     option_leg: OptionContract | None = None
+    trailed: bool = False  # the trailing stop has moved the stop from its entry level
 
     def to_json(self) -> dict[str, Any]:
         payload = {
@@ -182,6 +185,8 @@ class OpenPosition:
         }
         if self.option_leg is not None:
             payload["option_leg"] = self.option_leg.to_json()
+        if self.trailed:
+            payload["trailed"] = True
         return payload
 
     @classmethod
@@ -204,6 +209,7 @@ class OpenPosition:
             instrument_id=str(data.get("instrument_id") or ""),
             margin=Decimal(data.get("margin") or "0"),
             entry_costs=None if not entry_costs else _costs_from_json(entry_costs),
+            trailed=bool(data.get("trailed", False)),
         )
 
 
@@ -360,8 +366,6 @@ def advance(
     `bars` must be a prefix-consistent series starting at the same first bar on every call.
     Bars before `from_ts` only warm up indicators, as in the simulator.
     """
-    if dsl.risk.trailing_stop.enabled:
-        raise SimulationError("trailing stops are not supported by paper trading in M6")
     events: list[Event] = []
     n = len(bars)
     if n < 2:
@@ -589,6 +593,9 @@ def advance(
                     cash = _close(state, config, bar, fill.price, level, reason, events, cash)
                 else:
                     cash = _cover(state, config, bar, fill.price, level, reason, events, cash)
+            elif state.position is not None and state.pending is None:
+                # Trail only when nothing is waiting to exit at a level already touched (D99).
+                ratchet_stop(dsl, state.position, values, atr_id, i, config.tick_size)
 
         # 3. Expiry, then MIS square-off. Equity (MIS, no expiry) only takes the second branch.
         if state.position is not None and expiry is not None and day == expiry and last_of_day:
@@ -639,9 +646,10 @@ def advance(
 
         # 4. Decide for bar i+1 using bar i only.
         if not last_of_day:
+            timed_out = time_exit_due(dsl, bars[i + 1].ts)
             if state.position is None:
-                long_ok = source.long_entry(i)
-                short_ok = source.short_entry(i)
+                long_ok = not timed_out and source.long_entry(i)
+                short_ok = not timed_out and source.short_entry(i)
                 if long_ok and short_ok:
                     events.append(
                         Block(bar.ts, RULE_SIZING, "entry and short entry both true; neither taken")
@@ -700,6 +708,8 @@ def advance(
                 and source.long_exit(i)
             ):
                 state.pending = PendingOrder(kind=EXIT, signal_ts=bar.ts)
+            elif state.pending is None and timed_out:
+                state.pending = PendingOrder(kind=EXIT, signal_ts=bar.ts, exit_reason=TIME_EXIT)
 
         state.cursor_ts = bar.ts
         processed += 1

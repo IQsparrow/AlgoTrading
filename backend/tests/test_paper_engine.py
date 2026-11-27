@@ -15,7 +15,7 @@ from decimal import Decimal
 import pytest
 
 from app.backtest.costs import IN_EQUITY_INTRADAY_V1
-from app.backtest.simulator import SimConfig, SimulationError, simulate
+from app.backtest.simulator import SimConfig, simulate
 from app.paper.engine import EXIT, Block, EngineState, Fill, advance
 from app.paper.risk import RULE_KILL_SWITCH, RULE_MAX_OPEN_POSITIONS, RiskLimits
 from app.strategies.dsl import StrategyDSL
@@ -242,7 +242,10 @@ def test_max_open_positions_blocks_entry_with_a_reason():
     )
 
 
-def test_trailing_stops_are_refused():
+def test_trailing_stops_run_in_paper():
+    """Full behaviour and backtest parity are in test_trailing_time_exit.py."""
     bars = market()
-    with pytest.raises(SimulationError):
-        advance(make_dsl(trailing=True), bars, EngineState(), config(), OPEN, CAPITAL, bars[0].ts)
+    result = advance(
+        make_dsl(trailing=True), bars, EngineState(), config(), OPEN, CAPITAL, bars[0].ts
+    )
+    assert any(isinstance(e, Fill) for e in result.events)

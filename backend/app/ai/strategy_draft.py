@@ -47,10 +47,12 @@ def dsl_reference() -> str:
     )
     return f"""Top-level keys (no others are accepted):
 - dsl_schema_version: "1.0" long-only; "1.1" when short_entry/short_exit are used; "1.2" when
-  "option" is used.
+  "option" is used; "1.3" when context.exit_time is used (1.3 may also use shorts and "option").
 - meta: {{"name": 1-120 chars, "description": up to 500 chars}}
 - context: {{"timeframe": one of {", ".join(get_args(Timeframe))}, "session_filter": optional
-  {{"start": "HH:MM", "end": "HH:MM"}} in IST, start before end; it limits entries only}}
+  {{"start": "HH:MM", "end": "HH:MM"}} in IST, start before end; it limits entries only,
+  "exit_time": optional "HH:MM" in IST (version 1.3): a held position is closed at the first bar
+  that starts at or after it, and no entry is taken from then on that day}}
 - indicators: up to {MAX_INDICATORS} of {{"id": lowercase letters/digits/underscore starting with
   a letter, "type": ..., "params": {{...integers...}}}}. Types, default params, outputs:
 {indicators}
@@ -71,8 +73,10 @@ def dsl_reference() -> str:
 - risk (required): {{"position_sizing": {{"method": "fixed_qty" | "percent_capital" |
   "risk_per_trade", "value": positive}}, "stop_loss": {{"method": "percent" | "atr" | "points",
   "value": positive}}, "target": optional {{"method": "percent" | "atr" | "points" | "rr",
-  "value": positive}}, "trailing_stop": {{"enabled": false}}, "max_risk_per_trade": optional,
-  "max_daily_loss": optional}}. Leave the trailing stop disabled: backtests refuse it.
+  "value": positive}}, "trailing_stop": {{"enabled": false}} or {{"enabled": true, "method":
+  "percent" | "atr", "value": positive}}, "max_risk_per_trade": optional, "max_daily_loss":
+  optional}}. A trailing stop follows the best price since entry at that distance and only moves
+  toward the price; an ATR trail needs an ATR indicator and is not allowed with "option".
 Numbers that are money, prices, percentages or constants are written as strings ("1.5"), never
 as bare decimals. Indicator params are bare integers."""
 
@@ -106,7 +110,7 @@ Intraday equity positions are squared off at the end of each day.
 
 Guidelines:
 - Use only what the format offers. If the idea needs something it cannot express (another \
-indicator, a trailing stop, several option legs, a time-based exit), write the closest valid \
+indicator, several option legs, a partial exit), write the closest valid \
 strategy and say plainly in the notes what was left out or approximated.
 - When the idea leaves something open (period lengths, stop size, position size), choose a \
 common, conservative value and list each such assumption in the notes so the owner can change it.
