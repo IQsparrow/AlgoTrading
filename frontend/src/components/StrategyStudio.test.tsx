@@ -3,8 +3,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StrategyDsl, StrategyTemplate } from "../api/types";
 import * as api from "../api/strategies";
+import * as ai from "../api/ai";
 import { StrategyStudio } from "./StrategyStudio";
 
+vi.mock("../api/ai", () => ({ draftStrategy: vi.fn() }));
 vi.mock("reactflow", () => ({ default: () => null, Background: () => null, Controls: () => null }));
 vi.mock("reactflow/dist/style.css", () => ({}));
 vi.mock("../api/strategies", () => ({ createStrategy: vi.fn(), listStrategies: vi.fn(), listTemplates: vi.fn(),
@@ -121,5 +123,25 @@ describe("Strategies editor", () => {
     await waitFor(() => expect(used).toHaveBeenCalledOnce());
     fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
     expect(json().option).toEqual({ right: "PE", moneyness: "ATM", expiry: "CURRENT_WEEK" });
+  });
+
+  it("loads an AI draft as an unsaved, labelled draft and clears the label after saving", async () => {
+    vi.mocked(ai.draftStrategy).mockResolvedValue({ valid: true, dsl_json: { ...dsl, meta: { name: "AI idea" } }, errors: [], notes: "Drafted.", attempts: 1, refused: false, saved: false,
+      usage: { input_tokens: 1, output_tokens: 1, calls: 1, models: [] } });
+    vi.mocked(api.saveVersion).mockResolvedValue({ id: "v1", strategy_id: "s1", version_int: 1, dsl_schema_version: "1.2", validated: true, created_at: "", dsl_json: dsl });
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(await screen.findByRole("button", { name: "My strategy" }));
+    fireEvent.click(screen.getByRole("tab", { name: "AI draft" }));
+    fireEvent.change(screen.getByLabelText("Your idea"), { target: { value: "ema idea" } });
+    fireEvent.click(screen.getByRole("button", { name: "Draft with AI" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Load into editor" }));
+    expect(screen.getAllByText("AI draft — review before saving").length).toBeGreaterThan(0);
+    expect(api.saveVersion).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
+    expect(json().meta.name).toBe("AI idea");
+    await waitFor(() => expect((screen.getByRole("button", { name: "Save version" }) as HTMLButtonElement).disabled).toBe(false), { timeout: 3000 });
+    fireEvent.click(screen.getByRole("button", { name: "Save version" }));
+    await waitFor(() => expect(api.saveVersion).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.queryByText("AI draft — review before saving")).toBeNull());
   });
 });

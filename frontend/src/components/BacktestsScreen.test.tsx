@@ -69,6 +69,7 @@ describe("Backtests screen", () => {
     expect(within(labels).getByText("v3 April")).toBeTruthy();
     expect(within(labels).getByText("RATES TO REVIEW")).toBeTruthy();
     expect(screen.getByText("includes open positions at mark")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Explain" })).toBeTruthy();
     expect(screen.getByText("1.2%")).toBeTruthy(); // max drawdown, from a ratio string
     expect(screen.getByText("50.0%")).toBeTruthy(); // win rate
     const exits = screen.getByRole("region", { name: "Exits by reason" });

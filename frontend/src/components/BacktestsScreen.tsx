@@ -11,10 +11,11 @@ interface Props {
   /** The strategy and version to open first, for example from "Backtest this version". */
   target?: { strategyId: string; versionId: string } | null;
   onDeploy?: () => void;
+  onOpenAiSettings?: () => void;
 }
 
 /** Backtests as a screen of its own: choose a strategy, then run and read results. */
-export function BacktestsScreen({ target = null, onDeploy }: Props) {
+export function BacktestsScreen({ target = null, onDeploy, onOpenAiSettings }: Props) {
   const [strategies, setStrategies] = useState<StrategySummary[]>([]);
   const [strategyId, setStrategyId] = useState(target?.strategyId ?? "");
   const [versions, setVersions] = useState<StrategyVersion[]>([]);
@@ -68,7 +69,7 @@ export function BacktestsScreen({ target = null, onDeploy }: Props) {
         <>
           <SelectField label="Strategy" value={strategyId} onValueChange={setStrategyId}
             options={strategies.map((s) => ({ value: s.id, label: s.name }))} />
-          <BacktestPanel key={strategyId} versions={versions} initialVersionId={target?.strategyId === strategyId ? target.versionId : ""} onDeploy={onDeploy} />
+          <BacktestPanel key={strategyId} versions={versions} initialVersionId={target?.strategyId === strategyId ? target.versionId : ""} onDeploy={onDeploy} onOpenAiSettings={onOpenAiSettings} />
         </>
       )}
     </div>

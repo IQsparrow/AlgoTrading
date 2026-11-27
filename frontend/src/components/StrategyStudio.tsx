@@ -9,6 +9,7 @@ import { dslToGraph, parseDsl } from "../lib/strategyDsl";
 import type { StrategyGraph } from "../lib/strategyDsl";
 import { addOptionSelector, focusTarget, setIn } from "../lib/strategyForm";
 import { formatIstDate, formatIstTime } from "../lib/format";
+import { AiDraftPanel } from "./AiDraftPanel";
 import { StrategyForm } from "./StrategyForm";
 import { Badge } from "./ui/Badge";
 import { Banner } from "./ui/Banner";
@@ -30,10 +31,11 @@ interface Props {
   /** Set by "Use in strategy" on the option chain; adds an option selector once. */
   optionHint?: "CE" | "PE" | null;
   onOptionHintUsed?: () => void;
+  onOpenAiSettings?: () => void;
 }
 
 /** Strategies: list, form and JSON editors kept in sync, validation next to fields, versions. */
-export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHintUsed }: Props) {
+export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHintUsed, onOpenAiSettings }: Props) {
   const [templates, setTemplates] = useState<StrategyTemplate[]>([]);
   const [strategies, setStrategies] = useState<StrategySummary[]>([]);
   const [strategyId, setStrategyId] = useState("");
@@ -49,6 +51,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   const [editorTab, setEditorTab] = useState("form");
   const [railTab, setRailTab] = useState("validation");
   const [retry, setRetry] = useState(0);
+  const [aiDraft, setAiDraft] = useState(false);
 
   const parsed = useMemo(() => parseDsl(dslText), [dslText]);
   const graph: StrategyGraph | null = useMemo(() => {
@@ -115,12 +118,14 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
 
   const loadTemplate = (t: StrategyTemplate) => {
     setDslText(toText(t.dsl_json));
+    setAiDraft(false);
     setOpenedId("");
     setNotice(`Loaded template: ${t.name}`);
   };
 
   const openVersion = (v: StrategyVersion) => {
     setDslText(toText(v.dsl_json));
+    setAiDraft(false);
     setOpenedId(v.id);
     setNotice(`Opened v${v.version_int}. Saving creates a new version.`);
   };
@@ -141,6 +146,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
       const next = await listVersions(strategyId);
       setVersions(next);
       setOpenedId(saved.id);
+      setAiDraft(false);
       setNotice(`Saved version v${saved.version_int}`);
     } catch (err) {
       setNotice(errorMessage(err));
@@ -225,6 +231,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
           <div>
             <h2>{selected?.name ?? "No strategy selected"}</h2>
             <p className="ui-field-hint">{parsed.ok ? parsed.dsl.meta.name : "Invalid JSON"}</p>
+            {aiDraft && <Badge variant="ai">AI draft — review before saving</Badge>}
           </div>
           <div className="studio-actions">
             <Button variant="primary" onClick={() => void runSave()} busy={busy} disabled={!strategyId || invalid || !validated}
@@ -281,7 +288,15 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
                 ))}
               </ul>
             ))}
-          {railTab === "ai" && <EmptyState message="AI drafting arrives with the AI screen. Nothing is drafted or saved from here yet." />}
+          {railTab === "ai" && (
+            <AiDraftPanel onOpenAiSettings={onOpenAiSettings} onLoad={(dsl) => {
+              setDslText(toText(dsl));
+              setAiDraft(true);
+              setOpenedId("");
+              setRailTab("validation");
+              setNotice("AI draft loaded. It is not saved; review it, then Save version.");
+            }} />
+          )}
           {railTab === "versions" && (strategyId === "" ? <EmptyState message="Select a strategy to see its versions." />
             : versions.length === 0 ? <EmptyState message="No saved versions yet." /> : (
               <ul className="studio-versions">

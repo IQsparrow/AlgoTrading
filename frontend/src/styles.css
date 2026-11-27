@@ -1852,3 +1852,10 @@ body {
 .rates-margin { display: grid; gap: 12px; }
 .rates-margin-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: start; }
 .rates-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.ui-field textarea { min-width: 0; width: 100%; min-height: 88px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); resize: vertical; font: inherit; }
+.ui-field textarea[aria-invalid="true"] { border-color: var(--down); }
+.ai-usage-bar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.ai-usage-bar > span { display: block; height: 100%; background: var(--accent); }
+.ai-usage-bar[data-high="true"] > span { background: var(--warn); }
+.ai-text p { margin: 0 0 8px; }
+.ai-panel { display: grid; gap: 12px; min-width: 0; }

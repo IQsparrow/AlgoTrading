@@ -18,6 +18,7 @@ import {
 import { errorText } from "../../lib/connections";
 import { killSwitchConfirm, selectBanners, type Banner } from "../../lib/shell";
 import { BacktestsScreen } from "../BacktestsScreen";
+import { AiSettings } from "../AiSettings";
 import { AlertsPanel } from "../AlertsPanel";
 import { Connections } from "../Connections";
 import { DailySummary } from "../DailySummary";
@@ -70,11 +71,13 @@ function Screen({
     case "chain":
       return <OptionChain onUseInStrategy={onUseInStrategy} />;
     case "strategies":
-      return <StrategyStudio onOpenBacktests={onOpenBacktests} optionHint={optionHint} onOptionHintUsed={onOptionHintUsed} />;
+      return <StrategyStudio onOpenBacktests={onOpenBacktests} optionHint={optionHint} onOptionHintUsed={onOptionHintUsed} onOpenAiSettings={() => onOpen("ai")} />;
     case "backtests":
-      return <BacktestsScreen target={backtestTarget} onDeploy={() => onOpen("deployments")} />;
+      return <BacktestsScreen target={backtestTarget} onDeploy={() => onOpen("deployments")} onOpenAiSettings={() => onOpen("ai")} />;
     case "deployments":
       return <PaperPanel role={role} feed={feed} rates={rates} />;
+    case "ai":
+      return <AiSettings />;
     case "rates":
       return <RatesScreen role={role} onChanged={onRatesChanged} />;
     case "summary":

@@ -23,6 +23,7 @@ import { instrumentsUrl } from "../lib/market";
 import { cssColor } from "../lib/theme";
 import { InstrumentPicker } from "./InstrumentPicker";
 import { Badge } from "./ui/Badge";
+import { ExplainPanel } from "./ExplainPanel";
 import { Banner } from "./ui/Banner";
 import { Button } from "./ui/Button";
 import { DataTable } from "./ui/DataTable";
@@ -49,6 +50,7 @@ interface Props {
   /** The version to select first, for example the one just opened in Strategies. */
   initialVersionId?: string;
   onDeploy?: () => void;
+  onOpenAiSettings?: () => void;
 }
 
 function latestVersion(versions: StrategyVersion[]): StrategyVersion | null {
@@ -69,7 +71,7 @@ function orNa(value: string | null, render: (v: string) => React.ReactNode): Rea
 }
 
 /** Backtest runner and report: KPIs, equity curve, itemized costs, exits by reason and trades. */
-export function BacktestPanel({ versions, initialVersionId = "", onDeploy }: Props) {
+export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpenAiSettings }: Props) {
   const [instrument, setInstrument] = useState<Instrument | null>(null);
   const [contractMode, setContractMode] = useState("specific");
   const [lots, setLots] = useState("");
@@ -269,6 +271,7 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy }: Pro
               { key: "margin", label: "Margin", numeric: true, render: (t) => (t.margin ? <Money value={t.margin} /> : "--") },
             ]} />
           </section>
+          <ExplainPanel key={run.id} runId={run.id} onOpenAiSettings={onOpenAiSettings} />
           <p className="ui-field-hint">Result hash <code>{run.result_sha256}</code></p>
         </div>
       )}

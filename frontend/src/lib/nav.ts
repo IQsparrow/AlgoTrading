@@ -73,7 +73,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: "ai",
     label: "AI",
     group: "system",
-    comingSoon: "AI provider, models and monthly usage will be set here.",
+    comingSoon: "",
     ownerOnly: false,
   },
   { id: "alerts", label: "Alerts", group: "system", comingSoon: "", ownerOnly: false },
