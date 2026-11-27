@@ -92,6 +92,7 @@ export function TopBar(props: Props) {
         aria-pressed={killSwitchOn === true}
         disabled={gate.disabled || killSwitchOn === null || killSwitchBusy}
         title={gate.hint ?? "Block new entries on every paper account"}
+        aria-label={gate.hint !== null ? `${killLabel}, ${gate.hint}` : undefined}
         onClick={props.onToggleKillSwitch}
       >
         {killLabel}

@@ -79,6 +79,7 @@ describe("Journal", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Save note" }));
     expect(await screen.findByText("sold into weakness")).toBeTruthy();
     expect(screen.getByText("Fear")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /o3\.1/ })).toBeNull(); // no raw ids in names
     expect(JSON.parse(window.localStorage.getItem("algo.journal.notes.v1") ?? "{}")).toMatchObject({ "o3.1>o4.1": { note: "sold into weakness", tags: ["late", "Fear"] } });
     unmount();
     render(<JournalScreen />);

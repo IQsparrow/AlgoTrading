@@ -5,6 +5,7 @@ import { formatIstDate } from "../lib/format";
 import { emailProblem, isSelf, newPasswordProblem, sortUsers } from "../lib/users";
 import { Badge } from "./ui/Badge";
 import { Banner } from "./ui/Banner";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Button } from "./ui/Button";
 import { DataTable } from "./ui/DataTable";
 import { Drawer } from "./ui/Drawer";
@@ -63,6 +64,9 @@ export function UsersScreen({ role, meId }: { role: string | null; meId: string 
   const [forbidden, setForbidden] = useState(false);
   const [adding, setAdding] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [resetting, setResetting] = useState<UserRow | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetRepeat, setResetRepeat] = useState("");
   const [toast, setToast] = useState<{ message: string; tone: "success" | "error" } | null>(null);
 
   const load = useCallback(async () => {
@@ -82,14 +86,16 @@ export function UsersScreen({ role, meId }: { role: string | null; meId: string 
   if (role !== null && role !== "owner") return <EmptyState message="Owner only. Ask the server owner to manage users." />;
   if (forbidden) return <EmptyState message="Owner only. The server refused this request." />;
 
-  async function change(user: UserRow, patch: { role?: UserRole; is_active?: boolean }, done: string) {
+  async function change(user: UserRow, patch: { role?: UserRole; is_active?: boolean; password?: string }, done: string): Promise<boolean> {
     setBusyId(user.id);
     try {
       const saved = await updateUser(user.id, patch);
       setUsers((list) => (list ? list.map((u) => (u.id === saved.id ? saved : u)) : list));
       setToast({ message: done, tone: "success" });
+      return true;
     } catch (err) {
       setToast({ message: errorMessage(err), tone: "error" });
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -120,7 +126,26 @@ export function UsersScreen({ role, meId }: { role: string | null; meId: string 
             </label>
           ) },
           { key: "created", label: "Added", render: (u) => formatIstDate(u.created_at) },
+          { key: "reset", label: "Password", render: (u) => (
+            <Button onClick={() => { setResetPassword(""); setResetRepeat(""); setResetting(u); }} disabled={isSelf(u, meId) || busyId === u.id}
+              title={isSelf(u, meId) ? "Change your own password under Account" : undefined}>Reset password</Button>
+          ) },
         ]} />
+      <ConfirmDialog open={resetting !== null} title={`Reset password for ${resetting?.email ?? ""}`} destructive confirmLabel="Reset password"
+        consequence="Their current password stops working at once. Share the new one with them privately; they can change it under Account."
+        busy={resetting !== null && busyId === resetting.id}
+        confirmDisabled={newPasswordProblem(resetPassword) !== null || resetPassword !== resetRepeat}
+        onClose={() => setResetting(null)}
+        onConfirm={() => {
+          const user = resetting;
+          if (!user) return;
+          void change(user, { password: resetPassword }, `Password reset for ${user.email}.`).then((ok) => ok && setResetting(null));
+        }}>
+        <FormField key={resetting?.id} label="New password" secret autoComplete="new-password" onValueChange={setResetPassword}
+          hint="At least 12 characters." error={resetPassword !== "" ? (newPasswordProblem(resetPassword) ?? undefined) : undefined} />
+        <FormField key={`${resetting?.id}-repeat`} label="Repeat new password" secret autoComplete="new-password" onValueChange={setResetRepeat}
+          error={resetRepeat !== "" && resetRepeat !== resetPassword ? "The two passwords do not match." : undefined} />
+      </ConfirmDialog>
       <Drawer open={adding} title="Add user" onClose={() => setAdding(false)}>
         {adding && <AddUserForm onCancel={() => setAdding(false)} onCreate={async (body) => {
           await createUser(body);

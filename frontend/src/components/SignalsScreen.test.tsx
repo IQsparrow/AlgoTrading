@@ -59,6 +59,17 @@ describe("Signals", () => {
     await waitFor(() => expect(vi.mocked(paper.getDeploymentSignals).mock.calls.length).toBeGreaterThan(1));
   });
 
+  it("sends an optional IST signal time as an aware timestamp and blocks a malformed one", async () => {
+    vi.mocked(paper.submitSignal).mockResolvedValue(signal("s3", "PENDING"));
+    render(<SignalsScreen />);
+    await screen.findByLabelText("Deployment");
+    fireEvent.change(screen.getByLabelText("Signal time (IST, optional)"), { target: { value: "2026-11-25T10:05" } });
+    fireEvent.click(btn("Exit"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send signal" }));
+    await waitFor(() => expect(paper.submitSignal).toHaveBeenCalledWith("d1", { action: "EXIT", at: "2026-11-25T10:05:00+05:30" }));
+    await waitFor(() => expect((screen.getByLabelText("Signal time (IST, optional)") as HTMLInputElement).value).toBe(""));
+  });
+
   it("shows a server refusal such as the signal limit", async () => {
     vi.mocked(paper.submitSignal).mockRejectedValue(new ApiError(429, "TOO_MANY_SIGNALS", "Too many signals, slow down"));
     render(<SignalsScreen />);

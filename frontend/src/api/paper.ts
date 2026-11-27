@@ -127,7 +127,7 @@ export interface SignalToken {
   body_example: Record<string, string>;
 }
 
-export function submitSignal(deploymentId: string, body: { action: SignalAction; note?: string }): Promise<PaperSignal> {
+export function submitSignal(deploymentId: string, body: { action: SignalAction; note?: string; at?: string }): Promise<PaperSignal> {
   return apiRequest(`${BASE}/deployments/${deploymentId}/signals`, { method: "POST", body: JSON.stringify(body) });
 }
 

@@ -82,6 +82,51 @@ describe("Users", () => {
   });
 });
 
+describe("Reset password", () => {
+  it("disables it on your own row, asks in a dialog, and sends only the password on confirm", async () => {
+    vi.mocked(usersApi.updateUser).mockResolvedValue(member);
+    render(<UsersScreen role="owner" meId="u1" />);
+    await screen.findByText("m@local");
+    const buttons = screen.getAllByRole("button", { name: "Reset password" }) as HTMLButtonElement[];
+    expect(buttons[0]!.disabled).toBe(true); // owner@local is the first row (oldest first)
+    fireEvent.click(buttons[1]!);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Reset password for m@local")).toBeTruthy();
+    expect(within(dialog).getByText(/current password stops working at once/)).toBeTruthy();
+    const confirm = within(dialog).getAllByRole("button", { name: "Reset password" })[0] as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("New password"), { target: { value: "short" } });
+    expect(within(dialog).getByText("Use at least 12 characters.")).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("New password"), { target: { value: "a-new-password-12" } });
+    fireEvent.change(within(dialog).getByLabelText("Repeat new password"), { target: { value: "different-12345" } });
+    expect(within(dialog).getByText("The two passwords do not match.")).toBeTruthy();
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Repeat new password"), { target: { value: "a-new-password-12" } });
+    expect(confirm.disabled).toBe(false);
+    expect(usersApi.updateUser).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(usersApi.updateUser).toHaveBeenCalledWith("u2", { password: "a-new-password-12" }));
+    expect(await screen.findByText("Password reset for m@local.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("cancel sends nothing, and a server refusal keeps the dialog open", async () => {
+    vi.mocked(usersApi.updateUser).mockRejectedValue(new ApiError(422, "VALIDATION_ERROR", "the password must be at least 12 characters"));
+    render(<UsersScreen role="owner" meId="u1" />);
+    await screen.findByText("m@local");
+    fireEvent.click(screen.getAllByRole("button", { name: "Reset password" })[1]!);
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(usersApi.updateUser).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole("button", { name: "Reset password" })[1]!);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("New password"), { target: { value: "a-new-password-12" } });
+    fireEvent.change(within(dialog).getByLabelText("Repeat new password"), { target: { value: "a-new-password-12" } });
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Reset password" })[0]!);
+    expect(await screen.findByText(/at least 12 characters/, { selector: "[role=alert], .ui-toast span" })).toBeTruthy();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+});
+
 describe("Account", () => {
   const me = { id: "u1", email: "owner@local", role: "owner" };
 

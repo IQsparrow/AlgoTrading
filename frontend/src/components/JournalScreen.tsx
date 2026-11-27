@@ -164,7 +164,7 @@ export function JournalScreen() {
                   <span className="connections-actions">
                     {note?.tags.map((t) => <Badge key={t} variant="status">{t}</Badge>)}
                     {note?.note && <span className="ui-field-hint">{note.note}</span>}
-                    <Button variant="ghost" onClick={() => setEditing(r.trade)} aria-label={`${note ? "Edit" : "Add"} note for ${r.trade.symbol} ${r.trade.key}`}>{note ? "Edit" : "Add note"}</Button>
+                    <Button variant="ghost" onClick={() => setEditing(r.trade)} aria-label={`${note ? "Edit" : "Add"} note for ${r.trade.symbol} exited ${formatAsOf(r.trade.exitTs)}`}>{note ? "Edit" : "Add note"}</Button>
                   </span>
                 );
               } },

@@ -58,6 +58,13 @@ export function signalConfirm(action: SignalAction, instrument: string): { title
   };
 }
 
+/** An IST wall-clock time from a datetime-local input, as the aware timestamp the API wants; null when empty or malformed. */
+export function signalAtIso(local: string): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(local.trim());
+  if (!m || Number(m[2]) > 23 || Number(m[3]) > 59) return null;
+  return `${m[1]}T${m[2]}:${m[3]}:00+05:30`;
+}
+
 export function isOutsideSignal(deployment: Pick<PaperDeployment, "signal_source">): boolean {
   return deployment.signal_source === "external";
 }

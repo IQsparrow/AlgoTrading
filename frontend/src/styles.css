@@ -1268,7 +1268,7 @@ body {
 
   .topbar-clock,
   .user-email,
-  .btn-hint {
+  .topbar .btn-hint {
     display: none;
   }
 

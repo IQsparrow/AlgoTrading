@@ -127,7 +127,7 @@ export function MarketCalendar({ role, onSaved }: Props) {
           {saveError}
         </p>
       )}
-      {notice !== "" && <p role="status">{notice}</p>}
+      {notice !== "" && !dirty && <p role="status">{notice}</p>}
 
       {saved === null && loadError === "" && <p className="muted">Loading holidays...</p>}
       {saved !== null && (

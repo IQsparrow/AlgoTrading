@@ -9,7 +9,7 @@ import type { PaperDeployment, PaperSignal } from "../api/types";
 import { formatAsOf } from "../lib/market";
 import { describeInstrument } from "../lib/paper";
 import {
-  SIGNAL_ACTIONS, TIMING_NOTE, RULES_NOTE, isOutsideSignal, signalConfirm, statusBadge, webhookBodyText, webhookUrl,
+  SIGNAL_ACTIONS, TIMING_NOTE, RULES_NOTE, isOutsideSignal, signalAtIso, signalConfirm, statusBadge, webhookBodyText, webhookUrl,
 } from "../lib/signals";
 import type { ViewId } from "../lib/nav";
 import { Badge } from "./ui/Badge";
@@ -36,6 +36,7 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
   const [signalsError, setSignalsError] = useState("");
   const [retry, setRetry] = useState(0);
   const [note, setNote] = useState("");
+  const [at, setAt] = useState("");
   const [pending, setPending] = useState<SignalAction | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -82,9 +83,10 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
     if (!selected) return;
     setBusy(true);
     try {
-      await submitSignal(selected.deployment.id, { action, ...(note.trim() ? { note: note.trim() } : {}) });
+      await submitSignal(selected.deployment.id, { action, ...(note.trim() ? { note: note.trim() } : {}), ...(atIso ? { at: atIso } : {}) });
       setPending(null);
       setNote("");
+      setAt("");
       setToast({ message: "Signal sent.", tone: "success" });
       setRetry((n) => n + 1);
     } catch (err) {
@@ -137,6 +139,7 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
     }
   }
 
+  const atIso = signalAtIso(at);
   const enabled = selected?.deployment.signal_webhook_enabled === true;
   const confirm = pending ? signalConfirm(pending, name) : null;
 
@@ -165,9 +168,12 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
           <section className="ui-card" aria-label="Send a signal">
             <h3>Send a signal</h3>
             <FormField label="Note (optional)" value={note} onValueChange={setNote} maxLength={200} hint="Shown in the signals table." />
+            <FormField label="Signal time (IST, optional)" type="datetime-local" value={at} onValueChange={setAt}
+              hint="Leave empty to send now. Pick a time inside the replayed history to test a deployment that has no live bars."
+              error={at !== "" && atIso === null ? "Enter a date and time." : undefined} />
             <div className="connections-actions">
               {SIGNAL_ACTIONS.map((a) => (
-                <Button key={a.action} variant={a.action === "EXIT" ? "secondary" : "primary"} onClick={() => setPending(a.action)} disabled={busy}>{a.label}</Button>
+                <Button key={a.action} variant={a.action === "EXIT" ? "secondary" : "primary"} onClick={() => setPending(a.action)} disabled={busy || (at !== "" && atIso === null)}>{a.label}</Button>
               ))}
             </div>
             <p className="ui-field-hint">{TIMING_NOTE}</p>
