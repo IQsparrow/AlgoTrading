@@ -60,16 +60,9 @@ from app.paper.risk import (
     RiskLimits,
     check_entry,
 )
+from app.signals.sources import RuleSignals, SignalSource
 from app.strategies.dsl import StrategyDSL
-from app.strategies.engine import (
-    Bar,
-    Values,
-    entry_allowed,
-    exit_met,
-    prepare,
-    short_entry_allowed,
-    short_exit_met,
-)
+from app.strategies.engine import Bar, Values, prepare
 
 ZERO = Decimal("0")
 ENTER = "ENTER"
@@ -357,8 +350,12 @@ def advance(
     limits: RiskLimits,
     cash: Decimal,
     from_ts: datetime,
+    signals: SignalSource | None = None,
 ) -> AdvanceResult:
     """Process every bar after `state.cursor_ts` that has a successor in `bars`. Mutates `state`.
+
+    `signals` answers the entry and exit questions at each bar close. The default is the
+    strategy's own rules; an outside source (D96) goes through every check below unchanged.
 
     `bars` must be a prefix-consistent series starting at the same first bar on every call.
     Bars before `from_ts` only warm up indicators, as in the simulator.
@@ -371,6 +368,7 @@ def advance(
         return AdvanceResult(events, cash, 0)
 
     values: Values = prepare(dsl, bars)
+    source: SignalSource = signals if signals is not None else RuleSignals(dsl, bars, values)
     atr_id = atr_indicator_id(dsl)
     index_of = {b.ts: k for k, b in enumerate(bars)}
     days = [to_ist(b.ts).date() for b in bars]
@@ -642,8 +640,8 @@ def advance(
         # 4. Decide for bar i+1 using bar i only.
         if not last_of_day:
             if state.position is None:
-                long_ok = entry_allowed(dsl, bars, values, i)
-                short_ok = short_entry_allowed(dsl, bars, values, i)
+                long_ok = source.long_entry(i)
+                short_ok = source.short_entry(i)
                 if long_ok and short_ok:
                     events.append(
                         Block(bar.ts, RULE_SIZING, "entry and short entry both true; neither taken")
@@ -690,14 +688,16 @@ def advance(
                                 signal_ts=bar.ts,
                                 option_leg=chosen,
                             )
-            elif state.pending is None and state.position.side == "SHORT" and short_exit_met(
-                dsl, values, i
+            elif (
+                state.pending is None
+                and state.position.side == "SHORT"
+                and source.short_exit(i)
             ):
                 state.pending = PendingOrder(kind=EXIT, signal_ts=bar.ts)
             elif (
                 state.pending is None
                 and state.position.side != "SHORT"
-                and exit_met(dsl, values, i)
+                and source.long_exit(i)
             ):
                 state.pending = PendingOrder(kind=EXIT, signal_ts=bar.ts)
 

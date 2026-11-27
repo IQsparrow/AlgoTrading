@@ -152,6 +152,11 @@ def entry_allowed(dsl: StrategyDSL, bars: Sequence[Bar], values: Values, i: int)
     return _in_session(bars[i].ts, dsl.context.session_filter) and _group(dsl.entry, values, i)
 
 
+def in_session(dsl: StrategyDSL, ts: datetime) -> bool:
+    """True when a bar opening at `ts` is inside the strategy's entry session filter."""
+    return _in_session(ts, dsl.context.session_filter)
+
+
 def exit_met(dsl: StrategyDSL, values: Values, i: int) -> bool:
     """True when the exit group holds at bar i (only meaningful while long)."""
     return _group(dsl.exit, values, i)

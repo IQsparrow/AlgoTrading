@@ -27,6 +27,7 @@ from app.api import (
     instruments,
     live,
     paper,
+    signals,
     strategies,
     system,
     users,
@@ -105,6 +106,7 @@ app.include_router(live.router, prefix="/api/v1")
 app.include_router(strategies.router, prefix="/api/v1")
 app.include_router(backtests.router, prefix="/api/v1")
 app.include_router(paper.router, prefix="/api/v1")
+app.include_router(signals.router, prefix="/api/v1")
 app.include_router(fno.router, prefix="/api/v1")
 app.include_router(broker.router, prefix="/api/v1")
 app.include_router(brokers.router, prefix="/api/v1")

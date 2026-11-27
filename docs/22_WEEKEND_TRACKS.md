@@ -68,7 +68,7 @@ Agent for all: `frontend-dev`. Skill: `ui-component`. Read `docs/16_CHART_INTERA
 |---|---|---|
 | B-20 | Connections: add broker, enter keys, test, connect, status | **Ready** — contract below |
 | B-21 | Settings: charges and margin tables, alert channels | A-05 API |
-| B-22 | Signal sources and manual paper orders | A-06, A-08 API |
+| B-22 | Signal sources (outside signals) | **Ready** — contract below (manual paper orders wait for A-08) |
 | B-23 | AI assistant panel | **Ready** — contract below |
 | B-24 | Forex workspace | A-12 API |
 | B-25 | Users and account screen | **Ready** — `GET /auth/me` → `{id,email,role}`; `POST /auth/password` `{current_password,new_password}` → 204; owner only: `GET /users` → `{items:[{id,email,role,is_active,created_at}]}`, `POST /users` `{email,password (≥12 chars),role?}`, `PATCH /users/{id}` `{role?,is_active?,password?}`. Hide owner-only controls (ingest, global kill switch write, test alert, live broker login/logout, Set live, Users) when `role` is `member`; a `403 FORBIDDEN` means owner only |
@@ -122,6 +122,27 @@ Screens:
 - **Backtest result → "Explain":** optional question box; render `text` as paragraphs; if `unverified_numbers` is not empty show a warning "These figures are not in the stored result: …"; if `trades_omitted` > 0 say how many trades the AI did not see. Label it "AI commentary".
 - When the API returns `AI_NOT_CONFIGURED`, link to Settings → AI. Show token usage after each call from `usage`.
 
+### B-22 Outside signals — API contract (A-06 done, D96)
+
+Base `/api/v1`. All routes need the app bearer token except the webhook.
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `POST /paper/deployments` | existing body + `signal_source: "rules" | "external"` (default `rules`) | deployment, now with `signal_source` and `signal_webhook_enabled` |
+| `POST /paper/deployments/{id}/signals` | `{action: "ENTER_LONG"|"ENTER_SHORT"|"EXIT", note?, at?, dedupe_key?}` | `201 Signal` |
+| `GET /paper/deployments/{id}/signals` | – | `{items:[Signal]}` newest first |
+| `POST /paper/deployments/{id}/signal-token` | – | `{token, webhook_path, body_example}` — the token is shown **once** |
+| `DELETE /paper/deployments/{id}/signal-token` | – | `204` |
+| `POST /signals/webhook` (no login) | `{token, action, note?, id?}` | `202 {accepted, signal_id, status}` |
+
+`Signal` = `{id,deployment_id,source,action,received_at,status,status_reason,bar_ts,note}`; `status` is `PENDING`, `CONSUMED`, `IGNORED` or `EXPIRED`. Errors: `422` (rules deployment, bad action, index short, future date), `404` (not yours / unknown token), `429 TOO_MANY_SIGNALS`.
+
+Screen behaviour:
+- New deployment form: a "Signals come from" choice: **Strategy rules** or **Outside signals**. For outside signals explain: "The strategy's entry and exit rules are not used. Its timeframe, session, sizing, stop and target still apply, and every risk check still runs."
+- On an outside-signal deployment: three buttons (Enter long, Enter short, Exit) that post a signal, each with a confirm; a signals table (time IST, source, action, status, reason, bar); a "Webhook" box with Create/Rotate/Revoke. After create or rotate show the token and a copyable JSON body once, with the warning "Copy it now; it is not shown again." Never store the token in localStorage.
+- Explain timing next to the buttons: "A signal is decided when the current bar closes and fills at the next bar's open."
+- Show a PAPER badge; these are paper trades only.
+
 ## Track A tasks (Claude)
 
 | ID | Task |
@@ -131,7 +152,7 @@ Screens:
 | A-03 ✅ | Per-user ownership audit + owner/member roles (D95): every account, strategy, connection, alert setting scoped to its user; tests |
 | A-04 ✅ | Broker-neutral live stack (D92): runner/runtime/API use `LiveStack`; conformance kit; example broker in tests. **No Dhan/Zerodha-specific work**: add a broker later with `docs/24_ADDING_A_BROKER.md` |
 | A-05 | Charges and margin as stored, versioned settings per broker/segment; API |
-| A-06 | Signal-source plug point: strategy rules, webhook, Telegram reader all feed the same risk-checked order path |
+| A-06 ✅ | Signal-source plug point (D96): strategy rules, webhook, Telegram reader all feed the same risk-checked order path |
 | A-07 | Strategy features: multi-leg options, trailing stop, partial exit, time rules, per-trade loss limit |
 | A-08 | Manual paper orders |
 | A-09 | Telegram signal reader v1 (paper only) |

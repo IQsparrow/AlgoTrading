@@ -62,6 +62,7 @@ class DeploymentCreate(BaseModel):
     contract_mode: str = "specific"
     lots: int | None = Field(default=None, ge=1, le=100000)
     mode: Literal["paper", "paper-live"] = "paper"
+    signal_source: Literal["rules", "external"] = "rules"
 
 
 class DeploymentPatch(BaseModel):
@@ -110,6 +111,8 @@ def _deployment_out(
         "slippage_bps": str(dep.slippage_bps),
         "cost_model_id": dep.cost_model_id,
         "contract_mode": dep.contract_mode,
+        "signal_source": dep.signal_source,
+        "signal_webhook_enabled": dep.signal_token_hash is not None,
         "lots": dep.lots_override,
         "rates_status": "RATES_TO_REVIEW" if dep.cost_model_id == "in_fno_v1" else None,
         "enabled": dep.enabled,
@@ -300,6 +303,7 @@ def create_deployment(
         contract_mode=body.contract_mode,
         lots=body.lots,
         mode=body.mode,
+        signal_source=body.signal_source,
     )
     return _deployment_out(dep, _instrument_out(db, {dep.instrument_id}))
 

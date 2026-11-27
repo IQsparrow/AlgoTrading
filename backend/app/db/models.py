@@ -242,6 +242,10 @@ class PaperDeployment(UUIDMixin, TimestampMixin, Base):
     # specific = this instrument; continuous = stitch the underlying's futures (1b-a).
     contract_mode: Mapped[str] = mapped_column(String(16), default="specific")
     lots_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # rules = the strategy's entry/exit rules decide; external = outside signals decide (D96).
+    signal_source: Mapped[str] = mapped_column(String(16), default="rules")
+    # SHA-256 of the webhook token; the token itself is shown once and never stored.
+    signal_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
 
 
 class Order(UUIDMixin, TimestampMixin, Base):
@@ -435,3 +439,33 @@ class AICall(UUIDMixin, TimestampMixin, Base):
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     outcome: Mapped[str] = mapped_column(String(24))  # ok | refused | truncated | error
+
+
+class ExternalSignal(UUIDMixin, TimestampMixin, Base):
+    """A signal received from outside for one deployment (D96). It is only a request: the engine
+    decides at the close of the bar it arrived in, and every risk check still applies.
+
+    status: PENDING (waiting for its bar to close) -> CONSUMED (the engine acted on it or sent it
+    to the risk checks; see orders and risk events) | IGNORED (not applicable at its bar) |
+    EXPIRED (its bar had already been processed)."""
+
+    __tablename__ = "external_signals"
+    __table_args__ = (
+        UniqueConstraint("deployment_id", "dedupe_key", name="uq_external_signal_dedupe"),
+        CheckConstraint(
+            "action IN ('ENTER_LONG', 'ENTER_SHORT', 'EXIT')", name="ck_external_signal_action"
+        ),
+        CheckConstraint(
+            "status IN ('PENDING', 'CONSUMED', 'IGNORED', 'EXPIRED')",
+            name="ck_external_signal_status",
+        ),
+    )
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("paper_deployments.id"), index=True)
+    source: Mapped[str] = mapped_column(String(16))  # manual | webhook | telegram | ai
+    action: Mapped[str] = mapped_column(String(16))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), default="PENDING")
+    status_reason: Mapped[str] = mapped_column(String(200), default="")
+    bar_ts: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    note: Mapped[str] = mapped_column(String(200), default="")
+    dedupe_key: Mapped[str | None] = mapped_column(String(64), nullable=True)

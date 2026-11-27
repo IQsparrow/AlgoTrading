@@ -60,6 +60,7 @@ from app.paper.service import (
     account_day_loss_halt,
     ledger_balance,
 )
+from app.signals import service as signal_service
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 
@@ -270,14 +271,29 @@ def step_live(
     state = EngineState.from_json(dep.engine_state_json)
     config, bars, rows_count = _build_inputs(db, dep, dsl, instrument, now, cash, rules)
     _record_gaps(db, dep, account, state, bars, from_ts)
+    queued = signal_service.queue_for(db, dep, dsl, bars)
+    cursor_before = state.cursor_ts
     try:
-        result = advance(dsl, bars, state, config, limits, cash, from_ts)
+        result = advance(
+            dsl,
+            bars,
+            state,
+            config,
+            limits,
+            cash,
+            from_ts,
+            signals=queued[0] if queued else None,
+        )
     except LotSizeError as exc:
         db.rollback()
         raise ValidationError(str(exc), details={"rule": "LOT_SIZE"}) from exc
     except SimulationError as exc:
         db.rollback()
         raise ValidationError(str(exc)) from exc
+    if queued:
+        signal_service.settle(
+            queued[0], queued[1], bars, cursor_before=cursor_before, cursor_after=state.cursor_ts
+        )
     summary = _persist_run(
         db,
         dep,

@@ -466,8 +466,11 @@ def create_deployment(
     contract_mode: str = "specific",
     lots: int | None = None,
     mode: str = PAPER_MODE,
+    signal_source: str = "rules",
 ) -> PaperDeployment:
     account = _owned_account(db, user, account_id)
+    if signal_source not in ("rules", "external"):
+        raise ValidationError("signal_source must be rules or external")
     if contract_mode not in ("specific", "continuous"):
         raise ValidationError("contract_mode must be specific or continuous")
     if slippage_bps < 0:
@@ -531,6 +534,7 @@ def create_deployment(
         engine_state_json=EngineState().to_json(),
         contract_mode=contract_mode,
         lots_override=lots,
+        signal_source=signal_source,
     )
     db.add(dep)
     db.commit()
@@ -954,8 +958,21 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
             tick_size=instrument.tick_size,
             cost_model=cost_model,
         )
+    from app.signals import service as signal_service
+
+    queued = signal_service.queue_for(db, dep, dsl, bars)
+    cursor_before = state.cursor_ts
     try:
-        result = advance(dsl, bars, state, config, limits, cash, from_ts)
+        result = advance(
+            dsl,
+            bars,
+            state,
+            config,
+            limits,
+            cash,
+            from_ts,
+            signals=queued[0] if queued else None,
+        )
     except LotSizeError as exc:
         # No lot size on a bar's date: refuse the step (422), keep the saved cursor unchanged.
         db.rollback()
@@ -963,6 +980,10 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
     except SimulationError as exc:
         db.rollback()
         raise ValidationError(str(exc)) from exc
+    if queued:
+        signal_service.settle(
+            queued[0], queued[1], bars, cursor_before=cursor_before, cursor_after=state.cursor_ts
+        )
 
     return _persist_run(
         db,

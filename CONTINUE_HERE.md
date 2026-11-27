@@ -12,6 +12,7 @@ Read in this order: `AGENTS.md` → `docs/21_DEV_OPERATING_MODEL.md` (how we wor
 | Phase 1b-d: live paper trading on Flattrade market data (no orders) | Built and tested on a fake feed; first real login pending (board LP-01..06) |
 | Broker framework (D90–D92): contract, registry, encrypted per-user connections, broker-neutral live stack, conformance kit | Done (backend); Connections screen is task B-20. Add a broker: `docs/24` |
 | AI framework (D94): provider contract, encrypted key, budget and call log; idea → strategy draft; explain backtest | Done (backend), tested with a fake provider; not yet run against the real Anthropic API; UI is task B-23 |
+| Users and roles (D95); signal sources: outside signals through the same risk-checked engine, with a webhook (D96) | Done (backend); UI tasks B-25 and B-22 |
 | Weekend build 28–29 Nov | In progress: `docs/22_WEEKEND_TRACKS.md` |
 
 - Paper only. The live runner is off (`LIVE_RUNNER_ENABLED=false`) until the owner's real checks pass.
