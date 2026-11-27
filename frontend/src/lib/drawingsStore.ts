@@ -88,3 +88,16 @@ export function saveDrawings(storage: Pick<Storage, "setItem" | "removeItem">, k
 export function newDrawingId(): string {
   return `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
+
+type SavedListener = (key: string, origin: string) => void;
+const savedListeners = new Set<SavedListener>();
+
+/** Tells other panes showing the same instrument and timeframe that a list was saved, so they reload it. */
+export function announceDrawingsSaved(key: string, origin: string): void {
+  for (const listener of [...savedListeners]) listener(key, origin);
+}
+
+export function onDrawingsSaved(listener: SavedListener): () => void {
+  savedListeners.add(listener);
+  return () => savedListeners.delete(listener);
+}

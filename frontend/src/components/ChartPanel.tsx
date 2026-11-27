@@ -67,6 +67,10 @@ interface Props {
   onDrawingsChange: (next: Drawing[]) => void;
   onSelectDrawing: (id: string | null) => void;
   onToolChange: (tool: DrawingTool) => void;
+  /** Crosshair time from another pane (sync mode), or null. */
+  syncTime?: number | null;
+  /** Reports this pane's own crosshair time while the pointer is over it. */
+  onCrosshairTime?: (time: number | null) => void;
 }
 
 function asEpoch(time: Time): number {
@@ -113,6 +117,8 @@ export function ChartPanel({
   onDrawingsChange,
   onSelectDrawing,
   onToolChange,
+  syncTime = null,
+  onCrosshairTime,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -139,6 +145,9 @@ export function ChartPanel({
   followPropRef.current = follow;
   onNearStartRef.current = onNearStart;
   onAnchorChangeRef.current = onAnchorChange;
+  const mirrored = useRef(false);
+  const onCrosshairTimeRef = useRef(onCrosshairTime);
+  onCrosshairTimeRef.current = onCrosshairTime;
 
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [chartApi, setChartApi] = useState<{ chart: IChartApi; candles: ISeriesApi<"Candlestick"> } | null>(null);
@@ -183,6 +192,9 @@ export function ChartPanel({
 
     chart.subscribeCrosshairMove((param) => {
       setHoverTime(param.time === undefined ? null : asEpoch(param.time));
+      // A crosshair set from another pane has a time but no pointer; only the pointer's own pane reports.
+      if (param.time !== undefined && param.point === undefined) return;
+      onCrosshairTimeRef.current?.(param.time === undefined ? null : asEpoch(param.time));
     });
 
     chart.timeScale().subscribeVisibleLogicalRangeChange((range: LogicalRange | null) => {
@@ -277,6 +289,32 @@ export function ChartPanel({
       scale.setVisibleRange(previousRange);
     }
   }, [bars, view, follow]);
+
+  // Crosshair mirrored from another pane: show it at the bar at or before that time, or clear it.
+  useEffect(() => {
+    const chart = chartRef.current;
+    const candles = candlesRef.current;
+    if (!chart || !candles) return;
+    if (syncTime === null) {
+      if (mirrored.current) {
+        chart.clearCrosshairPosition();
+        mirrored.current = false;
+      }
+      return;
+    }
+    let bar: Bar | undefined;
+    for (const b of bars) {
+      if (b.time <= syncTime) bar = b;
+      else break;
+    }
+    if (bar) {
+      chart.setCrosshairPosition(bar.close, bar.time, candles);
+      mirrored.current = true;
+    } else if (mirrored.current) {
+      chart.clearCrosshairPosition();
+      mirrored.current = false;
+    }
+  }, [syncTime, bars]);
 
   // Signal markers. Declared after the data effect and re-applied on every bar update.
   useEffect(() => {

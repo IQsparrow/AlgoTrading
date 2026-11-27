@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRAWINGS_VERSION, MAX_DRAWINGS, drawingsKey, isDrawing, loadDrawings, readDrawings, saveDrawings, type Drawing } from "./drawingsStore";
+import { DRAWINGS_VERSION, MAX_DRAWINGS, announceDrawingsSaved, drawingsKey, onDrawingsSaved, isDrawing, loadDrawings, readDrawings, saveDrawings, type Drawing } from "./drawingsStore";
 
 function memory(initial: Record<string, string> = {}) {
   const data = { ...initial };
@@ -94,5 +94,16 @@ describe("bad data", () => {
     const store = memory({ [key]: JSON.stringify({ version: DRAWINGS_VERSION, drawings: [...bad, sample[0]] }) });
     expect(readDrawings(store, key)).toEqual({ drawings: [sample[0]], status: "ok" });
     for (const d of bad) expect(isDrawing(d)).toBe(false);
+  });
+});
+
+describe("saved notices between panes", () => {
+  it("tells listeners which key was saved and by whom, until they leave", () => {
+    const seen: string[] = [];
+    const off = onDrawingsSaved((key, origin) => seen.push(`${key}@${origin}`));
+    announceDrawingsSaved("k1", "pane-a");
+    off();
+    announceDrawingsSaved("k2", "pane-a");
+    expect(seen).toEqual(["k1@pane-a"]);
   });
 });

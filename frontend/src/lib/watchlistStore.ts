@@ -40,7 +40,8 @@ export function isForex(item: { exchange?: string; segment?: string }): boolean 
   return exchange === "FX" || segment === "FX" || segment === "FOREX";
 }
 
-function isInstrument(value: unknown): value is Instrument {
+/** A usable instrument read back from storage; forex pairs never qualify. */
+export function isInstrument(value: unknown): value is Instrument {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
   return typeof v.id === "string" && v.id !== "" && typeof v.symbol === "string" && v.symbol !== "" && typeof v.segment === "string" && typeof v.name === "string"
