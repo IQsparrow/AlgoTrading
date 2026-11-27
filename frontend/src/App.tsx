@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { AUTH_EXPIRED_EVENT, clearToken, getToken } from "./api/client";
 import { LoginForm } from "./components/LoginForm";
+import { OptionChain } from "./components/OptionChain";
 import { PaperPanel } from "./components/PaperPanel";
 import { StrategyStudio } from "./components/StrategyStudio";
 import { TradingScreen } from "./components/TradingScreen";
 
-type View = "trading" | "studio" | "paper";
+type View = "trading" | "studio" | "paper" | "chain";
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean>(() => getToken() !== null);
@@ -59,6 +60,13 @@ export default function App() {
             >
               Paper
             </button>
+            <button
+              type="button"
+              className={view === "chain" ? "active" : ""}
+              onClick={() => setView("chain")}
+            >
+              Option chain
+            </button>
           </nav>
         )}
         {authed && (
@@ -68,7 +76,15 @@ export default function App() {
         )}
       </header>
       {authed ? (
-        view === "trading" ? <TradingScreen /> : view === "studio" ? <StrategyStudio /> : <PaperPanel />
+        view === "trading" ? (
+          <TradingScreen />
+        ) : view === "studio" ? (
+          <StrategyStudio />
+        ) : view === "chain" ? (
+          <OptionChain />
+        ) : (
+          <PaperPanel />
+        )
       ) : (
         <div className="login-wrap">
           <LoginForm onLoggedIn={() => setAuthed(true)} />

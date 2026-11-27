@@ -813,3 +813,26 @@ input[type="date"] {
 .paper-checks li[data-ok="false"] {
   color: var(--down);
 }
+
+/* Option chain (D61): ATM row highlighted, strike column set apart. */
+.chain-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.chain-table .chain-side {
+  text-align: center;
+  letter-spacing: 0.08em;
+}
+
+.chain-table .chain-strike {
+  font-weight: 600;
+  background: var(--panel);
+}
+
+.chain-table .chain-atm td {
+  background: rgba(255, 193, 7, 0.14);
+  font-weight: 600;
+}

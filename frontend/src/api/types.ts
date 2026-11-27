@@ -398,3 +398,43 @@ export interface ReconcileReport {
   positions: ReconcilePosition[];
   cash: { ledger: string; expected: string };
 }
+
+/** One option row of GET /api/v1/fno/chain and /fno/chain/live. Numbers are decimal strings. */
+export interface ChainRow {
+  symbol: string;
+  right: "CE" | "PE";
+  strike: string;
+  premium: string | null;
+  bid: string | null;
+  ask: string | null;
+  oi: string | null;
+  iv: string | null;
+  delta: string | null;
+  gamma: string | null;
+  theta: string | null;
+  vega: string | null;
+  /** Live rows only: the quote passed the fill rules, so IV and Greeks come from it. */
+  usable?: boolean;
+  quote_at?: string | null;
+}
+
+export interface OptionChain {
+  underlying: string;
+  expiry: string;
+  as_of: string;
+  spot: string;
+  strike_step: string;
+  atm_strike: string;
+  /** "synthetic" for the as-of chain, "flattrade_live" for the live chain. */
+  data_source: string;
+  /** "assumed" (placeholder vol) or "market" (solved from quotes). */
+  iv_source: string;
+  rates_status: string;
+  caveat: string;
+  rows: ChainRow[];
+}
+
+export interface ExpiryList {
+  underlying: string;
+  expiries: string[];
+}

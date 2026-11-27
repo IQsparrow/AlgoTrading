@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.config import get_settings
 from app.core.errors import ValidationError
 from app.core.sessions import is_trading_day
 from app.core.time import as_utc, now_utc, to_ist
@@ -20,8 +21,11 @@ from app.fno.rates import RATES_AS_OF, RATES_CAVEAT, RATES_STATUS, strike_step
 from app.fno.series import load_continuous
 from app.fno.synthetic import SOURCE, contracts_between, synthetic_window
 from app.fno.underlyings import resolve_underlying
+from app.live.quotes import rules_from_settings
 from app.options.chain import build_chain, chain_meta
+from app.options.live_chain import build_live_chain, live_expiries
 from app.options.run import spot_on_or_before
+from app.options.selection import atm_strike
 
 router = APIRouter(prefix="/fno", tags=["fno"])
 
@@ -138,7 +142,54 @@ def option_chain(
         "as_of": as_of.isoformat(),
         "spot": str(spot),
         "strike_step": str(strike_step(name)),
+        "atm_strike": str(atm_strike(spot, strike_step(name))),
         "data_source": SOURCE,
         **chain_meta(),
-        "rows": [row.to_json() for row in rows],
+        "rows": [
+            {"bid": None, "ask": None, "oi": None, **row.to_json()} for row in rows
+        ],
+    }
+
+
+@router.get("/live-expiries")
+def live_option_expiries(
+    underlying: str,
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Expiries of the real option contracts in the scrip master. Read only."""
+    name = _underlying_or_400(underlying)
+    days = live_expiries(db, name, to_ist(now_utc()).date())
+    return {"underlying": name, "expiries": [day.isoformat() for day in days]}
+
+
+@router.get("/chain/live")
+def live_option_chain(
+    underlying: str,
+    expiry: date,
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """The chain from stored real quotes. Nothing is estimated; a contract with no usable quote
+    shows its stored bid, ask and last price and no IV or Greeks."""
+    name = _underlying_or_400(underlying)
+    now = now_utc()
+    chain = build_live_chain(db, name, expiry, now, rules_from_settings(get_settings()))
+    if chain is None:
+        raise ValidationError(
+            "no live index data yet for this underlying", details={"underlying": name}
+        )
+    return {
+        "underlying": name,
+        "expiry": expiry.isoformat(),
+        "as_of": chain.spot_at.isoformat(),
+        "spot": str(chain.spot),
+        "strike_step": str(chain.strike_step),
+        "atm_strike": str(chain.atm),
+        "data_source": "flattrade_live",
+        "iv_source": "market",
+        "rates_as_of": RATES_AS_OF.isoformat(),
+        "rates_status": RATES_STATUS,
+        "caveat": RATES_CAVEAT,
+        "rows": [row.to_json() for row in chain.rows],
     }
