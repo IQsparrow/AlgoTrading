@@ -24,6 +24,7 @@ import { DailySummary } from "../DailySummary";
 import { MarketCalendar } from "../MarketCalendar";
 import { OptionChain } from "../OptionChain";
 import { PaperPanel } from "../PaperPanel";
+import { RatesScreen } from "../RatesScreen";
 import { StrategyStudio } from "../StrategyStudio";
 import { TradingScreen } from "../TradingScreen";
 import { BannerStack } from "./BannerStack";
@@ -48,6 +49,7 @@ function Screen({
   onOpenBacktests,
   onUseInStrategy,
   onOptionHintUsed,
+  onRatesChanged,
 }: {
   view: ViewId;
   role: string | null;
@@ -60,6 +62,7 @@ function Screen({
   onOpenBacktests: (pick: BacktestTarget) => void;
   onUseInStrategy: (right: "CE" | "PE") => void;
   onOptionHintUsed: () => void;
+  onRatesChanged: () => void;
 }) {
   switch (view) {
     case "chart":
@@ -72,6 +75,8 @@ function Screen({
       return <BacktestsScreen target={backtestTarget} onDeploy={() => onOpen("deployments")} />;
     case "deployments":
       return <PaperPanel role={role} feed={feed} rates={rates} />;
+    case "rates":
+      return <RatesScreen role={role} onChanged={onRatesChanged} />;
     case "summary":
       return <DailySummary />;
     case "connections":
@@ -268,6 +273,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
               open("strategies");
             }}
             onOptionHintUsed={() => setOptionHint(null)}
+            onRatesChanged={() => getRates().then(setRates).catch(() => setRates(null))}
           />
         </main>
       </div>

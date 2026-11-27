@@ -66,7 +66,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     id: "rates",
     label: "Charges and margin",
     group: "system",
-    comingSoon: "The charge and margin rate sets will be edited here.",
+    comingSoon: "",
     ownerOnly: false,
   },
   {

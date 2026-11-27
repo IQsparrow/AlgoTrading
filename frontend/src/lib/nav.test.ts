@@ -87,6 +87,6 @@ describe("coming soon", () => {
     expect(comingSoon("chart")).toBeNull();
     expect(comingSoon("connections")).toBeNull();
     expect(comingSoon("journal")).toContain("notes");
-    expect(comingSoon("rates")).not.toBeNull();
+    expect(comingSoon("rates")).toBeNull();
   });
 });

@@ -1841,3 +1841,14 @@ body {
 @media (max-width: 560px) { .bt-inputs { grid-template-columns: minmax(0, 1fr); } .chain-greeks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ui-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
 .bt-error { margin: 0; color: var(--down); font-size: 12px; }
+
+/* B-21..B-06 screens */
+.rates-page, .ai-page, .users-page, .account-page, .signals-page, .journal-page { display: grid; gap: 16px; min-width: 0; }
+.rates-block { display: grid; gap: 8px; min-width: 0; }
+.rates-block h3 { margin: 0; font-size: 14px; }
+.rates-form { display: grid; gap: 16px; }
+.rates-group { display: grid; gap: 12px; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
+.rates-group legend { padding: 0 8px; color: var(--text-2); font-size: 12px; }
+.rates-margin { display: grid; gap: 12px; }
+.rates-margin-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+.rates-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
