@@ -14,6 +14,8 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.alerts.events import daily_loss, force_exit
+from app.alerts.service import notify
 from app.backtest.simulator import SimConfig, SimulationError
 from app.core.config import get_settings
 from app.core.errors import NotFoundError, ValidationError
@@ -43,8 +45,14 @@ from app.live.premium import LiveOptionPricer, PremiumBar
 from app.live.quotes import QuoteRules
 from app.options.run import bars_from_rows
 from app.options.selection import OptionContract, Selection
-from app.paper.engine import EngineState, advance
-from app.paper.risk import RULE_DATA_GAP, RULE_ENTRY_CUTOFF, RULE_FEED_HALT, RiskLimits
+from app.paper.engine import EngineState, Notice, advance
+from app.paper.risk import (
+    RULE_DATA_GAP,
+    RULE_ENTRY_CUTOFF,
+    RULE_FEED_HALT,
+    RULE_FORCE_EXIT,
+    RiskLimits,
+)
 from app.paper.service import (
     _persist_run,
     _profile,
@@ -269,7 +277,7 @@ def step_live(
     except SimulationError as exc:
         db.rollback()
         raise ValidationError(str(exc)) from exc
-    return _persist_run(
+    summary = _persist_run(
         db,
         dep,
         account,
@@ -281,6 +289,12 @@ def step_live(
         bars=len(bars),
         data_halted_at=None,
     )
+    for event in result.events:
+        if isinstance(event, Notice) and event.rule == RULE_FORCE_EXIT:
+            notify(force_exit(dep.id, instrument.symbol, event.reason))
+    if day_loss:
+        notify(daily_loss(account.name, account.id, to_ist(now).date()))
+    return summary
 
 
 def _record_gaps(

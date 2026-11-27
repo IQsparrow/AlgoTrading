@@ -17,6 +17,8 @@ from sqlalchemy import select, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 
+from app.alerts.events import deployment_error, feed_halt, token_expired
+from app.alerts.service import notify
 from app.core.config import Settings
 from app.core.sessions import is_market_open, is_trading_day
 from app.core.time import as_utc, now_utc, to_ist
@@ -37,7 +39,7 @@ from app.live.steps import LiveHalt, live_halt, step_live
 from app.live.store import write_live_minutes
 from app.live.subscriptions import CHAIN_EXPIRIES, CHAIN_WIDTH, held_or_enabled
 from app.options.selection import atm_strike
-from app.paper.risk import RULE_PAUSED
+from app.paper.risk import RULE_FEED_HALT, RULE_PAUSED
 from app.strategies.dsl import StrategyDSL
 
 LOCK_KEY = 811_002_026  # Postgres advisory lock for the single live runner (D80)
@@ -164,7 +166,9 @@ class LiveRunner:
             self._write_closed(db, now)
             kill = global_kill_on(db)
             summary: dict[str, Any] = {}
-            for dep in held_or_enabled(db):
+            deployments = held_or_enabled(db)
+            self._alert_halt(halt, bool(deployments))
+            for dep in deployments:
                 dep_halt = halt
                 if not dep.enabled and halt is None:
                     dep_halt = PAUSED_HALT  # paused, still holding: exits run, entries do not
@@ -209,9 +213,19 @@ class LiveRunner:
             db.rollback()
             self.last_error = f"{dep.id}: {type(exc).__name__}"
             logger.exception("live step failed for deployment %s", dep.id)
+            notify(deployment_error(dep.id, type(exc).__name__))
             return {"error": type(exc).__name__}
         self._record_halt(db, dep, halt, now)
         return result
+
+    def _alert_halt(self, halt: LiveHalt | None, has_deployments: bool) -> None:
+        """Tell the operator about a feed or session halt, but only while something is running."""
+        if halt is None or halt.rule != RULE_FEED_HALT or not has_deployments:
+            return
+        if self._sessions.current() is None:
+            notify(token_expired())
+        else:
+            notify(feed_halt(halt.reason))
 
     def _record_halt(
         self, db: Session, dep: PaperDeployment, halt: LiveHalt | None, now: datetime

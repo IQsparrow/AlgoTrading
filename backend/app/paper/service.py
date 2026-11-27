@@ -16,6 +16,8 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.alerts.events import kill_switch
+from app.alerts.service import notify
 from app.backtest.service import BLOCKING_FLAGS, COST_MODELS
 from app.backtest.simulator import SimConfig, SimulationError
 from app.core.errors import DuplicateOrder, NotFoundError, ValidationError
@@ -352,6 +354,7 @@ def set_kill_switch(db: Session, user: User, account_id: str, enabled: bool) -> 
         )
         db.commit()
         db.refresh(profile)
+        notify(kill_switch(enabled, f"account:{account.id}", account.name))
     return profile
 
 

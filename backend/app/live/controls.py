@@ -7,6 +7,8 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.alerts.events import kill_switch
+from app.alerts.service import notify
 from app.db.models import Account, RiskEvent, SystemControl, User
 from app.paper.risk import RULE_GLOBAL_KILL
 
@@ -22,6 +24,7 @@ def global_kill_on(db: Session) -> bool:
 
 def set_global_kill(db: Session, user: User, enabled: bool, now: datetime) -> bool:
     row = db.get(SystemControl, GLOBAL_KILL_KEY)
+    was_on = row is not None and row.value == ON
     if row is None:
         row = SystemControl(key=GLOBAL_KILL_KEY, value=OFF, updated_at=now)
         db.add(row)
@@ -46,4 +49,6 @@ def set_global_kill(db: Session, user: User, enabled: bool, now: datetime) -> bo
             )
         )
     db.commit()
+    if was_on != enabled:
+        notify(kill_switch(enabled, "global", "all accounts"))
     return enabled

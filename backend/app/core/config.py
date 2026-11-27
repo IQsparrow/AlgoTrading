@@ -58,6 +58,19 @@ class Settings(BaseSettings):
     entry_cutoff_ist: str = "15:00"  # D84
     live_runner_enabled: bool = False  # D80
 
+    # Alerts (Q5). Every channel is optional and configured only here; secrets are never logged.
+    telegram_bot_token: SecretStr = SecretStr("")
+    telegram_chat_id: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_from: str = ""
+    smtp_to: str = ""  # one address, or several separated by commas
+    smtp_starttls: bool = True  # port 465 uses implicit TLS instead
+    alert_throttle_seconds: int = 300  # one alert per event type and subject in this window
+    alert_daily_summary: bool = False  # send the daily paper-live summary after 15:30 IST
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -32,6 +32,7 @@ import type {
   ReconcileReport,
 } from "../api/types";
 import { InstrumentPicker } from "./InstrumentPicker";
+import { AlertsPanel } from "./AlertsPanel";
 import { LiveFeedPanel } from "./LiveFeedPanel";
 import { ivNote } from "../lib/backtest";
 import { LIVE_MODE, LIVE_POLL_MS, canManuallyStep, liveModeBadge } from "../lib/live";
@@ -303,6 +304,7 @@ export function PaperPanel() {
   return (
     <div className="paper">
       <LiveFeedPanel />
+      <AlertsPanel />
       <section className="paper-section">
         <h2>Paper accounts</h2>
         <div className="bt-form">

@@ -10,6 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.alerts.service import AlertService, set_alerts
 from app.core.config import get_settings
 from app.core.security import create_access_token
 from app.db import models  # noqa: F401  (registers all tables on Base.metadata)
@@ -89,3 +90,11 @@ def csv_dir(tmp_path, monkeypatch):
     """Point the CSV source at a temp folder for the whole test."""
     monkeypatch.setattr(get_settings(), "csv_data_dir", str(tmp_path))
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def no_real_alerts() -> Iterator[None]:
+    """No test may send a real alert, whatever the developer's .env holds."""
+    set_alerts(AlertService([]))
+    yield
+    set_alerts(None)

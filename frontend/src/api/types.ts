@@ -438,3 +438,22 @@ export interface ExpiryList {
   underlying: string;
   expiries: string[];
 }
+
+/** GET /api/v1/alerts/status. Channel names only; no secret is ever returned. */
+export interface AlertStatus {
+  channels: string[];
+  throttle_seconds: number;
+  daily_summary: boolean;
+}
+
+export interface AlertTestResult {
+  channel: string;
+  ok: boolean;
+  error: string;
+}
+
+/** POST /api/v1/alerts/test response. */
+export interface AlertTestResponse {
+  configured: boolean;
+  results: AlertTestResult[];
+}
