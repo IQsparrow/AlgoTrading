@@ -1,5 +1,7 @@
 # 17 — Phase 2 (FINAL): Global Forex — Simulation Only
 
+> **Superseded in part (D112, 2026-11-28).** The owner wants Forex connected to a broker through MT5, like the Indian side. See `docs/29_MT5_BRIDGE.md`. What this document built (maths, costs, sessions, backtest, screens) stays in use; "no broker" and "simulation only" no longer describe the direction.
+
 This is the **clear, final plan** for Phase 2. Forex reuses the Phase 1 engines (data → indicators → strategy DSL → backtest → paper → risk → chart/replay) and adds only Forex-specific pieces. **Simulation/paper only — no real-money Forex** (any real-money Forex requires separate legal/regulatory/provider review and is out of scope).
 
 ## 1. Goal

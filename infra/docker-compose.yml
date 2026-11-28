@@ -31,7 +31,9 @@ services:
       redis:
         condition: service_started
     ports:
-      - "127.0.0.1:8000:8000"
+      # Loopback only by default. To let the MT5 bridge on another device reach the backend,
+      # set BACKEND_BIND_ADDR in .env to this machine's address on that private network (docs/29).
+      - "${BACKEND_BIND_ADDR:-127.0.0.1}:8000:8000"
     volumes:
       - ../backend:/app
       - parquetdata:/data/parquet

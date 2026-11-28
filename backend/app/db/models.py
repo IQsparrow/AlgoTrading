@@ -628,3 +628,21 @@ class TelegramMessage(UUIDMixin, TimestampMixin, Base):
     action: Mapped[str | None] = mapped_column(String(16), nullable=True)
     detail: Mapped[str] = mapped_column(String(200), default="")
     signal_id: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class Mt5Connection(UUIDMixin, TimestampMixin, Base):
+    """One MT5 account reached through the bridge program in the user's terminal (docs/29).
+
+    The bridge is identified by a pairing token; only its hash is stored. The MT5 login and
+    password never reach this app. The facts below are what the bridge last reported; they are
+    outside text and are shown as plain text only."""
+
+    __tablename__ = "mt5_connections"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    label: Mapped[str] = mapped_column(String(64))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    bridge_version: Mapped[str] = mapped_column(String(16), default="")
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    account_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    terminal_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    quote_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)

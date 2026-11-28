@@ -29,6 +29,7 @@ from app.api import (
     instruments,
     live,
     market,
+    mt5,
     paper,
     rates,
     signals,
@@ -141,6 +142,7 @@ app.include_router(indicators.router, prefix="/api/v1")
 app.include_router(data.router, prefix="/api/v1")
 app.include_router(live.router, prefix="/api/v1")
 app.include_router(market.router, prefix="/api/v1")
+app.include_router(mt5.router, prefix="/api/v1")
 app.include_router(strategies.router, prefix="/api/v1")
 app.include_router(strategy_import.router, prefix="/api/v1")
 # Before the backtest router: "/backtests/sweeps" must not be read as a run id (D108).

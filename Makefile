@@ -1,5 +1,6 @@
 # One-line project commands. See docs/23_MAINTENANCE.md.
-COMPOSE = docker compose -f infra/docker-compose.yml
+# --env-file lets the compose file read settings such as BACKEND_BIND_ADDR from the root .env.
+COMPOSE = docker compose --env-file .env -f infra/docker-compose.yml
 BACKEND_PY = backend/.venv/bin
 
 .PHONY: help up down restart-backend check check-backend check-frontend migrate-check clean hygiene
