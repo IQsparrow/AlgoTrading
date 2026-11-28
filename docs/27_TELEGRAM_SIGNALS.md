@@ -1,4 +1,4 @@
-# 27 — Telegram signal reader (A-09, D107)
+# 27 — Telegram signal reader (A-09, D107, D110)
 
 Reads messages from Telegram chats the user chose, turns the ones that match the user's own rules into
 **outside signals** for one paper deployment, and hands them to the existing signals path (D96,
@@ -7,25 +7,30 @@ check still applies. Code: `backend/app/telegram/`; routes: `backend/app/api/tel
 
 ## 1. How messages are read
 
-| | **Bot API** (recommended, built) | **User-account client** (not built) |
+| | **Bot API** (recommended, built) | **User-account client** (built, D110, off by default; section 9) |
 |---|---|---|
 | What the user supplies | One bot token from @BotFather | api id, api hash, phone number, a login code, and a stored session |
 | What it can read | Groups and channels the user **added the bot to** | Everything the account can see, including channels the user only follows |
 | Sensitivity of what we store | The token controls only the bot; it is revoked in BotFather in seconds | The session is the user's whole Telegram account, as sensitive as a password |
 | Login | None | Interactive code (and a cloud password if two-step is on) |
-| Transport and dependency | Plain HTTPS, standard library, no new package | MTProto; needs a client library (Telethon or Pyrogram) |
-| Risk to the Telegram account | None | Automated reading with a user account can get the account limited |
+| Transport and dependency | Plain HTTPS, standard library, no new package | MTProto through the Telethon library (`telethon>=1.42,<2`), imported only when this reader is used |
+| Risk to the Telegram account | None | Automated reading with a user account may breach Telegram's terms and can get the account limited or banned |
 
 **Decision: Bot API first.** It needs no login, no new dependency and no credential that can damage the
 user's account. Its limit is real: it **cannot read a channel the user merely follows**. For such a
 channel the user forwards or copies the messages into their own group that holds the bot (and turns on
-"count forwarded messages" in the link), or waits for the user-account reader.
+"count forwarded messages" in the link), or uses the user-account reader (section 9) after reading its
+warning. The user-account reader has its own switch, `TELEGRAM_USER_READER_ENABLED`, off by default.
 
 Both sit behind one contract (`app/telegram/contract.py`, `TelegramReader`): `validate` (no network),
 `account_key` (a non-secret id of the Telegram account, no network), `identify` (one call proving the
 credentials work) and `read(credentials, cursor)` returning messages and the next cursor. Readers are
 registered by id (`app/telegram/registry.py`) like brokers (D90) and AI providers (D94) and must pass
 `backend/tests/telegram_kit.py`. `FakeReader` (`app/telegram/fake.py`) is the test reader.
+A reader's descriptor can also say that it is handed the linked chats and reads nothing else
+(`linked_chats_only`), how many chats it may link, its least time between two reads, that a wait Telegram
+names is never shortened (`full_flood_wait`), the setting that switches it on (`enabled_by`) and a
+`warning` to show before connecting. All of these are off or empty for the bot reader.
 
 Rules for any reader, now and later:
 - The app **never automates a login** and **never stores a password**. If a reader needs a login code
@@ -118,6 +123,12 @@ Not kept: the full message text, media, sender names or ids, messages from chats
 (only the chat's id and title are noted), anything from an AI call beyond the token counts, and the token
 in clear. Deleting the connection deletes its links, seen chats and message log.
 
+User-account reader (section 9), in addition. Kept, encrypted in the connection's values: the API id, the
+API hash, the session, the account's numeric id, and for **linked chats only** the reference needed to
+read the chat. Not kept: the phone number, the login code, the two-step password, the list of the
+account's chats (it is asked from Telegram when the user asks and returned once), anything about private
+chats or contacts, and anything from a chat that is not linked (such a chat is never requested).
+
 ## 7. Failure behaviour — nothing queues up and fires later
 
 | Situation | What happens |
@@ -134,6 +145,10 @@ in clear. Deleting the connection deletes its links, seen chats and message log.
 | Deployment is a rules deployment, or the instrument cannot be shorted | `refused`, with the reason from the signals path |
 | More than 30 signals a minute for the deployment (existing limit) | `rate_limited`; the message is dropped, never retried |
 | User deactivated | Their connection is not polled |
+| User-account reader switched off (`TELEGRAM_USER_READER_ENABLED=false`, the default) | Not offered, no login, and an existing user-account connection is not read and Telegram is not asked anything for it |
+| User-account reader: Telegram says wait (flood wait) | The wait Telegram names is kept **in full, with no cap**; no read, no check, no chat list and no new login is sent before it ends (deleting the connection still logs its session out). A wait without a number is taken as 5 minutes (15 at login) |
+| User-account reader: session revoked, logged out in Telegram, or account restricted | State `unauthorized` with the reason; not read again until the user logs in again. Links are kept |
+| User-account reader: the account can no longer read a linked chat (left, removed, private) | That link is switched off with a note; the other links go on |
 
 A message is handled once. Whatever the outcome, it is not put back for another try. Only one backend
 process polls (Postgres advisory lock, like the live runner).
@@ -152,10 +167,98 @@ process polls (Postgres advisory lock, like the live runner).
    and use "Test a message" before enabling the link.
 7. To stop: disable the link, or delete the connection, or `/revoke` the token in BotFather.
 
-## 9. Not built / to verify with a real account
+## 9. User-account reader (D110)
 
-- The user-account reader (section 1). Open questions for it: where the login code is typed, session
-  rotation, and Telegram's terms for automated reading.
+> **Warning. Read this before turning it on.**
+> - This reader logs the app in **as your own Telegram account** and stores the session. The session
+>   gives access to your **whole Telegram account**: every chat, not only the ones you link. It is stored
+>   encrypted, but anyone who gets both the database and `CREDENTIALS_KEY` gets the account.
+> - **Automated reading with a personal account may breach Telegram's terms of service and can get the
+>   account limited or banned.** Nobody can promise it will not.
+> - **Reading or acting on someone else's paid signal channel may breach that channel's terms.** Check
+>   them before you link such a channel.
+> - **Use the bot reader wherever it is enough.** If you do use this reader, use a **separate Telegram
+>   account** made for it, not your main account.
+
+Code: `app/telegram/user_client.py` (the only door to the library), `user_account.py` (the reader),
+`user_login.py` (the login steps). Tests: `backend/tests/test_telegram_user.py`, with a fake in place of
+the library. It was never run against a real Telegram account (section 10).
+
+### 9.1 What it can and cannot do
+
+- **Read-only by construction.** The library is reached through a gate that passes eight calls and
+  refuses every other one: connect, disconnect, ask for a login code, sign in, "who am I", list
+  conversations, read a chat's recent messages, and log this session out. There is no call to send a
+  message, join or leave a chat, mark messages read, download media or read contacts, so no code path
+  can do those. Logging out is the one call that is not a read: it ends the app's own session when the
+  connection is deleted or replaced.
+- **Linked chats only.** At each read the service hands the reader the chats of the user's **enabled**
+  links and nothing else; no request is made for any other chat. With no enabled link, Telegram is not
+  contacted.
+- **Chat list on request.** `POST /telegram/chats/load` asks Telegram once for the account's newest 200
+  conversations and returns the **groups and channels** among them as id, title and kind. Private chats
+  are people and are left out. The list is not stored. Linking a chat looks it up the same way and keeps
+  the reference for that one chat (encrypted). Telegram's answer to the list request carries each
+  conversation's latest message; it is discarded unread.
+- **Limits.** At most 10 linked chats per connection; the newest 20 messages per chat per read; one read
+  per connection every `TELEGRAM_USER_POLL_SECONDS` (default and minimum 30); nothing older than 10
+  minutes is returned, and anything older than `TELEGRAM_MAX_MESSAGE_AGE_SECONDS` is logged `stale` as
+  for the bot. One request per linked chat per read, 0.3 s apart, on one short connection that is closed
+  after the read. One Telegram conversation at a time per backend process.
+- **One session per connection.** Logging in again ends the session stored before. Deleting the
+  connection ends its session (best effort: also check Telegram → Settings → Devices).
+- Everything else is the same as for the bot: messages are untrusted text (section 2), the user's rules
+  decide (section 3), the server clock stamps the signal and the key is chat id + message id (section 5),
+  the risk engine decides, paper only, one Telegram account feeds one app user.
+
+Differences from the bot reader that a user can notice: more than 20 messages in one chat inside 30
+seconds lose the oldest ones; a message edited before it was first read is seen only as an edit (it counts
+only when the link counts edits); a chat's title is known from the moment it is linked.
+
+### 9.2 The login: the user does it, in steps
+
+1. `POST /telegram/login/start` with the API id, API hash and phone number. The app asks Telegram to
+   send a **login code to the user's own Telegram app**. The app never reads that code from anywhere.
+2. `POST /telegram/login/code` with the code the user read in Telegram and typed.
+3. Only if the account has two-step verification: `POST /telegram/login/password`. The password is
+   handed to the library for that one call. It is **not stored, not logged and not returned**.
+
+Between the steps the half-finished login is held in the memory of the backend process only, encrypted
+with `CREDENTIALS_KEY`, for at most **5 minutes**. It is thrown away when it expires, after 3 wrong codes
+or 3 wrong passwords, when the login finishes, on `DELETE /telegram/login` and on a restart. It is never
+written to the database or a log. (The backend runs as one process; with several processes the steps
+would have to reach the same one.) A user may ask for a code once a minute; a wait Telegram names is
+kept in full. The finished session is written only into the connection's encrypted values and is never in
+any response, error or log line. The phone number is not kept after the login.
+
+### 9.3 Owner steps
+
+1. Decide whether you need it: if you can add a bot to the chat, use the bot reader (section 8).
+2. Preferably create a **separate Telegram account** for this (another phone number), and follow or
+   join the channels with it.
+3. Get an API id and hash, once per account: open **https://my.telegram.org** in a browser, type the
+   account's phone number, and type the code Telegram sends **to the Telegram app** (not SMS). Choose
+   **API development tools**, fill in an app title and short name (any words; platform "Other"), and
+   press **Create application**. Copy **App api_id** (a number) and **App api_hash** (32 characters).
+   Keep them private; Telegram ties them to your account.
+4. In `.env` set `TELEGRAM_USER_READER_ENABLED=true` and `TELEGRAM_READER_ENABLED=true`, then restart the
+   backend. The first offers the reader; the second starts reading.
+5. In the app: Signals → Telegram → choose "Telegram account (your own login)", read the warning, type
+   the API id, API hash and phone number (with the country code, for example `+91…`), and ask for the code.
+6. Telegram sends a code to your Telegram app. Type it. If asked, type your two-step password.
+7. Load the chat list, pick a group or channel, link it to an outside-signal paper deployment, write the
+   keywords, use "Test a message", then enable the link.
+8. To stop: delete the connection in the app (this ends the session), and check Telegram → Settings →
+   Devices → end the session named "Algo Platform signal reader" if it is still listed. Setting
+   `TELEGRAM_USER_READER_ENABLED=false` stops all reading at once but does not end the session.
+
+## 10. Not built / to verify with a real account
+
+- The user-account reader was tested only against a fake of the library. To check with a real (spare)
+  account: that the code step and the password step work across two separate connections with the same
+  stored session; the shapes of conversations and messages (channel, supergroup, small group, edits,
+  forwards, albums); that reading history does not mark a chat read; the flood-wait, revoked-session and
+  private-channel errors; the session name shown under Devices; and that logging out ends the session.
 - Sender allow-list for groups; multi-part signals (entry, stop, target in the message); replies.
 - Everything in `app/telegram/bot_api.py` follows the published Bot API and is tested against a fake
   transport only. To check with a real bot: `getMe`, `getUpdates` shapes for group messages, channel

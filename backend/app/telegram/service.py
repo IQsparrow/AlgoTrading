@@ -7,9 +7,10 @@ its link names, through `app.signals.service` with every risk check still ahead 
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -34,8 +35,11 @@ from app.signals import service as signal_service
 from app.signals.sources import ACTIONS, EXIT
 from app.telegram import parser, registry
 from app.telegram.contract import (
+    AccountReader,
+    ChatInfo,
     Credentials,
     IncomingMessage,
+    ReaderDescriptor,
     ReaderError,
     TelegramReader,
 )
@@ -53,6 +57,10 @@ MAX_LABEL = 64
 MAX_VALUE = 2000
 AI_MAX_CHARS = 1000
 BACKOFF_FIRST, BACKOFF_MAX, RATE_LIMIT_MAX = 5, 300, 600  # seconds
+UNKNOWN_WAIT = 300  # seconds, when a cautious reader is told to wait without a number
+CHAT_LIST_GAP = 5  # seconds between two chat lists of one connection
+PEERS, SESSION = "peers", "session"  # keys in the encrypted values of an account reader (D110)
+READER_OFF = "This reader is switched off by the owner of this server."
 
 # Outcomes written to the log besides the parser's own.
 SIGNAL = "signal"
@@ -73,6 +81,28 @@ AI_SYSTEM = (
     "it tells the reader to open a short (sell) position now, EXIT if it tells the reader to "
     "close the position now, NONE for anything else or if you are not sure."
 )
+
+
+class TelegramWait(AppError):
+    """Telegram asked the account to wait, or the app's own spacing says so. Never retried early."""
+
+    code = "TELEGRAM_WAIT"
+    http_status = 429
+
+    def __init__(self, seconds: int, message: str = "") -> None:
+        seconds = max(int(seconds), 1)
+        super().__init__(
+            message or f"Telegram asked to wait. Try again in {seconds} seconds.",
+            {"retry_after_seconds": seconds},
+        )
+
+
+class TelegramUnavailable(AppError):
+    code = "TELEGRAM_UNAVAILABLE"
+    http_status = 502
+
+
+_last_chat_list: dict[str, datetime] = {}  # connection id -> when its chat list was last asked
 
 
 def clean_text(value: str, limit: int) -> str:
@@ -113,6 +143,8 @@ def connection_public(connection: TelegramConnection) -> dict[str, Any]:
         "id": connection.id,
         "reader_id": connection.reader_id,
         "reader_name": descriptor.name,
+        "interactive_login": descriptor.interactive_login,
+        "reader_enabled": registry.is_enabled(descriptor),
         "account_key": connection.account_key,
         "account_name": connection.account_name,
         "secrets_set": sorted(n for n in descriptor.field_names(secret=True) if n in stored),
@@ -136,6 +168,12 @@ def save_connection(
 ) -> TelegramConnection:
     """Create or replace the user's connection. No network call: `check_connection` does that."""
     reader = registry.get(reader_id)
+    if not registry.is_enabled(reader.descriptor):
+        raise ValidationError(READER_OFF)
+    if reader.descriptor.interactive_login:
+        raise ValidationError(
+            "This reader is connected with the login steps, not by saving values."
+        )
     allowed = set(reader.descriptor.field_names(secret=True))
     unknown = sorted(set(values) - allowed)
     if unknown:
@@ -147,7 +185,24 @@ def save_connection(
     problems = reader.validate(credentials)
     if problems:
         raise ValidationError("; ".join(problems), {"problems": problems})
-    account_key = reader.account_key(credentials)[:64]
+    return store_connection(
+        db, user, reader_id=reader_id, account_key=reader.account_key(credentials), secrets=secrets
+    )
+
+
+def store_connection(
+    db: Session,
+    user: User,
+    *,
+    reader_id: str,
+    account_key: str,
+    secrets: dict[str, str],
+    account_name: str | None = None,
+) -> TelegramConnection:
+    """Write the user's one connection. One Telegram account feeds one user. A session that an
+    account reader held before and that is not the new one is ended at Telegram (best effort),
+    so a connection never leaves a second session behind."""
+    account_key = account_key[:64]
     connection = get_connection(db, user)
     clash = db.scalar(
         select(TelegramConnection).where(TelegramConnection.account_key == account_key)
@@ -165,6 +220,11 @@ def save_connection(
             db.execute(delete(TelegramChat).where(TelegramChat.connection_id == connection.id))
         connection.cursor = ""  # another account: its chats and position are different
         connection.account_name = ""
+        secrets = {k: v for k, v in secrets.items() if k != PEERS}
+    if connection.id is not None:
+        _end_session(connection, unless=secrets.get(SESSION, ""))
+    if account_name is not None:
+        connection.account_name = clean_text(account_name, 64)
     connection.reader_id = reader_id
     connection.account_key = account_key
     connection.secrets_encrypted = crypto.encrypt(get_settings(), secrets)
@@ -176,9 +236,27 @@ def save_connection(
     return connection
 
 
+def _end_session(connection: TelegramConnection, unless: str = "") -> bool:
+    """Ask Telegram to end the session an account reader stored (D110). Best effort: it never
+    raises, and it does nothing for a bot or when the stored session is `unless`."""
+    try:
+        reader = registry.get(connection.reader_id)
+        if not reader.descriptor.linked_chats_only:
+            return False
+        credentials = credentials_of(connection)
+        if not credentials.get(SESSION) or credentials.get(SESSION) == unless:
+            return False
+        return cast(AccountReader, reader).end_session(credentials)
+    except Exception:
+        return False
+
+
 def delete_connection(db: Session, user: User) -> None:
-    """Removes the connection with its links, seen chats and message log."""
+    """Removes the connection with its links, seen chats and message log. An account reader's
+    session is ended at Telegram first (best effort)."""
     connection = _require_connection(db, user)
+    _end_session(connection)
+    _last_chat_list.pop(connection.id, None)
     link_ids = select(TelegramLink.id).where(TelegramLink.connection_id == connection.id)
     db.execute(delete(TelegramMessage).where(TelegramMessage.link_id.in_(link_ids)))
     db.execute(delete(TelegramLink).where(TelegramLink.connection_id == connection.id))
@@ -191,10 +269,14 @@ def check_connection(db: Session, user: User) -> dict[str, Any]:
     """Ask Telegram who the credentials belong to. The only user-triggered network call."""
     connection = _require_connection(db, user)
     reader = registry.get(connection.reader_id)
+    descriptor = reader.descriptor
+    waiting = _refusal(connection, descriptor, now_utc())
+    if waiting:
+        return {"ok": False, "message": waiting, "account_name": connection.account_name}
     try:
         identity = reader.identify(credentials_of(connection))
     except ReaderError as exc:
-        _failed(connection, exc, now_utc())
+        _failed(connection, exc, now_utc(), full_wait=descriptor.full_flood_wait)
         db.commit()
         return {"ok": False, "message": exc.message, "account_name": connection.account_name}
     connection.account_name = clean_text(identity.name, 64)
@@ -206,6 +288,156 @@ def check_connection(db: Session, user: User) -> dict[str, Any]:
         "message": "Telegram accepted the credentials",
         "account_name": connection.account_name,
     }
+
+
+def _refusal(connection: TelegramConnection, descriptor: ReaderDescriptor, now: datetime) -> str:
+    """Why Telegram must not be asked for this connection now, or "" when it may be."""
+    if not registry.is_enabled(descriptor):
+        return READER_OFF
+    retry_at = connection.retry_at
+    if descriptor.full_flood_wait and retry_at is not None and now < as_utc(retry_at):
+        seconds = int((as_utc(retry_at) - now).total_seconds()) + 1
+        return f"Telegram asked this account to wait. Try again in {seconds} seconds."
+    return ""
+
+
+def _stored_peers(secrets: dict[str, str]) -> dict[int, str]:
+    try:
+        raw = json.loads(secrets.get(PEERS) or "{}")
+        return {int(key): str(value) for key, value in raw.items()}
+    except (ValueError, AttributeError):
+        return {}
+
+
+def _account_chats(
+    db: Session, connection: TelegramConnection, reader: TelegramReader
+) -> tuple[ChatInfo, ...]:
+    """Ask an account reader for the account's groups and channels. Only on the user's request,
+    spaced out, and never inside a wait Telegram asked for."""
+    descriptor = reader.descriptor
+    if not descriptor.linked_chats_only:
+        raise ValidationError("this reader has no chat list; chats appear as messages arrive")
+    if connection.state in STOPPED:
+        raise ValidationError("the Telegram session is not usable; log in again")
+    now = now_utc()
+    if _refusal(connection, descriptor, now) == READER_OFF:
+        raise ValidationError(READER_OFF)
+    if connection.retry_at is not None and now < as_utc(connection.retry_at):
+        raise TelegramWait(int((as_utc(connection.retry_at) - now).total_seconds()) + 1)
+    last = _last_chat_list.get(connection.id)
+    if last is not None and (now - last).total_seconds() < CHAT_LIST_GAP:
+        raise TelegramWait(
+            CHAT_LIST_GAP - int((now - last).total_seconds()),
+            "The chat list was asked for a moment ago. Try again in a few seconds.",
+        )
+    _last_chat_list[connection.id] = now
+    try:
+        return cast(AccountReader, reader).list_chats(credentials_of(connection))
+    except ReaderError as exc:
+        _failed(connection, exc, now, full_wait=descriptor.full_flood_wait)
+        db.commit()
+        if exc.kind == "rate_limited":
+            raise TelegramWait(exc.retry_after or UNKNOWN_WAIT) from None
+        if exc.kind == "unauthorized":
+            raise ValidationError(exc.message) from None
+        raise TelegramUnavailable(exc.message) from None
+
+
+def load_account_chats(db: Session, user: User) -> list[dict[str, Any]]:
+    """The groups and channels of the user's own Telegram account: id, title and kind, for
+    picking one to link. Asked from Telegram on request and not stored. People (private chats)
+    are never in it."""
+    connection = _require_connection(db, user)
+    chats = _account_chats(db, connection, registry.get(connection.reader_id))
+    linked = {link.chat_id for link in list_links(db, user)}
+    return [
+        {
+            "chat_id": chat.chat_id,
+            "title": clean_text(chat.title, 120),
+            "kind": clean_text(chat.kind, 16),
+            "linked": chat.chat_id in linked,
+        }
+        for chat in chats
+    ]
+
+
+def _remember_peer(db: Session, connection: TelegramConnection, chat_id: int) -> None:
+    """For an account reader: find the chat in the account and keep what is needed to read it,
+    encrypted with the session. Only linked chats are kept. Does not commit."""
+    reader = registry.get(connection.reader_id)
+    descriptor = reader.descriptor
+    if not descriptor.linked_chats_only:
+        return
+    secrets = crypto.decrypt(get_settings(), connection.secrets_encrypted)
+    peers = _stored_peers(secrets)
+    if chat_id in peers:
+        return
+    if descriptor.max_linked_chats and len(peers) >= descriptor.max_linked_chats:
+        raise ValidationError(
+            f"this reader reads at most {descriptor.max_linked_chats} different chats"
+        )
+    match = next((c for c in _account_chats(db, connection, reader) if c.chat_id == chat_id), None)
+    if match is None or not match.ref:
+        raise ValidationError(
+            "this chat is not among the groups and channels of the connected Telegram account"
+        )
+    peers[chat_id] = match.ref
+    _save_peers(connection, secrets, peers)
+    _note_chat(
+        db,
+        connection,
+        IncomingMessage(chat_id, 0, "", chat_title=match.title, chat_kind=match.kind),
+        now_utc(),
+        commit=False,
+    )
+
+
+def _forget_peer(db: Session, connection: TelegramConnection, chat_id: int, link_id: str) -> None:
+    """Drop the stored reference of a chat when its last link goes. Does not commit."""
+    if not registry.get(connection.reader_id).descriptor.linked_chats_only:
+        return
+    others = db.scalar(
+        select(func.count(TelegramLink.id)).where(
+            TelegramLink.connection_id == connection.id,
+            TelegramLink.chat_id == chat_id,
+            TelegramLink.id != link_id,
+        )
+    )
+    if int(others or 0):
+        return
+    try:
+        secrets = crypto.decrypt(get_settings(), connection.secrets_encrypted)
+    except crypto.CredentialsUnreadable:
+        return
+    peers = _stored_peers(secrets)
+    if peers.pop(chat_id, None) is not None:
+        _save_peers(connection, secrets, peers)
+
+
+def _save_peers(
+    connection: TelegramConnection, secrets: dict[str, str], peers: dict[int, str]
+) -> None:
+    secrets[PEERS] = json.dumps({str(key): peers[key] for key in sorted(peers)})
+    connection.secrets_encrypted = crypto.encrypt(get_settings(), secrets)
+
+
+def _read_credentials(
+    db: Session, connection: TelegramConnection, descriptor: ReaderDescriptor
+) -> Credentials:
+    """What the reader gets for one read. An account reader is handed the chats of the enabled
+    links and no others, so it cannot read a chat that is not linked."""
+    secrets = crypto.decrypt(get_settings(), connection.secrets_encrypted)
+    if descriptor.linked_chats_only:
+        enabled = set(
+            db.scalars(
+                select(TelegramLink.chat_id).where(
+                    TelegramLink.connection_id == connection.id, TelegramLink.enabled.is_(True)
+                )
+            )
+        )
+        peers = {k: v for k, v in _stored_peers(secrets).items() if k in enabled}
+        secrets[PEERS] = json.dumps({str(key): peers[key] for key in sorted(peers)})
+    return Credentials(secrets=secrets)
 
 
 def list_chats(db: Session, user: User) -> list[dict[str, Any]]:
@@ -323,6 +555,7 @@ def create_link(
         raise ValidationError(
             "this chat is already linked to this deployment", {"link_id": clash.id}
         )
+    _remember_peer(db, connection, chat_id)
     link = TelegramLink(
         user_id=user.id,
         connection_id=connection.id,
@@ -356,6 +589,9 @@ def update_link(
     if enabled is not None:
         if enabled:
             _target(db, user, link.deployment_id)  # still the user's outside-signal deployment
+            connection = db.get(TelegramConnection, link.connection_id)
+            if connection is not None:
+                _remember_peer(db, connection, link.chat_id)
             link.status_note = ""
         link.enabled = enabled
     link.updated_at = now_utc()
@@ -366,6 +602,9 @@ def update_link(
 
 def delete_link(db: Session, user: User, link_id: str) -> None:
     link = get_link(db, user, link_id)
+    connection = db.get(TelegramConnection, link.connection_id)
+    if connection is not None:
+        _forget_peer(db, connection, link.chat_id, link.id)
     db.execute(delete(TelegramMessage).where(TelegramMessage.link_id == link.id))
     db.delete(link)
     db.commit()
@@ -528,7 +767,11 @@ def _handle(
 
 
 def _note_chat(
-    db: Session, connection: TelegramConnection, message: IncomingMessage, now: datetime
+    db: Session,
+    connection: TelegramConnection,
+    message: IncomingMessage,
+    now: datetime,
+    commit: bool = True,
 ) -> None:
     chat = db.scalar(
         select(TelegramChat).where(
@@ -538,10 +781,13 @@ def _note_chat(
     if chat is None:
         chat = TelegramChat(connection_id=connection.id, chat_id=message.chat_id, last_seen_at=now)
         db.add(chat)
-    chat.title = clean_text(message.chat_title, 120)
-    chat.kind = clean_text(message.chat_kind, 16)
+    if message.chat_title or not chat.title:  # a reader that has no title keeps the known one
+        chat.title = clean_text(message.chat_title, 120)
+    if message.chat_kind or not chat.kind:
+        chat.kind = clean_text(message.chat_kind, 16)
     chat.last_seen_at = now
-    db.commit()
+    if commit:
+        db.commit()
 
 
 def prune(db: Session, link_id: str, now: datetime) -> None:
@@ -606,18 +852,31 @@ def ingest(
     return counts
 
 
-def _failed(connection: TelegramConnection, error: ReaderError, now: datetime) -> None:
-    """Record a reader failure and when to try again. No per-message retry exists."""
+def _failed(
+    connection: TelegramConnection, error: ReaderError, now: datetime, full_wait: bool = False
+) -> None:
+    """Record a reader failure and when to try again. No per-message retry exists. With
+    `full_wait` (a reader on the user's own account) the wait Telegram names is kept whole."""
     connection.failures = (connection.failures or 0) + 1
     connection.last_error = clean_text(error.message, 200)
     if error.kind == "unauthorized":
         connection.state, connection.retry_at = UNAUTHORIZED, None
         return
     wait = min(BACKOFF_FIRST * 2 ** min(connection.failures - 1, 10), BACKOFF_MAX)
-    if error.kind == "rate_limited":
+    if error.kind == "rate_limited" and full_wait:
+        wait = max(error.retry_after or UNKNOWN_WAIT, 1)
+    elif error.kind == "rate_limited":
         wait = min(max(error.retry_after or 30, 1), RATE_LIMIT_MAX)
     connection.state = CONFLICT if error.kind == "conflict" else ERROR
     connection.retry_at = now + timedelta(seconds=wait)
+
+
+def min_poll_seconds(descriptor: ReaderDescriptor) -> int:
+    """Least seconds between two reads of one connection: 0 for a bot; for an account reader
+    its own floor or the owner's larger setting."""
+    if not descriptor.min_poll_seconds:
+        return 0
+    return max(descriptor.min_poll_seconds, get_settings().telegram_user_poll_seconds)
 
 
 def poll_connection(
@@ -628,6 +887,9 @@ def poll_connection(
     max_age: timedelta,
 ) -> dict[str, Any]:
     """One read for one connection: fetch, handle, move the cursor."""
+    descriptor = reader.descriptor
+    if not registry.is_enabled(descriptor):
+        return {"skipped": "this reader is switched off"}
     if connection.state in STOPPED:
         return {"skipped": connection.state}
     if connection.retry_at is not None and now < as_utc(connection.retry_at):
@@ -635,9 +897,13 @@ def poll_connection(
     user = db.get(User, connection.user_id)
     if user is None or not user.is_active:
         return {"skipped": "user is not active"}
+    gap = min_poll_seconds(descriptor)
+    last = connection.last_poll_at
+    if gap and last is not None and (now - as_utc(last)).total_seconds() < gap:
+        return {"skipped": "waiting for the next read"}
     connection.last_poll_at = now
     try:
-        credentials = credentials_of(connection)
+        credentials = _read_credentials(db, connection, descriptor)
     except crypto.CredentialsUnreadable:
         connection.state = UNREADABLE
         connection.last_error = "Saved credentials cannot be decrypted; enter them again."
@@ -646,10 +912,20 @@ def poll_connection(
     try:
         result = reader.read(credentials, connection.cursor)
     except ReaderError as exc:
-        _failed(connection, exc, now)
+        _failed(connection, exc, now, full_wait=descriptor.full_flood_wait)
         db.commit()
         return {"error": exc.kind}
     counts = ingest(db, connection, result.messages, now, max_age)
+    if result.unreadable:
+        for link in db.scalars(
+            select(TelegramLink).where(
+                TelegramLink.connection_id == connection.id,
+                TelegramLink.chat_id.in_(result.unreadable),
+                TelegramLink.enabled.is_(True),
+            )
+        ):
+            link.enabled = False
+            link.status_note = "Switched off: Telegram no longer lets this account read the chat."
     connection.cursor = result.cursor[:64]
     connection.state, connection.last_error, connection.failures = OK, "", 0
     connection.retry_at = None

@@ -109,5 +109,11 @@ def no_real_telegram(monkeypatch) -> Iterator[None]:
         raise AssertionError("a test tried to contact Telegram")
 
     monkeypatch.setattr(registry.get("bot_api"), "post", refuse)
+
+    def refuse_account(*args: object, **kwargs: object) -> object:
+        raise AssertionError("a test tried to log in to or read a Telegram account")
+
+    account_client = registry.get("user_account").client  # type: ignore[attr-defined]
+    monkeypatch.setattr(account_client, "make_raw", refuse_account)
     monkeypatch.setattr(poller, "_poller", None)
     yield

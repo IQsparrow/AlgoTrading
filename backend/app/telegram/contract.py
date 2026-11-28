@@ -6,7 +6,7 @@ decides what a message means: parsing and signal intake live in `parser` and `se
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
@@ -25,6 +25,13 @@ class ReaderDescriptor:
     interactive_login: bool = False  # the user must type a login code themselves
     docs_url: str = ""
     notes: str = ""
+    # Cautions for a reader that works with the user's own account (D110). All off for a bot.
+    linked_chats_only: bool = False  # it is handed the linked chats and reads nothing else
+    max_linked_chats: int = 0  # how many different chats one connection may link, 0 = no limit
+    min_poll_seconds: int = 0  # the least time between two reads of one connection
+    full_flood_wait: bool = False  # a wait Telegram names is kept in full, never shortened
+    enabled_by: str = ""  # name of a boolean setting that must be on, "" = always offered
+    warning: str = ""  # shown to the user before they connect
 
     def field_names(self, *, secret: bool) -> tuple[str, ...]:
         return tuple(f.name for f in self.fields if f.secret is secret)
@@ -47,6 +54,10 @@ class ReaderDescriptor:
             "interactive_login": self.interactive_login,
             "docs_url": self.docs_url,
             "notes": self.notes,
+            "linked_chats_only": self.linked_chats_only,
+            "max_linked_chats": self.max_linked_chats,
+            "min_poll_seconds": self.min_poll_seconds,
+            "warning": self.warning,
         }
 
 
@@ -70,6 +81,18 @@ class IncomingMessage:
 class ReadResult:
     messages: tuple[IncomingMessage, ...]
     cursor: str  # opaque; stored by the service and handed back on the next read
+    unreadable: tuple[int, ...] = ()  # linked chats Telegram no longer lets the account read
+
+
+@dataclass(frozen=True)
+class ChatInfo:
+    """A chat the account can read, for the user to pick from. `ref` is what the reader needs
+    to read it later; it is kept encrypted for linked chats only and never returned by an API."""
+
+    chat_id: int
+    title: str
+    kind: str
+    ref: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)
@@ -108,4 +131,16 @@ class TelegramReader(Protocol):
     def read(self, credentials: Credentials, cursor: str) -> ReadResult:
         """New messages since `cursor` ("" on the first read). Returns at once; never waits for
         messages. Raises ReaderError. The returned cursor never goes backwards."""
+        ...
+
+
+class AccountReader(TelegramReader, Protocol):
+    """What a `linked_chats_only` reader adds: a chat list on request, and ending its session."""
+
+    def list_chats(self, credentials: Credentials) -> tuple[ChatInfo, ...]:
+        """Groups and channels of the account: ids, titles and kinds only. Raises ReaderError."""
+        ...
+
+    def end_session(self, credentials: Credentials) -> bool:
+        """Ask Telegram to end the stored session. Never raises; False when it could not."""
         ...

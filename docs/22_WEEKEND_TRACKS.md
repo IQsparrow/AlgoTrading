@@ -310,6 +310,34 @@ Screen (Signals → new **Telegram** tab or section, `docs/25` components):
 5. **Message log** per link: time (IST), excerpt, outcome badge, action, detail, and a link to the signal in the deployment's signal list when `signal_id` is set. Poll every 10 s while open.
 - `excerpt`, `chat_title`, `detail` and `last_error` are outside text: render as plain text only, never as HTML, Markdown or a link. Never keep the token in `localStorage` or in component state after Save. Keep the PAPER badge on the screen.
 
+#### B-27 addition — user-account reader (D110, `docs/27` section 9; backend done, screen not built)
+A second reader, `user_account`, reads channels the user only follows by logging in as the user's own Telegram account. It appears in `GET /readers` only when the owner sets `TELEGRAM_USER_READER_ENABLED=true` (off by default, separate from `TELEGRAM_READER_ENABLED`). Additive changes to the contract above:
+
+- `GET /readers` items gain `linked_chats_only`, `max_linked_chats`, `min_poll_seconds`, `warning`. For `user_account`: `interactive_login:true`, fields `api_id`, `api_hash`, `phone`. `PUT /connection` with `reader_id:"user_account"` is `422`: this reader is connected only by the login steps.
+- `GET /status` gains `user_reader_enabled`, `user_poll_seconds` and `login` (the object below). `<connection>` gains `interactive_login` and `reader_enabled`; for this reader `secrets_set` is `["api_hash","api_id"]` and the session is never listed or returned.
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /login` | – | `<login>` = `{enabled, pending, step:"code"|"password"|null, expires_in_seconds, tries_left, next_code_request_in_seconds}` |
+| `POST /login/start` | `{api_id:"12345", api_hash, phone:"+91…"}` (all strings) | `<login>` with `step:"code"`. Telegram sends a code to the user's Telegram app |
+| `POST /login/code` | `{code}` | `<login>` with `step:"password"` (two-step is on), or `{…<login>, step:"done", connection:<connection>}` |
+| `POST /login/password` | `{password}` | `{…<login>, step:"done", connection:<connection>}` |
+| `DELETE /login` | – | `204`; throws the half-finished login away |
+| `POST /chats/load` | – | `{items:[{chat_id,title,kind,linked}]}`: the account's groups and channels, asked from Telegram now. Not stored; private chats are never listed |
+
+- Errors (the usual `{error:{code,message,details}}`): `409 TELEGRAM_USER_READER_OFF` (switch off); `422 VALIDATION_ERROR` for a malformed value, a wrong code or password (`details.tries_left`), an expired or missing login ("Start the login again"), or a Telegram account another user already connected; `429 TELEGRAM_WAIT` with `details.retry_after_seconds` (Telegram asked to wait, a second code request inside a minute, or a second chat list inside 5 seconds); `502 TELEGRAM_UNAVAILABLE`. Show `message` as it comes. On `429` disable the button and count down; never retry automatically.
+- A half-finished login lasts 5 minutes and 3 wrong tries per step; then the user starts again. Show a countdown from `expires_in_seconds`.
+- `POST /links` and enabling a link ask Telegram once for the chat (so they can answer `429`/`502`, and `422` when the chat is not a group or channel of the account). At most 10 different chats. A link Telegram no longer lets the account read switches itself off with a `status_note`.
+- `connection.state:"unauthorized"` for this reader means the session was revoked or logged out: show `last_error` and a **Log in again** button (links are kept). `reader_enabled:false` means the owner switched the reader off: show "Switched off by the owner" and no login form.
+
+Screen changes (Connect step):
+1. Reader choice only when `/readers` returns more than one. The bot reader stays the default and is labelled "Recommended".
+2. Choosing `user_account` first shows the reader's `warning` text in a danger panel that cannot be collapsed, with a checkbox "I have read this and I am using an account I can afford to lose" that must be ticked before the form is enabled. The warning text, shown word for word from the API: *"This logs the app in as your own Telegram account and stores the session (encrypted). The session gives access to your whole account: every chat, not only the ones you link. Automated reading with a personal account may breach Telegram's terms of service and can get the account limited or banned. Reading or acting on someone else's paid signal channel may breach that channel's terms. Use the bot reader where it is enough, and use a separate Telegram account for this one, not your main account."* Link to the owner steps (`docs/27` section 9.3) for getting the API id and hash at my.telegram.org.
+3. A three-step form driven by `<login>.step`: (a) API id, API hash (password input), phone → **Send code**; (b) "Telegram sent a code to your Telegram app. Type it here." → **Confirm**; (c) only when `step` is `password`: "Two-step verification password" (password input) → **Confirm**. Cancel calls `DELETE /login`. On page load call `GET /login` and resume at the waiting step.
+4. Never keep the API hash, the code or the password in `localStorage`, in the URL, or in component state after the request returns; never log them; clear the inputs after each step. Say under the password field: "Used once for this login. It is not stored."
+5. "Link a chat" for this reader: a **Load my chats** button (`POST /chats/load`) fills the picker; nothing loads by itself. Say: "Only the chats you link are read. The app never sends, joins, leaves or marks anything read."
+6. Delete confirm for this reader adds: "This also logs the app out of your Telegram account. Check Telegram → Settings → Devices afterwards."
+
 ### B-28 Backtest sweep and real option premiums — API contract (D108)
 All under `/api/v1`, login required, own data only (`404` for another user's sweep or strategy version). Backend done; screen not built.
 

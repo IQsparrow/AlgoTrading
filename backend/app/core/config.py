@@ -78,6 +78,10 @@ class Settings(BaseSettings):
     telegram_reader_enabled: bool = False
     telegram_poll_seconds: int = 5
     telegram_max_message_age_seconds: int = 120  # an older message is logged and dropped
+    # The user-account reader (D110): a second switch, off by default. It stores a session for a
+    # whole Telegram account, so it is offered only when the owner turns it on as well.
+    telegram_user_reader_enabled: bool = False
+    telegram_user_poll_seconds: int = 30  # least time between two reads; never below 30
 
 
 @lru_cache

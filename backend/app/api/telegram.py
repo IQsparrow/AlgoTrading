@@ -10,14 +10,14 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.config import get_settings
 from app.db.base import get_db
 from app.db.models import User
-from app.telegram import parser, poller, registry, service
+from app.telegram import parser, poller, registry, service, user_login
 from app.telegram.parser import ParseRules
 
 router = APIRouter(prefix="/telegram", tags=["telegram"])
@@ -27,6 +27,26 @@ class ConnectionBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reader_id: str = Field(default="bot_api", min_length=1, max_length=32)
     values: dict[str, str | None] = Field(default_factory=dict)
+
+
+class LoginStart(BaseModel):
+    """Step 1 of the user-account login (D110). The values have no length rules here on
+    purpose: a refusal must never quote what was typed. `user_login` checks them."""
+
+    model_config = ConfigDict(extra="forbid")
+    api_id: SecretStr
+    api_hash: SecretStr
+    phone: SecretStr
+
+
+class LoginCode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: SecretStr
+
+
+class LoginPassword(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: SecretStr
 
 
 class LinkCreate(BaseModel):
@@ -75,6 +95,9 @@ def reader_status(
     links = service.list_links(db, user)
     return {
         "enabled": settings.telegram_reader_enabled,
+        "user_reader_enabled": settings.telegram_user_reader_enabled,
+        "user_poll_seconds": max(settings.telegram_user_poll_seconds, 30),
+        "login": user_login.status(user),
         "poll_seconds": settings.telegram_poll_seconds,
         "max_message_age_seconds": settings.telegram_max_message_age_seconds,
         "poller": poller.current_status(),
@@ -116,6 +139,55 @@ def check_connection(
     user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     return service.check_connection(db, user)
+
+
+@router.get("/login")
+def login_status(user: User = Depends(get_current_user)) -> dict[str, Any]:
+    return user_login.status(user)
+
+
+@router.post("/login/start")
+def login_start(
+    body: LoginStart, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Asks Telegram to send a login code to the user's own Telegram app. The user reads it
+    there and types it into `/login/code`; the app never reads it itself."""
+    return user_login.start(
+        db,
+        user,
+        api_id=body.api_id.get_secret_value(),
+        api_hash=body.api_hash.get_secret_value(),
+        phone=body.phone.get_secret_value(),
+    )
+
+
+@router.post("/login/code")
+def login_code(
+    body: LoginCode, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    return user_login.submit_code(db, user, body.code.get_secret_value())
+
+
+@router.post("/login/password")
+def login_password(
+    body: LoginPassword, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """The two-step password is used for this one call and is not stored, logged or returned."""
+    return user_login.submit_password(db, user, body.password.get_secret_value())
+
+
+@router.delete("/login", status_code=204)
+def login_cancel(user: User = Depends(get_current_user)) -> None:
+    user_login.cancel(user)
+
+
+@router.post("/chats/load")
+def load_account_chats(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """User-account reader only: the account's groups and channels (id, title, kind), asked
+    from Telegram now because the user asked. Not stored."""
+    return {"items": service.load_account_chats(db, user)}
 
 
 @router.get("/chats")
