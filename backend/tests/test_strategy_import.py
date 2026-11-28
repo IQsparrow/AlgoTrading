@@ -1,5 +1,6 @@
-"""Strategy import plug point (D106, docs/26): the two importers, the shared source checks, the
-API, and the empty analyser slot. Nothing is ever saved."""
+"""Strategy import plug point (D106, docs/26): the two plain importers, the shared source checks,
+the API, and the analyser slot. The two analysers (D109) are in test_strategy_analysers.py.
+Nothing is ever saved."""
 
 from __future__ import annotations
 
@@ -90,23 +91,25 @@ def _paths(result: dict[str, Any]) -> list[str]:
 
 def test_every_registered_importer_has_samples_and_passes_the_kit(db: Session):
     ids = [d.id for d in registry.descriptors()]
-    assert ids == ["rules_json", "signal_list"]
-    for importer_id in ids:
+    assert ids == ["bot_text", "rules_json", "signal_list", "trade_history"]
+    for importer_id in [i for i in ids if not registry.is_analyser(i)]:
         assert importer_id in SAMPLES, f"add samples for {importer_id} to SAMPLES"
         assert_conforms(registry.get(importer_id), SAMPLES[importer_id], db=db)
 
 
-def test_no_importer_uses_ai_and_the_analyser_slot_is_empty():
-    assert all(not d.uses_ai for d in registry.descriptors())
-    assert registry._ANALYSERS == {}
-    for reserved in registry.RESERVED_ANALYSER_IDS:
-        with pytest.raises(NotFoundError):
-            registry.get(reserved)
+def test_only_the_bot_text_analyser_uses_ai_and_bot_config_is_still_reserved():
+    assert [d.id for d in registry.descriptors() if d.uses_ai] == ["bot_text"]
+    assert sorted(registry._ANALYSERS) == ["bot_text", "trade_history"]
+    assert set(registry._ANALYSERS) < set(registry.RESERVED_ANALYSER_IDS)
+    with pytest.raises(NotFoundError):
+        registry.get("bot_config")
 
 
 def test_reserved_and_duplicate_ids_are_refused():
+    from app.strategy_import.contract import ImporterDescriptor
+
     class Squatter:
-        descriptor = ExampleAnalyser.descriptor  # id "trade_history"
+        descriptor = ImporterDescriptor(id="bot_config", name="x", kinds=("json",), help="x")
 
     with pytest.raises(ValueError, match="reserved"):
         registry.register(Squatter())  # type: ignore[arg-type]
@@ -372,8 +375,14 @@ def test_routes_need_a_login(client: TestClient):
 
 def test_list_importers(client: TestClient, auth_headers):
     body = client.get(f"{API}/importers", headers=auth_headers).json()
-    assert [i["id"] for i in body["items"]] == ["rules_json", "signal_list"]
-    assert body["items"][0]["kinds"] == ["json"] and body["items"][0]["uses_ai"] is False
+    assert [i["id"] for i in body["items"]] == [
+        "bot_text",
+        "rules_json",
+        "signal_list",
+        "trade_history",
+    ]
+    assert body["items"][1]["kinds"] == ["json"] and body["items"][1]["uses_ai"] is False
+    assert body["items"][1]["options"] == []
     assert set(body["items"][0]) == {
         "id",
         "name",
@@ -383,10 +392,11 @@ def test_list_importers(client: TestClient, auth_headers):
         "uses_ai",
         "max_bytes",
         "example",
+        "options",
     }
     assert body["limits"] == {"max_bytes": MAX_SOURCE_BYTES}
     assert body["markets"] == ["india", "forex"]
-    assert body["reserved_ids"] == ["trade_history", "bot_config"]
+    assert body["reserved_ids"] == ["trade_history", "bot_text", "bot_config"]
 
 
 def test_run_returns_a_draft_and_saves_nothing(client: TestClient, auth_headers, db: Session):
@@ -471,7 +481,7 @@ def test_refused_sources_are_422_with_a_reason(client: TestClient, auth_headers,
         assert error["details"]["limit_bytes"] == MAX_SOURCE_BYTES
 
 
-# --- The analyser slot (extension point; nothing is registered in the app) -------------------
+# --- The analyser slot, shown with the smallest analyser that fits it -------------------------
 
 
 @pytest.fixture
@@ -486,15 +496,15 @@ def test_an_analyser_plugs_in_with_no_api_change(
     client: TestClient, auth_headers, user: User, db: Session, analyser: ExampleAnalyser
 ):
     listed = client.get(f"{API}/importers", headers=auth_headers).json()["items"]
-    assert [i["id"] for i in listed] == ["rules_json", "signal_list", "trade_history"]
+    assert "example_analyser" in [i["id"] for i in listed]
     before = table_counts(db)
-    r = _run(client, auth_headers, "trade_history", kind="csv", content="a,b\n1,2\n")
+    r = _run(client, auth_headers, "example_analyser", kind="csv", content="a,b\n1,2\n")
     assert r.status_code == 200, r.text
     assert r.json()["confidence"] == "low" and r.json()["saved"] is False
     assert analyser.seen_user_ids == [user.id]  # it was given the signed-in user
     assert table_counts(db) == before
     too_big = _run(
-        client, auth_headers, "trade_history", kind="csv", content="a" * (MAX_SOURCE_BYTES + 1)
+        client, auth_headers, "example_analyser", kind="csv", content="a" * (MAX_SOURCE_BYTES + 1)
     )
     assert too_big.status_code == 422  # the same limits apply
 

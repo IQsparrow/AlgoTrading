@@ -1,7 +1,8 @@
 """The contract every strategy importer fulfils (D106, docs/26).
 
 An importer turns text from outside the platform into an unsaved strategy rule draft. The text is
-data: it is parsed, never executed. Nothing here saves anything.
+data: it is parsed, never executed. Nothing here saves anything. An analyser (D109) is an importer
+that is also given a context: stored candles and the AI framework.
 """
 
 from __future__ import annotations
@@ -26,6 +27,30 @@ MAX_SOURCE_BYTES = 262_144  # hard ceiling for any importer (UTF-8 bytes)
 SOURCE_PATH = "source"  # error path for a problem with the source as a whole
 
 
+MAX_OPTION_CHARS = 100  # an option value is a short id or a choice, never content
+
+
+@dataclass(frozen=True)
+class OptionSpec:
+    """One named setting an importer needs beside the source (D109), e.g. the instrument to
+    compare against. Values are short strings; `choices`, when given, lists the accepted ones."""
+
+    name: str
+    label: str
+    required: bool = True
+    help: str = ""
+    choices: tuple[str, ...] = ()
+
+    def to_public(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "label": self.label,
+            "required": self.required,
+            "help": self.help,
+            "choices": list(self.choices),
+        }
+
+
 @dataclass(frozen=True)
 class ImporterDescriptor:
     id: str
@@ -36,6 +61,7 @@ class ImporterDescriptor:
     markets: tuple[Market, ...] = ("india", "forex")
     max_bytes: int = MAX_SOURCE_BYTES
     example: str = ""  # a short sample of an accepted source, shown to the user
+    options: tuple[OptionSpec, ...] = ()
 
     def to_public(self) -> dict[str, Any]:
         return {
@@ -47,6 +73,7 @@ class ImporterDescriptor:
             "uses_ai": self.uses_ai,
             "max_bytes": self.max_bytes,
             "example": self.example,
+            "options": [o.to_public() for o in self.options],
         }
 
 
@@ -58,6 +85,7 @@ class ImportSource:
     content: str = field(repr=False)
     filename: str = ""
     market: str = "india"
+    options: dict[str, str] = field(default_factory=dict)  # see ImporterDescriptor.options
 
 
 @dataclass(frozen=True)
@@ -123,7 +151,7 @@ class StrategyImporter(Protocol):
     def run(self, source: ImportSource) -> ImportResult: ...
 
 
-# --- Extension point, not implemented (docs/26 section 7) -----------------------------------
+# --- Analysers (docs/26 section 7) -----------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -136,9 +164,8 @@ class AnalysisContext:
 
 
 class SourceAnalyser(Protocol):
-    """EXTENSION POINT for a later `trade_history` or `bot_config` analyser. No implementation
-    exists. Same source, result, limits and conformance kit as an importer; the one difference
-    is the context. Register with `registry.register_analyser`."""
+    """An importer that also gets a context (`trade_history`, `bot_text`). Same source, result,
+    limits and conformance kit as an importer. Register with `registry.register_analyser`."""
 
     descriptor: ImporterDescriptor
 

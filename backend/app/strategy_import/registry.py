@@ -5,11 +5,11 @@ from __future__ import annotations
 from app.core.errors import NotFoundError
 from app.strategy_import.contract import ImporterDescriptor, SourceAnalyser, StrategyImporter
 
-# Ids kept for the later bot-analysis work (docs/26 section 7). A plain importer cannot take them.
-RESERVED_ANALYSER_IDS: tuple[str, ...] = ("trade_history", "bot_config")
+# Ids only an analyser may take (docs/26 section 7). `bot_config` is not built yet.
+RESERVED_ANALYSER_IDS: tuple[str, ...] = ("trade_history", "bot_text", "bot_config")
 
 _REGISTRY: dict[str, StrategyImporter] = {}
-_ANALYSERS: dict[str, SourceAnalyser] = {}  # the extension slot; empty on purpose
+_ANALYSERS: dict[str, SourceAnalyser] = {}
 _loaded = False
 
 
@@ -23,7 +23,7 @@ def register(importer: StrategyImporter) -> None:
 
 
 def register_analyser(analyser: SourceAnalyser) -> None:
-    """EXTENSION POINT (docs/26 section 7). Nothing calls this yet."""
+    """An analyser is run with a context: the database session and the signed-in user."""
     analyser_id = analyser.descriptor.id
     if analyser_id in _REGISTRY or analyser_id in _ANALYSERS:
         raise ValueError(f"importer {analyser_id} is already registered")
@@ -56,4 +56,9 @@ def _load_builtin() -> None:
     if _loaded:
         return
     _loaded = True
-    from app.strategy_import import rules_json, signal_list  # noqa: F401
+    from app.strategy_import import (  # noqa: F401
+        bot_text,
+        rules_json,
+        signal_list,
+        trade_history,
+    )

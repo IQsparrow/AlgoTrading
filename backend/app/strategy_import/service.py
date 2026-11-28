@@ -11,6 +11,7 @@ from app.strategy_import import registry
 from app.strategy_import.contract import (
     KINDS,
     MARKETS,
+    MAX_OPTION_CHARS,
     MAX_SOURCE_BYTES,
     AnalysisContext,
     ImporterDescriptor,
@@ -35,6 +36,34 @@ def looks_binary(content: str) -> bool:
 
 def _refuse(message: str, reason: str, **details: Any) -> ValidationError:
     return ValidationError(message, details={"reason": reason, **details})
+
+
+def check_options(descriptor: ImporterDescriptor, options: dict[str, str]) -> dict[str, str]:
+    """Only the options the importer declares, as short trimmed text. Blank means not given."""
+    specs = {spec.name: spec for spec in descriptor.options}
+    accepted = sorted(specs)
+    unknown = sorted(set(options) - set(specs))
+    if unknown:
+        raise _refuse(
+            f"{descriptor.name} does not take: {', '.join(unknown)[:200]}",
+            "options",
+            accepted=accepted,
+        )
+    clean = {name: str(value).strip() for name, value in options.items() if str(value).strip()}
+    missing = [name for name, spec in specs.items() if spec.required and name not in clean]
+    if missing:
+        labels = ", ".join(specs[name].label for name in missing)
+        raise _refuse(
+            f"{descriptor.name} needs: {labels}", "options", accepted=accepted, missing=missing
+        )
+    for name, value in clean.items():
+        choices = specs[name].choices
+        if len(value) > MAX_OPTION_CHARS or (choices and value not in choices):
+            wanted = f" must be one of: {', '.join(choices)}" if choices else " is too long"
+            raise _refuse(
+                f"{specs[name].label}{wanted}", "options", accepted=accepted, option=name
+            )
+    return clean
 
 
 def check_source(descriptor: ImporterDescriptor, source: ImportSource) -> ImportSource:
@@ -67,6 +96,7 @@ def check_source(descriptor: ImporterDescriptor, source: ImportSource) -> Import
         content=content,
         filename=source.filename[:MAX_FILENAME_CHARS],
         market=source.market,
+        options=check_options(descriptor, source.options),
     )
 
 

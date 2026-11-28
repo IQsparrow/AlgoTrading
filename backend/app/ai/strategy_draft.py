@@ -81,13 +81,17 @@ Numbers that are money, prices, percentages or constants are written as strings 
 as bare decimals. Indicator params are bare integers."""
 
 
-def system_prompt() -> str:
-    examples = "\n\n".join(
+def examples() -> str:
+    """The built-in templates as worked examples of the format."""
+    return "\n\n".join(
         f"<example name=\"{t['name']}\">\n{t['description']}\n"
         f"{json.dumps(t['dsl_json'], indent=2)}\n</example>"
         for t in list_templates()
         if t["category"] != "signals"  # that one has no real rules, so it is no model to follow
     )
+
+
+def system_prompt() -> str:
     return f"""You help the owner of a personal trading-research platform for the Indian market \
 (NSE equities, index futures and index options) turn a trading idea written in plain words into \
 a strategy document for the platform's rule engine.
@@ -106,7 +110,7 @@ Intraday equity positions are squared off at the end of each day.
 </format>
 
 <examples>
-{examples}
+{examples()}
 </examples>
 
 Guidelines:
@@ -159,13 +163,13 @@ def extract(text: str) -> tuple[Any | None, str, str]:
         return None, notes, f"the <strategy_json> block is not valid JSON: {exc}"
 
 
-def _repair_prompt(problems: list[str]) -> str:
+def _repair_prompt(problems: list[str], keep: str) -> str:
     listed = "\n".join(f"- {p}" for p in problems[:30])
     return (
         "The validator rejected that document:\n"
         f"<errors>\n{listed}\n</errors>\n"
-        "Correct these and send the complete document again in the same two-tag shape. Keep the "
-        "owner's idea; change only what the errors require, and update the notes if an assumption "
+        f"Correct these and send the complete document again in the same two-tag shape. Keep "
+        f"{keep}; change only what the errors require, and update the notes if an assumption "
         "changed."
     )
 
@@ -188,8 +192,18 @@ def draft_strategy(
     if segment is not None and segment not in SEGMENTS:
         raise ValidationError(f"segment must be one of {', '.join(SEGMENTS)}")
 
-    system = system_prompt()
-    messages: list[AIMessage] = [AIMessage("user", _user_prompt(idea, timeframe, segment))]
+    return draft_loop(
+        db, user, system=system_prompt(), prompt=_user_prompt(idea, timeframe, segment)
+    )
+
+
+def draft_loop(
+    db: Session, user: User, *, system: str, prompt: str, keep: str = "the owner's idea"
+) -> dict[str, Any]:
+    """Ask for a document, validate it, and send validator errors back for a limited number of
+    repair turns. Shared by the idea draft and the bot-text analyser (D109). `keep` names what a
+    repair must stay faithful to."""
+    messages: list[AIMessage] = [AIMessage("user", prompt)]
     usage = Usage()
     document: Any | None = None
     notes = ""
@@ -213,7 +227,9 @@ def draft_strategy(
             errors = [{"path": e.path, "message": e.message} for e in result.errors]
         messages.append(AIMessage("assistant", response.text))
         messages.append(
-            AIMessage("user", _repair_prompt([f"{e['path']}: {e['message']}" for e in errors]))
+            AIMessage(
+                "user", _repair_prompt([f"{e['path']}: {e['message']}" for e in errors], keep)
+            )
         )
     return _result(False, document, errors, notes, MAX_ATTEMPTS, usage)
 

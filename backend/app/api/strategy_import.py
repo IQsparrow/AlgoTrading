@@ -1,4 +1,4 @@
-"""Strategy import routes (D106, docs/26): list the importers, run one on a submitted source.
+"""Strategy import routes (D106, D109, docs/26): list the importers, run one on a submitted source.
 
 The result is an unsaved draft. No route here saves a strategy; the user saves through
 POST /strategies and POST /strategies/{id}/versions. The source is not stored or logged.
@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -28,14 +28,15 @@ router = APIRouter(prefix="/strategy-import", tags=["strategy-import"])
 
 
 class RunRequest(BaseModel):
-    """Lengths, kind and market are checked by the service, so a refusal has the usual error
-    shape and says why."""
+    """Lengths, kind, market and options are checked by the service, so a refusal has the usual
+    error shape and says why."""
 
     model_config = ConfigDict(extra="forbid")
     kind: str
     content: str
     filename: str = ""
     market: str = "india"
+    options: dict[str, str] = Field(default_factory=dict, max_length=8)
 
 
 @router.get("/importers")
@@ -59,6 +60,10 @@ def run(
 ) -> dict[str, Any]:
     """A draft only: validated, never saved."""
     source = ImportSource(
-        kind=body.kind, content=body.content, filename=body.filename, market=body.market
+        kind=body.kind,
+        content=body.content,
+        filename=body.filename,
+        market=body.market,
+        options=body.options,
     )
     return service.run_import(importer_id, source, AnalysisContext(db=db, user=user))
