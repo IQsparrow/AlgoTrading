@@ -323,7 +323,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
             ))}
         </div>
       </aside>
-      <StrategyImportDrawer open={importOpen} onClose={() => setImportOpen(false)} onLoad={(dsl) => {
+      <StrategyImportDrawer open={importOpen} onClose={() => setImportOpen(false)} onOpenAiSettings={onOpenAiSettings} onLoad={(dsl) => {
         setDslText(toText(dsl));
         setImported(true);
         setAiDraft(false);

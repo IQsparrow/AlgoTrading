@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../api/client";
 import { listImporters, runImporter, type ImportKind, type ImportMarket, type ImportResult, type ImporterInfo, type ImporterList } from "../api/strategyImport";
+import { aiStop, aiUsageText, analyserConfidence, isAnalyser, optionsBody, optionsMissing, tradeHistorySummary, HYPOTHESIS_WARNING } from "../lib/botAnalysis";
 import { CONFIDENCE, MARKET_LABEL, acceptFor, byteLength, defaultKind, defaultMarket, fileProblem, kindLabel, sizeText, summaryRows } from "../lib/strategyImport";
+import { ImportOptions } from "./ImportOptions";
+import { TradeAnalysis } from "./TradeAnalysis";
 import { Badge } from "./ui/Badge";
 import { Banner } from "./ui/Banner";
 import { Button } from "./ui/Button";
@@ -16,18 +19,21 @@ interface Props {
   onClose: () => void;
   /** Puts the draft in the editor, unsaved. */
   onLoad: (dsl: Record<string, unknown>) => void;
+  /** Opens Settings → AI; the drawer closes first. */
+  onOpenAiSettings?: () => void;
 }
 
 /** Strategy import (B-26): pick an importer, give it text or a small file, review what it made. Nothing here saves. */
-export function StrategyImportDrawer({ open, onClose, onLoad }: Props) {
+export function StrategyImportDrawer({ open, onClose, onLoad, onOpenAiSettings }: Props) {
   return (
     <Drawer open={open} title="Import a strategy" onClose={onClose}>
-      <ImportPanel onLoad={(dsl) => { onLoad(dsl); onClose(); }} />
+      <ImportPanel onLoad={(dsl) => { onLoad(dsl); onClose(); }}
+        onOpenAiSettings={onOpenAiSettings && (() => { onOpenAiSettings(); onClose(); })} />
     </Drawer>
   );
 }
 
-function ImportPanel({ onLoad }: { onLoad: (dsl: Record<string, unknown>) => void }) {
+function ImportPanel({ onLoad, onOpenAiSettings }: { onLoad: (dsl: Record<string, unknown>) => void; onOpenAiSettings?: () => void }) {
   const [list, setList] = useState<ImporterList | null>(null);
   const [loadError, setLoadError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -37,6 +43,7 @@ function ImportPanel({ onLoad }: { onLoad: (dsl: Record<string, unknown>) => voi
   const [text, setText] = useState("");
   const [filename, setFilename] = useState("");
   const [fileError, setFileError] = useState("");
+  const [optionValues, setOptionValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState("");
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -59,6 +66,7 @@ function ImportPanel({ onLoad }: { onLoad: (dsl: Record<string, unknown>) => voi
 
   function pick(importer: ImporterInfo) {
     setImporterId(importer.id);
+    setOptionValues({});
     setKind(defaultKind(importer));
     setMarket(defaultMarket(importer));
     setResult(null);
@@ -69,6 +77,7 @@ function ImportPanel({ onLoad }: { onLoad: (dsl: Record<string, unknown>) => voi
   const importer = list?.items.find((i) => i.id === importerId) ?? null;
   const size = byteLength(text);
   const tooBig = importer !== null && size > importer.max_bytes;
+  const waitingOnOptions = importer !== null && optionsMissing(importer, optionValues);
 
   const readFile = useCallback(async (file: File | undefined) => {
     setFileError("");
@@ -90,7 +99,8 @@ function ImportPanel({ onLoad }: { onLoad: (dsl: Record<string, unknown>) => voi
     setRefusal("");
     setResult(null);
     try {
-      setResult(await runImporter(importer.id, { kind, content: text, ...(filename ? { filename } : {}), market }));
+      const options = optionsBody(importer, optionValues);
+      setResult(await runImporter(importer.id, { kind, content: text, ...(filename ? { filename } : {}), market, ...(options ? { options } : {}) }));
     } catch (err) {
       setRefusal(errorMessage(err));
     } finally {
@@ -125,6 +135,8 @@ function ImportPanel({ onLoad }: { onLoad: (dsl: Record<string, unknown>) => voi
             <SelectField label="Content type" value={kind} onValueChange={(v) => setKind(v as ImportKind)}
               options={importer.kinds.map((k) => ({ value: k, label: kindLabel(k) }))} />
           )}
+          <ImportOptions key={importer.id} importer={importer} values={optionValues} disabled={busy}
+            onChange={(name, value) => setOptionValues((v) => ({ ...v, [name]: value }))} />
           <TextAreaField label="Paste the source" value={text} onValueChange={(v) => { setText(v); setFilename(""); }} rows={8}
             placeholder={importer.example} spellCheck={false}
             hint={`${sizeText(size)} of ${sizeText(importer.max_bytes)}. ${kindLabel(kind)} content.`}
@@ -135,32 +147,57 @@ function ImportPanel({ onLoad }: { onLoad: (dsl: Record<string, unknown>) => voi
             {filename && <span className="ui-field-hint">Read {filename}</span>}
             {fileError && <span className="ui-field-error" role="alert">{fileError}</span>}
           </div>
-          <Button variant="primary" onClick={() => void run()} busy={busy} busyLabel="Reading..." disabled={text.trim() === "" || tooBig}>Run import</Button>
+          <Button variant="primary" onClick={() => void run()} busy={busy} busyLabel={importer.id === "trade_history" ? "Comparing with the bars..." : "Reading..."}
+            disabled={text.trim() === "" || tooBig || waitingOnOptions}>Run import</Button>
         </>
       )}
 
       {refusal && <Banner tone="danger" text={refusal} />}
-      {result && <ImportReview result={result} onLoad={onLoad} />}
+      {result && <ImportReview result={result} onLoad={onLoad} onRetry={() => void run()} onOpenAiSettings={onOpenAiSettings} />}
     </div>
   );
 }
 
-function ImportReview({ result, onLoad }: { result: ImportResult; onLoad: (dsl: Record<string, unknown>) => void }) {
+interface ReviewProps {
+  result: ImportResult;
+  onLoad: (dsl: Record<string, unknown>) => void;
+  onRetry: () => void;
+  onOpenAiSettings?: () => void;
+}
+
+function ImportReview({ result, onLoad, onRetry, onOpenAiSettings }: ReviewProps) {
   const [loaded, setLoaded] = useState(false);
-  const confidence = CONFIDENCE[result.confidence];
-  const rows = summaryRows(result.summary);
+  const analyser = isAnalyser(result.importer_id);
+  const confidence = analyserConfidence(result.importer_id, result.confidence) ?? CONFIDENCE[result.confidence];
+  const rows = analyser ? [] : summaryRows(result.summary);
+  const trades = tradeHistorySummary(result);
+  const stop = aiStop(result);
+  const usage = aiUsageText(result);
+  const noDraft = result.dsl_json === null;
+  // A stopped analyser run explains itself in its first error; it is shown once, as the banner.
+  const reason = analyser && noDraft ? result.errors[0]?.message : undefined;
+  const problems = reason !== undefined ? result.errors.slice(1) : result.errors;
+  const notes = result.notes.filter((n) => n !== stop?.message && !(reason && n.includes(reason)));
+  const stopAction = stop?.settings && onOpenAiSettings ? { label: "Open Settings → AI", onClick: onOpenAiSettings }
+    : stop?.retry ? { label: "Retry", onClick: onRetry } : undefined;
   return (
     <section className="import-review" aria-label="Import result">
+      {analyser && <Banner tone="warn" text={HYPOTHESIS_WARNING} />}
       <p>
         <Badge variant={confidence.variant}>{confidence.label}</Badge>{" "}
-        {result.dsl_json !== null && <Badge variant="status">{result.valid ? "Valid draft" : "Draft has issues"}</Badge>}
+        {!noDraft && <Badge variant="status">{result.valid ? "Valid draft" : "Draft has issues"}</Badge>}
+        {analyser && result.importer_id === "bot_text" && <> <Badge variant="ai">AI commentary</Badge></>}
       </p>
-      {result.dsl_json === null && <Banner tone="info" text="Nothing usable was found in the source, so there is no draft." />}
+      {stop && <Banner tone="warn" text={stop.message} action={stopAction} />}
+      {!stop && reason !== undefined && <Banner tone="info" text={reason} />}
+      {!analyser && noDraft && <Banner tone="info" text="Nothing usable was found in the source, so there is no draft." />}
+      {usage && <p className="ui-field-hint">AI used {usage}.</p>}
+      {trades && <TradeAnalysis summary={trades} />}
 
-      {result.notes.length > 0 && (
+      {notes.length > 0 && (
         <div>
           <h3>What was understood</h3>
-          <ul aria-label="What was understood">{result.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+          <ul aria-label="What was understood">{notes.map((n) => <li key={n}>{n}</li>)}</ul>
         </div>
       )}
       {result.unmapped.length > 0 && (
@@ -169,11 +206,11 @@ function ImportReview({ result, onLoad }: { result: ImportResult; onLoad: (dsl: 
           <ul aria-label="Not carried into the draft">{result.unmapped.map((u) => <li key={u}>{u}</li>)}</ul>
         </div>
       )}
-      {result.errors.length > 0 && (
+      {problems.length > 0 && !stop && (
         <div>
           <h3>Problems</h3>
           <ul aria-label="Import problems">
-            {result.errors.map((e) => <li key={`${e.path}:${e.message}`}>{e.path !== "" && <><code>{e.path}</code> </>}{e.message}</li>)}
+            {problems.map((e) => <li key={`${e.path}:${e.message}`}>{e.path !== "" && <><code>{e.path}</code> </>}{e.message}</li>)}
           </ul>
         </div>
       )}
@@ -183,11 +220,15 @@ function ImportReview({ result, onLoad }: { result: ImportResult; onLoad: (dsl: 
         ]} />
       )}
 
-      <Button variant="primary" disabled={result.dsl_json === null || loaded}
-        onClick={() => { if (result.dsl_json !== null) { onLoad(result.dsl_json); setLoaded(true); } }}>
-        {loaded ? "Loaded into the editor" : "Load into editor"}
-      </Button>
-      <p className="ui-field-hint">Nothing is saved. The draft opens in the editor for you to review.</p>
+      {!(analyser && noDraft) && (
+        <>
+          <Button variant="primary" disabled={noDraft || loaded}
+            onClick={() => { if (result.dsl_json !== null) { onLoad(result.dsl_json); setLoaded(true); } }}>
+            {loaded ? "Loaded into the editor" : "Load into editor"}
+          </Button>
+          <p className="ui-field-hint">Nothing is saved. The draft opens in the editor for you to review.</p>
+        </>
+      )}
     </section>
   );
 }

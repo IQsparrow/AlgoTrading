@@ -81,12 +81,12 @@ Agent for all: `frontend-dev`. Skill: `ui-component`. Read `docs/16_CHART_INTERA
 | ID | Screen | Waits for |
 |---|---|---|
 | B-20 | Connections: add broker, enter keys, test, connect, status | **Ready** — contract below |
-| B-21 | Settings: charges and margin (rate sets) | **Ready** — contract below |
-| B-22 | Signal sources (outside signals) | **Ready** — contract below (manual paper orders wait for A-08) |
-| B-23 | AI assistant panel | **Ready** — contract below |
+| B-21 | Settings: charges and margin (rate sets) | **Done** (`97b4dbe`) — contract below |
+| B-22 | Signal sources (outside signals) | **Done** (`24e1f39`) — contract below |
+| B-23 | AI assistant panel | **Done** (`84c115a`) — contract below |
 | B-24 | Forex workspace — **built by Claude at the owner's request (2026-11-28)**: pairs and chart with bid/ask, calculators, Forex backtest, sidebar group and GLOBAL-SIM badge. Not built: bar replay on the Forex chart; `market_sessions` in the strategy form editor | A-12 API |
-| B-25 | Users and account screen | **Ready** — `GET /auth/me` → `{id,email,role}`; `POST /auth/password` `{current_password,new_password}` → 204; owner only: `GET /users` → `{items:[{id,email,role,is_active,created_at}]}`, `POST /users` `{email,password (≥12 chars),role?}`, `PATCH /users/{id}` `{role?,is_active?,password?}`. Hide owner-only controls (ingest, global kill switch write, test alert, live broker login/logout, Set live, Users) when `role` is `member`; a `403 FORBIDDEN` means owner only |
-| B-26 | Strategies: Import (rule document or signal list → unsaved draft); bot analysers `trade_history` and `bot_text` (D109) add options, an evidence view and a ranked-candidates table | **Ready** — contract below; analyser part of the screen not built |
+| B-25 | Users and account screen | **Done** (`f12a2df`) — `GET /auth/me` → `{id,email,role}`; `POST /auth/password` `{current_password,new_password}` → 204; owner only: `GET /users` → `{items:[{id,email,role,is_active,created_at}]}`, `POST /users` `{email,password (≥12 chars),role?}`, `PATCH /users/{id}` `{role?,is_active?,password?}`. Hide owner-only controls (ingest, global kill switch write, test alert, live broker login/logout, Set live, Users) when `role` is `member`; a `403 FORBIDDEN` means owner only |
+| B-26 | Strategies: Import (rule document or signal list → unsaved draft); bot analysers `trade_history` and `bot_text` (D109) add options, an evidence view and a ranked-candidates table | **Done** — import drawer (`518af30`) and analysers `trade_history` and `bot_text` (options, evidence view, ranked-candidates table, AI consent, Settings → AI link and Retry); contract below |
 | B-28 | Backtests: parameter sweep (grid, in-sample / out-of-sample table) and the premium-source label on option runs | **Ready** — contract below |
 | B-29 | Strategies: partial-exits block and option legs list in the editor (rule document 1.5); Backtests: rows grouped by position, legs shown (D111) | **Ready** — contract below; backtest only |
 
@@ -278,7 +278,7 @@ Screen (Strategies → **Import** button beside "New" and "Draft with AI"; also 
 4. **Load into editor**: enabled when `dsl_json` is not null. It opens the existing strategy editor with the document as an **unsaved draft** labelled "Imported draft — review before saving" (reuse the AI-draft loading path). The user saves with the existing Save version button; if `valid` is false the editor shows the errors and Save stays subject to the normal validation.
 - Never keep the pasted source in `localStorage`. Say on the screen: "The file is read as data. It is never run, and it is not stored."
 
-#### B-26 addition — bot analysers `trade_history` and `bot_text` (D109, `docs/26` section 7; backend done, screen not built)
+#### B-26 addition — bot analysers `trade_history` and `bot_text` (D109, `docs/26` section 7; backend and screen done)
 Two more entries appear in `GET /importers`. Same two routes; the changes are additive.
 
 - **Contract changes.** Each item in `GET /importers` gains `options: [{name, label, required, help, choices:[text]}]` (empty for `rules_json` and `signal_list`). `POST /importers/{id}/run` takes `options?: {name: text}`. New refusal: `422` with `error.details.reason = "options"` (`details.accepted`, and `details.missing:[name]` or `details.option`) when an option is not declared by that importer, a required one is missing, or a value is not in `choices`. `reserved_ids` is now `["trade_history","bot_text","bot_config"]`. `confidence` from an analyser is only ever `medium`, `low` or `none`.

@@ -10,6 +10,8 @@ interface Props {
   selected: Instrument | null;
   onSelect: (instrument: Instrument) => void;
   disabled?: boolean;
+  /** When set and nothing is selected, the list starts on this entry instead of silently showing the first symbol. */
+  placeholder?: string;
 }
 
 function optionLabel(i: Instrument): string {
@@ -19,7 +21,7 @@ function optionLabel(i: Instrument): string {
 }
 
 /** Search-based instrument picker (D44). The list is the search result, not the first 200 symbols. */
-export function InstrumentPicker({ label = "Instrument", selected, onSelect, disabled = false }: Props) {
+export function InstrumentPicker({ label = "Instrument", selected, onSelect, disabled = false, placeholder }: Props) {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Instrument[]>([]);
   const [error, setError] = useState("");
@@ -71,6 +73,7 @@ export function InstrumentPicker({ label = "Instrument", selected, onSelect, dis
         }}
       >
         {options.length === 0 && <option value="">(no matches)</option>}
+        {options.length > 0 && placeholder && !selected && <option value="" disabled>{placeholder}</option>}
         {options.map((i) => (
           <option key={i.id} value={i.id}>
             {optionLabel(i)}
