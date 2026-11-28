@@ -35,7 +35,7 @@ describe("navigation groups", () => {
       ["Chart", "Option chain"],
       ["Strategies", "Backtests"],
       ["Deployments", "Signals", "Journal", "Daily summary"],
-      ["Pairs and chart", "Calculators", "Forex backtest"],
+      ["Pairs and chart", "Calculators", "Forex backtest", "MT5"],
       ["Connections", "Charges and margin", "AI", "Alerts", "Users", "Account"],
     ]);
   });
@@ -46,7 +46,7 @@ describe("navigation groups", () => {
     expect(visibleItems(null).some((i) => i.id === "users")).toBe(false);
   });
 
-  it("marks only the Forex screens as Forex views", () => {
+  it("marks only the Forex simulation screens as Forex views; MT5 is in the group but not a simulation", () => {
     expect(NAV_ITEMS.filter((i) => isForexView(i.id)).map((i) => i.id)).toEqual(["fx-chart", "fx-tools", "fx-backtest"]);
   });
 

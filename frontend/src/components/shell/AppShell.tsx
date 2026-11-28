@@ -29,6 +29,7 @@ import { FxBacktestScreen } from "../fx/FxBacktestScreen";
 import { FxChartScreen } from "../fx/FxChartScreen";
 import { FxToolsScreen } from "../fx/FxToolsScreen";
 import { JournalScreen } from "../JournalScreen";
+import { Mt5Screen } from "../Mt5Screen";
 import { MarketCalendar } from "../MarketCalendar";
 import { OptionChain } from "../OptionChain";
 import { PaperPanel } from "../PaperPanel";
@@ -115,6 +116,8 @@ function Screen({
       return <FxToolsScreen />;
     case "fx-backtest":
       return <FxBacktestScreen />;
+    case "mt5":
+      return <Mt5Screen />;
     case "connections":
       return <Connections role={role} />;
     case "alerts":

@@ -2001,3 +2001,23 @@ body {
 .tg-excerpt { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ui-drawer .tg-rules label.rates-check { flex-direction: row; align-items: center; gap: 8px; margin-top: 0; min-height: 40px; font-size: 14px; color: var(--text); }
 .ui-drawer .tg-rules label.rates-check input { flex: none; width: 18px; height: 18px; min-height: 0; }
+
+/* MT5-01 MT5 connections */
+.mt5-page { gap: 16px; padding: 16px; }
+.mt5-page h2 .badge { margin-left: 8px; vertical-align: middle; }
+.mt5-new { display: grid; grid-template-columns: minmax(0, 360px) auto; gap: 12px; align-items: end; justify-content: start; }
+.mt5-new > button { justify-self: start; }
+.mt5-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: start; }
+.mt5-card { display: grid; gap: 12px; min-width: 0; }
+.mt5-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.mt5-card-head h3 { margin: 0; overflow-wrap: anywhere; }
+.mt5-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.mt5-facts { display: grid; gap: 6px; margin: 0; }
+.mt5-facts > div { display: grid; grid-template-columns: minmax(96px, 120px) minmax(0, 1fr); gap: 8px; }
+.mt5-facts dt { color: var(--text-2); }
+.mt5-facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.mt5-orders { margin: 0; }
+.mt5-howto ol { margin: 8px 0; padding-left: 20px; display: grid; gap: 6px; }
+.mt5-token { display: grid; gap: 12px; min-width: 0; }
+.mt5-token-value { display: block; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-family: var(--font-mono); overflow-wrap: anywhere; user-select: all; }
+@media (max-width: 560px) { .mt5-new { grid-template-columns: minmax(0, 1fr); } .mt5-facts > div { grid-template-columns: minmax(0, 1fr); gap: 0; } }

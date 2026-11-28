@@ -126,7 +126,7 @@ old. `orders_allowed` is always false in step 0.
 
 ## 8. Owner steps for step 0
 
-1. In the app: create an MT5 connection (API now; a screen comes with step 1) and copy the token.
+1. In the app: Forex → MT5 → New connection (screen MT5-01), and copy the token.
 2. On the Mac: find its address on the network shared with the Windows PC, set
    `BACKEND_BIND_ADDR=<that address>` in `.env`, run `make up`.
 3. On the Windows PC: copy `mt5/AlgoBridge.mq5` into the terminal's `MQL5/Experts` folder, open
