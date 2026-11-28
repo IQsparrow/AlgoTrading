@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiRequest, statusMessage } from "./client";
+import { ApiError, apiRequest, statusMessage, validationText } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -19,5 +19,15 @@ describe("error wording", () => {
     const err = await apiRequest("/y").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).message).toBe("The server had a problem. Try again in a moment.");
+  });
+
+  it("turns a request-shape refusal into one readable line", async () => {
+    const detail = [{ loc: ["body", "rules"], msg: "Value error, add at least one keyword" }, { msg: "at most 20 words" }, { msg: "at most 20 words" }];
+    expect(validationText({ detail })).toBe("add at least one keyword at most 20 words");
+    expect(validationText({ detail: "Not Found" })).toBeNull();
+    expect(validationText({ detail: [{ loc: [] }] })).toBeNull();
+    expect(validationText(null)).toBeNull();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: false, status: 422, json: () => Promise.resolve({ detail }) }));
+    await expect(apiRequest("/z")).rejects.toMatchObject({ code: "VALIDATION_ERROR", message: "add at least one keyword at most 20 words" });
   });
 });

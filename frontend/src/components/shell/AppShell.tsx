@@ -32,7 +32,7 @@ import { MarketCalendar } from "../MarketCalendar";
 import { OptionChain } from "../OptionChain";
 import { PaperPanel } from "../PaperPanel";
 import { RatesScreen } from "../RatesScreen";
-import { SignalsScreen } from "../SignalsScreen";
+import { SignalsPage } from "../SignalsPage";
 import { StrategyStudio } from "../StrategyStudio";
 import { UsersScreen } from "../UsersScreen";
 import { TradingScreen } from "../TradingScreen";
@@ -89,7 +89,7 @@ function Screen({
     case "journal":
       return <JournalScreen />;
     case "signals":
-      return <SignalsScreen onOpen={onOpen} />;
+      return <SignalsPage onOpen={onOpen} />;
     case "users":
       return <UsersScreen role={role} meId={user?.id ?? null} />;
     case "account":

@@ -1,0 +1,368 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { getAiUsage } from "../../api/ai";
+import { errorMessage } from "../../api/client";
+import { listAccounts, listDeployments } from "../../api/paper";
+import {
+  checkTelegramConnection, createTelegramLink, deleteTelegramConnection, deleteTelegramLink, getTelegramStatus, listTelegramChats, listTelegramLinks,
+  listTelegramMessages, listTelegramReaders, saveTelegramConnection, updateTelegramLink,
+  type TelegramChat, type TelegramLink, type TelegramMessage, type TelegramReader, type TelegramRules, type TelegramStatus,
+} from "../../api/telegram";
+import { enumLabel, formatIstTime } from "../../lib/format";
+import { describeInstrument } from "../../lib/paper";
+import { isOutsideSignal } from "../../lib/signals";
+import {
+  DELETE_CONNECTION_NOTE, EMPTY_RULES, PAPER_NOTE, connectionProblem, outcomeBadge, outcomeLabel, parseChatId, readerStatus, rulesProblem, sameRules,
+} from "../../lib/telegram";
+import { Badge } from "../ui/Badge";
+import { Banner } from "../ui/Banner";
+import { Button } from "../ui/Button";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { DataTable } from "../ui/DataTable";
+import { Drawer } from "../ui/Drawer";
+import { FormField } from "../ui/FormField";
+import { SelectField } from "../ui/SelectField";
+import { StatusPill } from "../ui/StatusPill";
+import { Toast } from "../ui/Toast";
+import { RulesEditor } from "./RulesEditor";
+
+const POLL_MS = 10_000;
+const TYPE_ID = "__type__";
+
+interface DeploymentOption {
+  id: string;
+  label: string;
+}
+
+type Editing = { kind: "new" } | { kind: "edit"; link: TelegramLink };
+
+/** Signals → Telegram (B-27): connect a bot, link chats to outside-signal paper deployments, edit rules, read the log. */
+export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void }) {
+  const [status, setStatus] = useState<TelegramStatus | null>(null);
+  const [statusFailed, setStatusFailed] = useState(false);
+  const [reader, setReader] = useState<TelegramReader | null>(null);
+  const [links, setLinks] = useState<TelegramLink[] | null>(null);
+  const [chats, setChats] = useState<TelegramChat[]>([]);
+  const [deployments, setDeployments] = useState<DeploymentOption[] | null>(null);
+  const [aiConfigured, setAiConfigured] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<{ message: string; tone: "success" | "error" } | null>(null);
+  const [replacing, setReplacing] = useState(false);
+  const [fieldKey, setFieldKey] = useState(0);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState("");
+  const [deletingConnection, setDeletingConnection] = useState(false);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [deletingLink, setDeletingLink] = useState<TelegramLink | null>(null);
+  const [logLinkId, setLogLinkId] = useState("");
+  const [messages, setMessages] = useState<TelegramMessage[] | null>(null);
+  const [logError, setLogError] = useState("");
+
+  const connection = status?.connection ?? null;
+
+  const loadStatus = useCallback(async () => {
+    try {
+      setStatus(await getTelegramStatus());
+      setStatusFailed(false);
+    } catch {
+      setStatusFailed(true);
+    }
+  }, []);
+
+  const loadLinks = useCallback(async () => {
+    try {
+      const [linkBody, chatBody] = await Promise.all([listTelegramLinks(), listTelegramChats()]);
+      setLinks(linkBody.items);
+      setChats(chatBody.items);
+      setError("");
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadStatus();
+    void loadLinks();
+    listTelegramReaders().then((body) => setReader(body.items[0] ?? null)).catch((err: unknown) => setError(errorMessage(err)));
+    getAiUsage().then((usage) => setAiConfigured(usage.configured)).catch(() => setAiConfigured(false));
+    listAccounts()
+      .then(async (accounts) => {
+        const lists = await Promise.all(accounts.map(async (a) => (await listDeployments(a.id)).map((d) => ({ a, d }))));
+        setDeployments(lists.flat().filter(({ d }) => isOutsideSignal(d)).map(({ a, d }) => ({
+          id: d.id, label: `${a.name} · ${describeInstrument(d.instrument, "Instrument unavailable")} · ${d.mode === "paper-live" ? "Live paper" : "Paper"}`,
+        })));
+      })
+      .catch(() => setDeployments([]));
+    const timer = window.setInterval(() => void loadStatus(), POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [loadStatus, loadLinks]);
+
+  // The message log of the chosen link, refreshed while it is open.
+  useEffect(() => {
+    if (logLinkId === "") return;
+    let active = true;
+    setMessages(null);
+    setLogError("");
+    const load = () =>
+      listTelegramMessages(logLinkId)
+        .then((body) => { if (active) { setMessages(body.items); setLogError(""); } })
+        .catch((err: unknown) => { if (active) setLogError(errorMessage(err)); });
+    void load();
+    const timer = window.setInterval(() => void load(), POLL_MS);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [logLinkId]);
+
+  const deploymentName = useMemo(() => new Map((deployments ?? []).map((d) => [d.id, d.label])), [deployments]);
+
+  async function act(work: () => Promise<unknown>, done: string, after?: () => void) {
+    setBusy(true);
+    try {
+      await work();
+      after?.();
+      setToast({ message: done, tone: "success" });
+      await Promise.all([loadStatus(), loadLinks()]);
+    } catch (err) {
+      after?.();
+      setToast({ message: errorMessage(err), tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveConnection(event: FormEvent) {
+    event.preventDefault();
+    if (reader === null) return;
+    const missing = reader.fields.find((f) => f.required && (values[f.name] ?? "").trim() === "");
+    if (missing) {
+      setFormError(`${missing.label} is required.`);
+      return;
+    }
+    setFormError("");
+    setBusy(true);
+    try {
+      await saveTelegramConnection(reader.id, Object.fromEntries(reader.fields.map((f) => [f.name, (values[f.name] ?? "").trim()])));
+      setToast({ message: "Token saved.", tone: "success" });
+      setReplacing(false);
+      await loadStatus();
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      // The token is never kept after the request: clear the state and remount the field.
+      setValues({});
+      setFieldKey((n) => n + 1);
+      setBusy(false);
+    }
+  }
+
+  async function check() {
+    setBusy(true);
+    try {
+      const result = await checkTelegramConnection();
+      setToast({ message: result.ok ? `Telegram answered: ${result.account_name || "bot"}.` : result.message, tone: result.ok ? "success" : "error" });
+      await loadStatus();
+    } catch (err) {
+      setToast({ message: errorMessage(err), tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const strip = readerStatus(status, statusFailed, formatIstTime);
+  const problem = connectionProblem(connection);
+  const showForm = reader !== null && (connection === null || replacing);
+  const logLink = links?.find((l) => l.id === logLinkId) ?? null;
+
+  return (
+    <div className="signals-page tg-page">
+      <div className="deployment-page-head">
+        <div>
+          <h2>Telegram signals <Badge variant="paper">PAPER</Badge></h2>
+          <p className="ui-field-hint">{PAPER_NOTE}</p>
+        </div>
+        <StatusPill tone={strip.tone}>{strip.text}</StatusPill>
+      </div>
+
+      {status !== null && !status.enabled && (
+        <Banner tone="info" text="The reader is off, so no messages arrive. The owner sets TELEGRAM_READER_ENABLED=true in .env and restarts the backend. You can still connect, link chats and test rules." />
+      )}
+      {problem !== null && <Banner tone="danger" text={problem} />}
+      {error !== "" && <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => void loadLinks() }} />}
+
+      <section className="tg-card" aria-label="Connect">
+        <h3>Connect a bot</h3>
+        {reader !== null && <p className="ui-field-hint">{reader.reads} {reader.notes}</p>}
+        <p className="ui-field-hint">Owner steps for creating the bot are in docs/27_TELEGRAM_SIGNALS.md, section 8.</p>
+        {connection !== null && !replacing && (
+          <div className="tg-row">
+            <span><Badge variant="reviewed">Token saved</Badge> {connection.account_name || connection.reader_name}</span>
+            <span className="connections-actions">
+              <Button onClick={() => void check()} disabled={busy}>Check</Button>
+              <Button onClick={() => setReplacing(true)} disabled={busy}>Replace token</Button>
+              <Button variant="danger" onClick={() => setDeletingConnection(true)} disabled={busy}>Delete connection</Button>
+            </span>
+          </div>
+        )}
+        {showForm && reader !== null && (
+          <form className="tg-form" onSubmit={(e) => void saveConnection(e)} noValidate aria-label="Telegram connection">
+            {reader.fields.map((f) => f.secret
+              ? <FormField key={`${f.name}-${fieldKey}`} secret label={f.label} hint={f.help} onValueChange={(v) => setValues((all) => ({ ...all, [f.name]: v }))} />
+              : <FormField key={`${f.name}-${fieldKey}`} label={f.label} hint={f.help} value={values[f.name] ?? ""} onValueChange={(v) => setValues((all) => ({ ...all, [f.name]: v }))} />)}
+            {formError !== "" && <p className="ui-field-error" role="alert">{formError}</p>}
+            <div className="connections-actions">
+              <Button type="submit" variant="primary" busy={busy} busyLabel="Saving...">Save token</Button>
+              {replacing && <Button onClick={() => { setReplacing(false); setValues({}); setFieldKey((n) => n + 1); setFormError(""); }} disabled={busy}>Cancel</Button>}
+            </div>
+          </form>
+        )}
+      </section>
+
+      <section className="tg-card" aria-label="Links">
+        <div className="tg-row">
+          <h3>Linked chats</h3>
+          <Button variant="primary" onClick={() => setEditing({ kind: "new" })} disabled={connection === null || busy}
+            title={connection === null ? "Connect a bot first" : undefined}>Link a chat</Button>
+        </div>
+        {connection === null && <p className="ui-field-hint">Connect a bot first, then link a chat to an outside-signal paper deployment.</p>}
+        <DataTable label="Telegram links" dense rows={links ?? []} rowKey={(l) => l.id} loading={links === null && error === ""}
+          emptyMessage="No chats linked yet." columns={[
+            { key: "chat", label: "Chat", render: (l: TelegramLink) => <>{l.chat_title || String(l.chat_id)}{l.label ? <span className="ui-field-hint"> · {l.label}</span> : null}</> },
+            { key: "deployment", label: "Deployment", render: (l) => deploymentName.get(l.deployment_id) ?? "Deployment unavailable" },
+            { key: "enabled", label: "Enabled", render: (l) => (
+              <input type="checkbox" role="switch" aria-label={`Enabled ${l.chat_title || l.chat_id}`} checked={l.enabled} disabled={busy}
+                onChange={(e) => void act(() => updateTelegramLink(l.id, { enabled: e.target.checked }), e.target.checked ? "Link enabled." : "Link disabled.")} />
+            ) },
+            { key: "note", label: "Note", render: (l) => (l.status_note ? <Badge variant="review">{l.status_note}</Badge> : "--") },
+            { key: "actions", label: "Actions", render: (l) => (
+              <span className="connections-actions">
+                <Button onClick={() => setEditing({ kind: "edit", link: l })} disabled={busy}>Rules</Button>
+                <Button onClick={() => setLogLinkId(l.id)} aria-pressed={logLinkId === l.id}>Log</Button>
+                <Button variant="danger" onClick={() => setDeletingLink(l)} disabled={busy}>Delete</Button>
+              </span>
+            ) },
+          ]} />
+      </section>
+
+      {logLink !== null && (
+        <section className="tg-card" aria-label="Message log">
+          <div className="tg-row">
+            <h3>Message log · {logLink.chat_title || logLink.chat_id}</h3>
+            <Button onClick={() => setLogLinkId("")}>Close log</Button>
+          </div>
+          <p className="ui-field-hint">Refreshes every 10 seconds. Times are IST. Message text is shown as plain text.</p>
+          {logError !== "" && <Banner tone="danger" text={logError} />}
+          <DataTable label="Telegram messages" dense rows={messages ?? []} rowKey={(m) => m.id} loading={messages === null && logError === ""}
+            emptyMessage="No messages read for this link yet." columns={[
+              { key: "time", label: "Read", render: (m: TelegramMessage) => formatIstTime(m.read_at) },
+              { key: "excerpt", label: "Message", render: (m) => <span className="tg-excerpt">{m.excerpt || "--"}</span> },
+              { key: "outcome", label: "Outcome", render: (m) => <Badge variant={outcomeBadge(m.outcome)}>{outcomeLabel(m.outcome)}</Badge> },
+              { key: "action", label: "Action", render: (m) => (m.action ? enumLabel(m.action) : "--") },
+              { key: "detail", label: "Detail", render: (m) => m.detail || "--" },
+              { key: "signal", label: "Signal", render: (m) => (m.signal_id === null ? "--" : onShowSignals ? <Button variant="ghost" onClick={onShowSignals}>View in Send signals</Button> : "Created") },
+            ]} />
+        </section>
+      )}
+
+      <Drawer open={editing !== null} title={editing?.kind === "edit" ? "Edit rules" : "Link a chat"} onClose={() => setEditing(null)}>
+        {editing !== null && (
+          <LinkForm key={editing.kind === "edit" ? editing.link.id : "new"} editing={editing} chats={chats} deployments={deployments ?? []} aiConfigured={aiConfigured}
+            onCancel={() => setEditing(null)}
+            onSaved={async (message) => {
+              setEditing(null);
+              setToast({ message, tone: "success" });
+              await Promise.all([loadStatus(), loadLinks()]);
+            }} />
+        )}
+      </Drawer>
+
+      <ConfirmDialog open={deletingConnection} title="Delete the Telegram connection" consequence={DELETE_CONNECTION_NOTE} confirmLabel="Delete connection" busy={busy}
+        onClose={() => setDeletingConnection(false)}
+        onConfirm={() => void act(() => deleteTelegramConnection(), "Connection deleted.", () => { setDeletingConnection(false); setLogLinkId(""); })} />
+      <ConfirmDialog open={deletingLink !== null} title="Delete link" confirmLabel="Delete link" busy={busy}
+        consequence={`Stop reading ${deletingLink?.chat_title || deletingLink?.chat_id || "this chat"} for this deployment? Its message log is deleted too.`}
+        onClose={() => setDeletingLink(null)}
+        onConfirm={() => deletingLink && void act(() => deleteTelegramLink(deletingLink.id), "Link deleted.", () => { if (logLinkId === deletingLink.id) setLogLinkId(""); setDeletingLink(null); })} />
+      {toast && <Toast message={toast.message} tone={toast.tone} onDismiss={() => setToast(null)} />}
+    </div>
+  );
+}
+
+interface LinkFormProps {
+  editing: Editing;
+  chats: TelegramChat[];
+  deployments: DeploymentOption[];
+  aiConfigured: boolean;
+  onCancel: () => void;
+  onSaved: (message: string) => Promise<void>;
+}
+
+/** Create a link (chat, deployment, rules) or edit an existing link's label and rules. */
+function LinkForm({ editing, chats, deployments, aiConfigured, onCancel, onSaved }: LinkFormProps) {
+  const link = editing.kind === "edit" ? editing.link : null;
+  const [chatChoice, setChatChoice] = useState(chats[0] ? String(chats[0].chat_id) : TYPE_ID);
+  const [chatId, setChatId] = useState("");
+  const [deploymentId, setDeploymentId] = useState(deployments[0]?.id ?? "");
+  const [label, setLabel] = useState(link?.label ?? "");
+  const [rules, setRules] = useState<TelegramRules>(link?.rules ?? EMPTY_RULES);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const problem = rulesProblem(rules);
+    if (problem !== null) {
+      setError(problem);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      if (link !== null) {
+        await updateTelegramLink(link.id, { label: label.trim(), ...(sameRules(rules, link.rules) ? {} : { rules }) });
+        await onSaved("Rules saved.");
+        return;
+      }
+      const chosen = chatChoice === TYPE_ID ? parseChatId(chatId) : Number(chatChoice);
+      if (chosen === null) {
+        setError("Enter the chat id as a whole number, for example -1001234567890.");
+        return;
+      }
+      if (deploymentId === "") {
+        setError("Choose an outside-signal paper deployment.");
+        return;
+      }
+      await createTelegramLink({ chat_id: chosen, deployment_id: deploymentId, rules, enabled: false, ...(label.trim() ? { label: label.trim() } : {}) });
+      await onSaved("Chat linked. It is disabled until you enable it.");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="tg-form" onSubmit={(e) => void submit(e)} noValidate aria-label="Link settings">
+      {link !== null ? (
+        <p className="ui-field-hint">Chat {link.chat_title || link.chat_id}. The chat and deployment cannot change: delete the link and create it again.</p>
+      ) : (
+        <>
+          <SelectField label="Chat" value={chatChoice} onValueChange={setChatChoice} hint="Chats appear here after the bot has seen a message in them."
+            options={[...chats.map((c) => ({ value: String(c.chat_id), label: `${c.title || c.chat_id} · ${c.kind}` })), { value: TYPE_ID, label: "Type a chat id" }]} />
+          {chatChoice === TYPE_ID && <FormField label="Chat id" value={chatId} onValueChange={setChatId} inputMode="numeric" hint="Groups and channels have a negative id." />}
+          {deployments.length === 0 ? (
+            <Banner tone="info" text="You have no outside-signal paper deployment. Create one under Run → Deployments with the signal source set to outside signals." />
+          ) : (
+            <SelectField label="Deployment" value={deploymentId} onValueChange={setDeploymentId} hint="Only outside-signal paper deployments are offered."
+              options={deployments.map((d) => ({ value: d.id, label: d.label }))} />
+          )}
+        </>
+      )}
+      <FormField label="Label" value={label} onValueChange={setLabel} maxLength={60} hint="Optional name for this link" />
+      <RulesEditor rules={rules} onChange={setRules} aiConfigured={aiConfigured} disabled={busy} />
+      {error !== "" && <p className="ui-field-error" role="alert">{error}</p>}
+      <div className="connections-actions">
+        <Button type="submit" variant="primary" busy={busy} busyLabel="Saving..." disabled={link === null && deployments.length === 0}>{link !== null ? "Save rules" : "Link chat"}</Button>
+        <Button onClick={onCancel} disabled={busy}>Cancel</Button>
+      </div>
+    </form>
+  );
+}

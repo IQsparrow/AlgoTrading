@@ -55,12 +55,24 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     clearToken();
     window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
   }
+  const validation = validationText(payload);
   throw new ApiError(
     res.status,
-    body?.error?.code ?? "HTTP_ERROR",
-    body?.error?.message ?? statusMessage(res.status),
+    body?.error?.code ?? (validation !== null ? "VALIDATION_ERROR" : "HTTP_ERROR"),
+    body?.error?.message ?? validation ?? statusMessage(res.status),
     body?.error?.details,
   );
+}
+
+/** A request-shape refusal lists its problems under `detail`; join the first few as one line. */
+export function validationText(payload: unknown): string | null {
+  const detail = (payload as { detail?: unknown } | null)?.detail;
+  if (!Array.isArray(detail)) return null;
+  const lines = detail
+    .map((item) => (item as { msg?: unknown } | null)?.msg)
+    .filter((msg): msg is string => typeof msg === "string" && msg.trim() !== "")
+    .map((msg) => msg.replace(/^Value error, /, ""));
+  return lines.length > 0 ? [...new Set(lines)].slice(0, 3).join(" ") : null;
 }
 
 /** What a reader sees when the server sent no message of its own; never the bare status number. */
