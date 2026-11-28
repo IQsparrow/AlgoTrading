@@ -18,6 +18,12 @@ export interface TelegramReader {
   interactive_login: boolean;
   docs_url: string | null;
   notes: string;
+  /** The user-account reader (D110) adds these; the bot reader may leave them out. */
+  linked_chats_only?: boolean;
+  max_linked_chats?: number;
+  min_poll_seconds?: number;
+  /** Shown word for word before the login. */
+  warning?: string;
 }
 
 export type ConnectionState = "ok" | "unauthorized" | "conflict" | "unreadable" | "error";
@@ -38,6 +44,29 @@ export interface TelegramConnection {
   retry_at: string | null;
   created_at: string;
   updated_at: string;
+  interactive_login?: boolean;
+  /** false when the owner switched the account reader off. */
+  reader_enabled?: boolean;
+}
+
+/** Where the user's half-finished login stands. Never holds a value the user typed. */
+export interface TelegramLogin {
+  enabled: boolean;
+  pending: boolean;
+  step: "code" | "password" | "done" | null;
+  expires_in_seconds: number;
+  tries_left: number;
+  next_code_request_in_seconds: number;
+}
+
+export type TelegramLoginResult = TelegramLogin & { connection?: TelegramConnection };
+
+/** A group or channel of the user's own account; private chats are never listed. */
+export interface TelegramAccountChat {
+  chat_id: number;
+  title: string;
+  kind: string;
+  linked: boolean;
 }
 
 export interface TelegramStatus {
@@ -48,6 +77,9 @@ export interface TelegramStatus {
   connection: TelegramConnection | null;
   links: { total: number; enabled: number };
   log_retention: { days: number; rows: number };
+  user_reader_enabled?: boolean;
+  user_poll_seconds?: number;
+  login?: TelegramLogin;
 }
 
 export interface TelegramChat {
@@ -133,3 +165,15 @@ export const listTelegramMessages = (linkId: string, limit = 100): Promise<{ ite
 /** A dry run: nothing is created. */
 export const testTelegramParse = (body: { text: string; rules: TelegramRules; edited?: boolean; forwarded?: boolean }): Promise<ParseTest> =>
   apiRequest(`${BASE}/parse-test`, json("POST", body));
+
+export const getTelegramLogin = (): Promise<TelegramLogin> => apiRequest(`${BASE}/login`);
+
+/** The three values are sent once and never kept by the app. */
+export const startTelegramLogin = (body: { api_id: string; api_hash: string; phone: string }): Promise<TelegramLoginResult> =>
+  apiRequest(`${BASE}/login/start`, json("POST", body));
+export const submitTelegramLoginCode = (code: string): Promise<TelegramLoginResult> => apiRequest(`${BASE}/login/code`, json("POST", { code }));
+export const submitTelegramLoginPassword = (password: string): Promise<TelegramLoginResult> => apiRequest(`${BASE}/login/password`, json("POST", { password }));
+export const cancelTelegramLogin = (): Promise<null> => apiRequest(`${BASE}/login`, json("DELETE"));
+
+/** Asks Telegram now, on request only. Nothing is stored. */
+export const loadTelegramAccountChats = (): Promise<{ items: TelegramAccountChat[] }> => apiRequest(`${BASE}/chats/load`, json("POST"));

@@ -329,7 +329,7 @@ Screen (Signals → new **Telegram** tab or section, `docs/25` components):
 5. **Message log** per link: time (IST), excerpt, outcome badge, action, detail, and a link to the signal in the deployment's signal list when `signal_id` is set. Poll every 10 s while open.
 - `excerpt`, `chat_title`, `detail` and `last_error` are outside text: render as plain text only, never as HTML, Markdown or a link. Never keep the token in `localStorage` or in component state after Save. Keep the PAPER badge on the screen.
 
-#### B-27 addition — user-account reader (D110, `docs/27` section 9; backend done, screen not built)
+#### B-27 addition — user-account reader (D110, `docs/27` section 9; backend and screen done: B-27b)
 A second reader, `user_account`, reads channels the user only follows by logging in as the user's own Telegram account. It appears in `GET /readers` only when the owner sets `TELEGRAM_USER_READER_ENABLED=true` (off by default, separate from `TELEGRAM_READER_ENABLED`). Additive changes to the contract above:
 
 - `GET /readers` items gain `linked_chats_only`, `max_linked_chats`, `min_poll_seconds`, `warning`. For `user_account`: `interactive_login:true`, fields `api_id`, `api_hash`, `phone`. `PUT /connection` with `reader_id:"user_account"` is `422`: this reader is connected only by the login steps.

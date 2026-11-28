@@ -4,8 +4,8 @@ import { errorMessage } from "../../api/client";
 import { listAccounts, listDeployments } from "../../api/paper";
 import {
   checkTelegramConnection, createTelegramLink, deleteTelegramConnection, deleteTelegramLink, getTelegramStatus, listTelegramChats, listTelegramLinks,
-  listTelegramMessages, listTelegramReaders, saveTelegramConnection, updateTelegramLink,
-  type TelegramChat, type TelegramLink, type TelegramMessage, type TelegramReader, type TelegramRules, type TelegramStatus,
+  listTelegramMessages, listTelegramReaders, loadTelegramAccountChats, saveTelegramConnection, updateTelegramLink,
+  type TelegramAccountChat, type TelegramChat, type TelegramLink, type TelegramMessage, type TelegramReader, type TelegramRules, type TelegramStatus,
 } from "../../api/telegram";
 import { enumLabel, formatIstTime } from "../../lib/format";
 import { describeInstrument } from "../../lib/paper";
@@ -13,6 +13,11 @@ import { isOutsideSignal } from "../../lib/signals";
 import {
   DELETE_CONNECTION_NOTE, EMPTY_RULES, PAPER_NOTE, connectionProblem, outcomeBadge, outcomeLabel, parseChatId, readerStatus, rulesProblem, sameRules,
 } from "../../lib/telegram";
+import {
+  CHATS_NOTE, DELETE_ACCOUNT_CONNECTION_NOTE, OFF_BY_OWNER, accountConnectionProblem, accountReaderOf, botReaderOf, formatCountdown, isAccountConnection, waitSeconds,
+} from "../../lib/telegramLogin";
+import { useCountdown } from "../../lib/useCountdown";
+import { AccountLogin } from "./AccountLogin";
 import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -39,7 +44,8 @@ type Editing = { kind: "new" } | { kind: "edit"; link: TelegramLink } | { kind: 
 export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void }) {
   const [status, setStatus] = useState<TelegramStatus | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
-  const [reader, setReader] = useState<TelegramReader | null>(null);
+  const [readers, setReaders] = useState<TelegramReader[]>([]);
+  const [readerId, setReaderId] = useState("");
   const [links, setLinks] = useState<TelegramLink[] | null>(null);
   const [chats, setChats] = useState<TelegramChat[]>([]);
   const [deployments, setDeployments] = useState<DeploymentOption[] | null>(null);
@@ -59,6 +65,11 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
   const [logError, setLogError] = useState("");
 
   const connection = status?.connection ?? null;
+  const accountReader = accountReaderOf(readers);
+  const botReader = botReaderOf(readers) ?? (accountReader === null ? readers[0] ?? null : null);
+  // The bot reader stays the default; the account reader is offered only when the API lists it.
+  const reader = readers.find((r) => r.id === readerId) ?? botReader ?? accountReader;
+  const accountConnection = isAccountConnection(connection);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -83,7 +94,7 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
   useEffect(() => {
     void loadStatus();
     void loadLinks();
-    listTelegramReaders().then((body) => setReader(body.items[0] ?? null)).catch((err: unknown) => setError(errorMessage(err)));
+    listTelegramReaders().then((body) => setReaders(body.items)).catch((err: unknown) => setError(errorMessage(err)));
     getAiUsage().then((usage) => setAiConfigured(usage.configured)).catch(() => setAiConfigured(false));
     listAccounts()
       .then(async (accounts) => {
@@ -131,8 +142,8 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
 
   async function saveConnection(event: FormEvent) {
     event.preventDefault();
-    if (reader === null) return;
-    const missing = reader.fields.find((f) => f.required && (values[f.name] ?? "").trim() === "");
+    if (formReader === null) return;
+    const missing = formReader.fields.find((f) => f.required && (values[f.name] ?? "").trim() === "");
     if (missing) {
       setFormError(`${missing.label} is required.`);
       return;
@@ -140,7 +151,7 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
     setFormError("");
     setBusy(true);
     try {
-      await saveTelegramConnection(reader.id, Object.fromEntries(reader.fields.map((f) => [f.name, (values[f.name] ?? "").trim()])));
+      await saveTelegramConnection(formReader.id, Object.fromEntries(formReader.fields.map((f) => [f.name, (values[f.name] ?? "").trim()])));
       setToast({ message: "Token saved.", tone: "success" });
       setReplacing(false);
       await loadStatus();
@@ -168,8 +179,11 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
   }
 
   const strip = readerStatus(status, statusFailed, formatIstTime);
-  const problem = connectionProblem(connection);
-  const showForm = reader !== null && (connection === null || replacing);
+  const problem = accountConnection ? accountConnectionProblem(connection) : connectionProblem(connection);
+  // Replacing an account login stays with the account reader; a new connection uses the chosen reader.
+  const formReader = replacing && accountConnection ? accountReader : reader;
+  const showForm = formReader !== null && (connection === null || replacing);
+  const accountOff = accountConnection && connection?.reader_enabled === false;
   const logLink = links?.find((l) => l.id === logLinkId) ?? null;
 
   return (
@@ -185,26 +199,36 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
       {status !== null && !status.enabled && (
         <Banner tone="info" text="The reader is off, so no messages arrive. The owner sets TELEGRAM_READER_ENABLED=true in .env and restarts the backend. You can still connect, link chats and test rules." />
       )}
-      {problem !== null && <Banner tone="danger" text={problem} />}
+      {problem !== null && <Banner tone={problem === OFF_BY_OWNER ? "info" : "danger"} text={problem} />}
       {error !== "" && <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => void loadLinks() }} />}
 
       <section className="tg-card" aria-label="Connect">
-        <h3>Connect a bot</h3>
-        {reader !== null && <p className="ui-field-hint">{reader.reads} {reader.notes}</p>}
-        <p className="ui-field-hint">Owner steps for creating the bot are in docs/27_TELEGRAM_SIGNALS.md, section 8.</p>
+        <h3>{readers.length > 1 ? "Connect Telegram" : "Connect a bot"}</h3>
+        {connection === null || replacing ? (
+          readers.length > 1 && (
+            <SelectField label="Reader" value={formReader?.id ?? ""} onValueChange={setReaderId} disabled={busy}
+              options={readers.map((r) => ({ value: r.id, label: r.id === botReader?.id ? `${r.name} (Recommended)` : r.name }))} />
+          )
+        ) : null}
+        {formReader !== null && <p className="ui-field-hint">{formReader.reads} {formReader.notes}</p>}
+        {formReader?.interactive_login !== true && <p className="ui-field-hint">Owner steps for creating the bot are in docs/27_TELEGRAM_SIGNALS.md, section 8.</p>}
         {connection !== null && !replacing && (
           <div className="tg-row">
-            <span><Badge variant="reviewed">Token saved</Badge> {connection.account_name || connection.reader_name}</span>
+            <span><Badge variant="reviewed">{accountConnection ? "Logged in" : "Token saved"}</Badge> {connection.account_name || connection.reader_name}</span>
             <span className="connections-actions">
-              <Button onClick={() => void check()} disabled={busy}>Check</Button>
-              <Button onClick={() => setReplacing(true)} disabled={busy}>Replace token</Button>
+              <Button onClick={() => void check()} disabled={busy || accountOff}>Check</Button>
+              {!accountOff && <Button onClick={() => setReplacing(true)} disabled={busy}>{accountConnection ? "Log in again" : "Replace token"}</Button>}
               <Button variant="danger" onClick={() => setDeletingConnection(true)} disabled={busy}>Delete connection</Button>
             </span>
           </div>
         )}
-        {showForm && reader !== null && (
+        {showForm && formReader !== null && formReader.interactive_login === true && (
+          <AccountLogin reader={formReader} onLeave={replacing ? () => setReplacing(false) : undefined}
+            onLoggedIn={async () => { setReplacing(false); setToast({ message: "Logged in.", tone: "success" }); await Promise.all([loadStatus(), loadLinks()]); }} />
+        )}
+        {showForm && formReader !== null && formReader.interactive_login !== true && (
           <form className="tg-form" onSubmit={(e) => void saveConnection(e)} noValidate aria-label="Telegram connection">
-            {reader.fields.map((f) => f.secret
+            {formReader.fields.map((f) => f.secret
               ? <FormField key={`${f.name}-${fieldKey}`} secret label={f.label} hint={f.help} onValueChange={(v) => setValues((all) => ({ ...all, [f.name]: v }))} />
               : <FormField key={`${f.name}-${fieldKey}`} label={f.label} hint={f.help} value={values[f.name] ?? ""} onValueChange={(v) => setValues((all) => ({ ...all, [f.name]: v }))} />)}
             {formError !== "" && <p className="ui-field-error" role="alert">{formError}</p>}
@@ -268,7 +292,7 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
       <Drawer open={editing !== null} title={editing?.kind === "edit" ? "Edit rules" : editing?.kind === "try" ? "Try rules" : "Link a chat"} onClose={() => setEditing(null)}>
         {editing?.kind === "try" && <TryRules aiConfigured={aiConfigured} onClose={() => setEditing(null)} />}
         {editing !== null && editing.kind !== "try" && (
-          <LinkForm key={editing.kind === "edit" ? editing.link.id : "new"} editing={editing} chats={chats} deployments={deployments ?? []} aiConfigured={aiConfigured}
+          <LinkForm key={editing.kind === "edit" ? editing.link.id : "new"} editing={editing} chats={chats} accountReader={accountConnection ? accountReader : null} deployments={deployments ?? []} aiConfigured={aiConfigured}
             onCancel={() => setEditing(null)}
             onSaved={async (message) => {
               setEditing(null);
@@ -278,7 +302,7 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
         )}
       </Drawer>
 
-      <ConfirmDialog open={deletingConnection} title="Delete the Telegram connection" consequence={DELETE_CONNECTION_NOTE} confirmLabel="Delete connection" busy={busy}
+      <ConfirmDialog open={deletingConnection} title="Delete the Telegram connection" consequence={accountConnection ? DELETE_ACCOUNT_CONNECTION_NOTE : DELETE_CONNECTION_NOTE} confirmLabel="Delete connection" busy={busy}
         onClose={() => setDeletingConnection(false)}
         onConfirm={() => void act(() => deleteTelegramConnection(), "Connection deleted.", () => { setDeletingConnection(false); setLogLinkId(""); })} />
       <ConfirmDialog open={deletingLink !== null} title="Delete link" confirmLabel="Delete link" busy={busy}
@@ -305,6 +329,8 @@ function TryRules({ aiConfigured, onClose }: { aiConfigured: boolean; onClose: (
 interface LinkFormProps {
   editing: Exclude<Editing, { kind: "try" }>;
   chats: TelegramChat[];
+  /** The account reader when the connection is a Telegram account login: the chat list is then loaded on request. */
+  accountReader: TelegramReader | null;
   deployments: DeploymentOption[];
   aiConfigured: boolean;
   onCancel: () => void;
@@ -312,15 +338,37 @@ interface LinkFormProps {
 }
 
 /** Create a link (chat, deployment, rules) or edit an existing link's label and rules. */
-function LinkForm({ editing, chats, deployments, aiConfigured, onCancel, onSaved }: LinkFormProps) {
+function LinkForm({ editing, chats, accountReader, deployments, aiConfigured, onCancel, onSaved }: LinkFormProps) {
   const link = editing.kind === "edit" ? editing.link : null;
-  const [chatChoice, setChatChoice] = useState(chats[0] ? String(chats[0].chat_id) : TYPE_ID);
+  const [chatChoice, setChatChoice] = useState(accountReader === null && chats[0] ? String(chats[0].chat_id) : TYPE_ID);
+  const [accountChats, setAccountChats] = useState<TelegramAccountChat[] | null>(null);
+  const [chatsBusy, setChatsBusy] = useState(false);
+  const [chatsError, setChatsError] = useState("");
+  const [chatsWait, setChatsWait] = useCountdown();
   const [chatId, setChatId] = useState("");
   const [deploymentId, setDeploymentId] = useState(deployments[0]?.id ?? "");
   const [label, setLabel] = useState(link?.label ?? "");
   const [rules, setRules] = useState<TelegramRules>(link?.rules ?? EMPTY_RULES);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  /** Asked from Telegram only when the user presses the button. A wait Telegram names disables the button until it passes. */
+  async function loadChats() {
+    setChatsBusy(true);
+    setChatsError("");
+    try {
+      const body = await loadTelegramAccountChats();
+      setAccountChats(body.items);
+      const first = body.items.find((c) => !c.linked);
+      if (first) setChatChoice(String(first.chat_id));
+    } catch (err) {
+      setChatsError(errorMessage(err));
+      const asked = waitSeconds(err);
+      if (asked !== null) setChatsWait(asked);
+    } finally {
+      setChatsBusy(false);
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -361,8 +409,22 @@ function LinkForm({ editing, chats, deployments, aiConfigured, onCancel, onSaved
         <p className="ui-field-hint">Chat {link.chat_title || link.chat_id}. The chat and deployment cannot change: delete the link and create it again.</p>
       ) : (
         <>
-          <SelectField label="Chat" value={chatChoice} onValueChange={setChatChoice} hint="Chats appear here after the bot has seen a message in them."
-            options={[...chats.map((c) => ({ value: String(c.chat_id), label: `${c.title || c.chat_id} · ${c.kind}` })), { value: TYPE_ID, label: "Type a chat id" }]} />
+          {accountReader !== null && (
+            <div className="tg-chats">
+              <p className="ui-field-hint">{CHATS_NOTE}{accountReader.max_linked_chats ? ` At most ${accountReader.max_linked_chats} chats.` : ""}</p>
+              <Button onClick={() => void loadChats()} busy={chatsBusy} busyLabel="Asking Telegram..." disabled={chatsWait > 0}>Load my chats</Button>
+              {chatsWait > 0 && <p className="ui-field-hint" role="status">Telegram asks you to wait. You can load the list again in {formatCountdown(chatsWait)}.</p>}
+              {chatsError !== "" && <p className="ui-field-error" role="alert">{chatsError}</p>}
+              {accountChats !== null && accountChats.length === 0 && <p className="ui-field-hint">No groups or channels were found. Private chats are never listed.</p>}
+            </div>
+          )}
+          <SelectField label="Chat" value={chatChoice} onValueChange={setChatChoice}
+            hint={accountReader === null ? "Chats appear here after the bot has seen a message in them." : "Groups and channels of your account. Private chats are never listed."}
+            options={[
+              ...(accountReader === null ? chats.map((c) => ({ value: String(c.chat_id), label: `${c.title || c.chat_id} · ${c.kind}` }))
+                : (accountChats ?? []).map((c) => ({ value: String(c.chat_id), label: `${c.title || c.chat_id} · ${c.kind}${c.linked ? " · already linked" : ""}`, disabled: c.linked }))),
+              { value: TYPE_ID, label: "Type a chat id" },
+            ]} />
           {chatChoice === TYPE_ID && <FormField label="Chat id" value={chatId} onValueChange={setChatId} inputMode="numeric" hint="Groups and channels have a negative id." />}
           {deployments.length === 0 ? (
             <Banner tone="info" text="You have no outside-signal paper deployment. Create one under Run → Deployments with the signal source set to outside signals." />

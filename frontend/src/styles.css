@@ -2022,3 +2022,8 @@ body {
 .mt5-token { display: grid; gap: 12px; min-width: 0; }
 .mt5-token-value { display: block; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-family: var(--font-mono); overflow-wrap: anywhere; user-select: all; }
 @media (max-width: 560px) { .mt5-new { grid-template-columns: minmax(0, 1fr); } .mt5-facts > div { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+
+/* B-27b Telegram account login */
+.tg-login { display: grid; gap: 12px; min-width: 0; }
+.tg-warning { border-radius: 8px; overflow-wrap: anywhere; }
+.tg-chats { display: grid; gap: 8px; justify-items: start; min-width: 0; }
