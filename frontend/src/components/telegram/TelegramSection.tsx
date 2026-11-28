@@ -33,7 +33,7 @@ interface DeploymentOption {
   label: string;
 }
 
-type Editing = { kind: "new" } | { kind: "edit"; link: TelegramLink };
+type Editing = { kind: "new" } | { kind: "edit"; link: TelegramLink } | { kind: "try" };
 
 /** Signals → Telegram (B-27): connect a bot, link chats to outside-signal paper deployments, edit rules, read the log. */
 export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void }) {
@@ -219,8 +219,11 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
       <section className="tg-card" aria-label="Links">
         <div className="tg-row">
           <h3>Linked chats</h3>
-          <Button variant="primary" onClick={() => setEditing({ kind: "new" })} disabled={connection === null || busy}
-            title={connection === null ? "Connect a bot first" : undefined}>Link a chat</Button>
+          <span className="connections-actions">
+            <Button onClick={() => setEditing({ kind: "try" })}>Try rules</Button>
+            <Button variant="primary" onClick={() => setEditing({ kind: "new" })} disabled={connection === null || busy}
+              title={connection === null ? "Connect a bot first" : undefined}>Link a chat</Button>
+          </span>
         </div>
         {connection === null && <p className="ui-field-hint">Connect a bot first, then link a chat to an outside-signal paper deployment.</p>}
         <DataTable label="Telegram links" dense rows={links ?? []} rowKey={(l) => l.id} loading={links === null && error === ""}
@@ -262,8 +265,9 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
         </section>
       )}
 
-      <Drawer open={editing !== null} title={editing?.kind === "edit" ? "Edit rules" : "Link a chat"} onClose={() => setEditing(null)}>
-        {editing !== null && (
+      <Drawer open={editing !== null} title={editing?.kind === "edit" ? "Edit rules" : editing?.kind === "try" ? "Try rules" : "Link a chat"} onClose={() => setEditing(null)}>
+        {editing?.kind === "try" && <TryRules aiConfigured={aiConfigured} onClose={() => setEditing(null)} />}
+        {editing !== null && editing.kind !== "try" && (
           <LinkForm key={editing.kind === "edit" ? editing.link.id : "new"} editing={editing} chats={chats} deployments={deployments ?? []} aiConfigured={aiConfigured}
             onCancel={() => setEditing(null)}
             onSaved={async (message) => {
@@ -286,8 +290,20 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
   );
 }
 
+/** Write rules and test sample messages without a connection or a link. Nothing is saved. */
+function TryRules({ aiConfigured, onClose }: { aiConfigured: boolean; onClose: () => void }) {
+  const [rules, setRules] = useState<TelegramRules>(EMPTY_RULES);
+  return (
+    <div className="tg-form" role="group" aria-label="Try rules">
+      <p className="ui-field-hint">Write keywords and test a sample message. Nothing here is saved and no signal is created.</p>
+      <RulesEditor rules={rules} onChange={setRules} aiConfigured={aiConfigured} />
+      <div className="connections-actions"><Button onClick={onClose}>Close</Button></div>
+    </div>
+  );
+}
+
 interface LinkFormProps {
-  editing: Editing;
+  editing: Exclude<Editing, { kind: "try" }>;
   chats: TelegramChat[];
   deployments: DeploymentOption[];
   aiConfigured: boolean;

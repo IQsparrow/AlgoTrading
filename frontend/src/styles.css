@@ -1969,3 +1969,5 @@ body {
 .tg-test { display: grid; gap: 8px; padding: 12px; border: 1px dashed var(--border); border-radius: 8px; }
 .tg-test-result { margin: 0; }
 .tg-excerpt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ui-drawer .tg-rules label.rates-check { flex-direction: row; align-items: center; gap: 8px; margin-top: 0; min-height: 40px; font-size: 14px; color: var(--text); }
+.ui-drawer .tg-rules label.rates-check input { flex: none; width: 18px; height: 18px; min-height: 0; }

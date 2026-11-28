@@ -260,4 +260,26 @@ describe("Telegram signals", () => {
     fireEvent.click(btn("Retry"));
     expect(await screen.findByText("Nifty calls")).toBeTruthy();
   });
+
+  it("lets rules be tried with no connection, and saves nothing", async () => {
+    vi.mocked(api.testTelegramParse).mockResolvedValue({
+      outcome: "no_match", action: null, matched: [], detail: "", would_create_signal: false, ai_would_be_asked: false, signal_created: false,
+    });
+    render(<TelegramSection />);
+    await screen.findByText("No chats linked yet.");
+    fireEvent.click(btn("Try rules"));
+    const box = within(await screen.findByRole("group", { name: "Try rules" }));
+    expect(box.getByText(/Nothing here is saved and no signal is created/)).toBeTruthy();
+    fireEvent.change(box.getByLabelText("Test a message"), { target: { value: "hello" } });
+    expect(await box.findByText("Add a keyword to test a message.")).toBeTruthy();
+    expect(api.testTelegramParse).not.toHaveBeenCalled();
+    fireEvent.change(box.getByLabelText("Exit words"), { target: { value: "close" } });
+    fireEvent.keyDown(box.getByLabelText("Exit words"), { key: "Enter" });
+    const result = await box.findByRole("status");
+    expect(api.testTelegramParse).toHaveBeenCalledWith({ text: "hello", rules: { ...EMPTY_RULES, exit: ["close"] } });
+    expect(result.textContent).toContain("No signal");
+    expect(result.textContent).toContain("No keyword matched.");
+    expect(box.queryByRole("button", { name: /Save|Link chat/ })).toBeNull();
+    expect(api.createTelegramLink).not.toHaveBeenCalled();
+  });
 });
