@@ -17,8 +17,8 @@ Only the docs-keeper (or the tool finishing a task) edits this file. History of 
 
 ## Weekend build (28–29 Nov) — see `docs/22_WEEKEND_TRACKS.md`
 
-Track A (Claude, backend/framework): A-01 … A-13. Track B (Copilot, `frontend/` only): B-01 … B-08, then B-20 … B-24.
-Status is tracked in `docs/22_WEEKEND_TRACKS.md` during the weekend and folded back here on Monday.
+Track B (frontend) is done: UI-00 to UI-03d and B-01 to B-08, B-20 to B-29 (last commit `17644fe`). Not built: A-11 backtest compare, and the Forex backtest sweep form.
+Status detail stays in `docs/22_WEEKEND_TRACKS.md`; fold it back here on Monday.
 
 ## Next — Realignment (blocked on `docs/00_VISION.md`)
 

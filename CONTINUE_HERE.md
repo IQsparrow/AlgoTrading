@@ -14,10 +14,10 @@ Read in this order: `AGENTS.md` → `docs/21_DEV_OPERATING_MODEL.md` (how we wor
 | AI framework (D94): provider contract, encrypted key, budget and call log; idea → strategy draft; explain backtest | Done (backend), tested with a fake provider; not yet run against the real Anthropic API; UI is task B-23 |
 | Users and roles (D95); signal sources: outside signals through the same risk-checked engine, with a webhook (D96) | Done (backend); UI tasks B-25 and B-22 |
 | Editable, versioned charge and margin rates (D97) | Done (backend); UI is task B-21 |
-| UI: final design written (`docs/25`); Connections screen built (B-20, `1c0e68d`) | Shell, tokens and shared components next (UI-01, UI-02) |
+| UI: Midnight design (`docs/25`), shell, shared components (UI-01..03) and every screen (B-20..B-29) | Done (frontend). Strategy import with bot analysers, parameter sweep, partial exits and option legs included; multi-leg and partial exits are backtest only |
 | Trailing stop, time exit (DSL 1.3), per-trade loss limit, manual-signals template (D99–D101) | Done (backend). Multi-leg options and partial exits deferred |
-| Market status route and owner-entered holiday calendar (D102); UI shell and Midnight theme built (UI-01, `d5ff2a4`) | Holiday calendar still empty: the owner must enter the NSE list |
-| Weekend build 28–29 Nov | In progress: `docs/22_WEEKEND_TRACKS.md` |
+| Market status route and owner-entered holiday calendar (D102) | Holiday calendar still empty: the owner must enter the NSE list |
+| Weekend build 28–29 Nov | Track B (frontend) finished 28 Nov; Track A items A-11 and A-12 remain: `docs/22_WEEKEND_TRACKS.md` |
 
 - Paper only. The live runner is off (`LIVE_RUNNER_ENABLED=false`) until the owner's real checks pass.
 - Data is SYNTHETIC unless a series says REAL. Cost and margin rates are placeholders to review.
