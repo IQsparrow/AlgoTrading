@@ -33,6 +33,7 @@ from app.fno.costs import FnOCostModel
 from app.fno.expiry import entry_blocked
 from app.fno.lots import qty_from_lots
 from app.fno.margin import MarginModel, order_margin
+from app.live.errors import LiveDataGap
 from app.options.pricer import OptionPricer, settlement
 from app.options.selection import OptionContract
 from app.strategies.dsl import StrategyDSL
@@ -736,15 +737,21 @@ def simulate(
             elif pending in ("ENTER", "ENTER_SHORT"):
                 active_leg = pending_leg
         expiry: date | None
+        premium: tuple[Decimal, Decimal, Decimal, Decimal] | None = None
         if active_leg is not None and pricer is not None:
-            raw_open, raw_high, raw_low, raw_close = pricer.ohlc(
-                und_open,
-                und_high,
-                und_low,
-                und_close,
-                bar.ts,
-                active_leg,
-            )
+            try:
+                premium = pricer.ohlc(und_open, und_high, und_low, und_close, bar.ts, active_leg)
+            except LiveDataGap as gap:
+                # Real premiums only (D108): the model pricer never raises this. A held position
+                # with no stored premium stops the run; an entry with none is not taken.
+                if book.pos is not None:
+                    raise
+                result.skipped.append(Skip(bar.ts, f"REAL_PREMIUM: {gap}; entry not taken"))
+                pending = None
+                pending_leg = None
+                active_leg = None
+        if premium is not None and active_leg is not None:
+            raw_open, raw_high, raw_low, raw_close = premium
             expiry = active_leg.expiry
         else:
             raw_open, raw_high, raw_low, raw_close = und_open, und_high, und_low, und_close

@@ -16,6 +16,7 @@ from app.api import (
     ai,
     alerts,
     auth,
+    backtest_sweeps,
     backtests,
     broker,
     brokers,
@@ -142,6 +143,8 @@ app.include_router(live.router, prefix="/api/v1")
 app.include_router(market.router, prefix="/api/v1")
 app.include_router(strategies.router, prefix="/api/v1")
 app.include_router(strategy_import.router, prefix="/api/v1")
+# Before the backtest router: "/backtests/sweeps" must not be read as a run id (D108).
+app.include_router(backtest_sweeps.router, prefix="/api/v1")
 app.include_router(backtests.router, prefix="/api/v1")
 app.include_router(paper.router, prefix="/api/v1")
 app.include_router(rates.router, prefix="/api/v1")

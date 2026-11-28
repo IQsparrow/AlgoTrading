@@ -87,6 +87,7 @@ Agent for all: `frontend-dev`. Skill: `ui-component`. Read `docs/16_CHART_INTERA
 | B-24 | Forex workspace — **built by Claude at the owner's request (2026-11-28)**: pairs and chart with bid/ask, calculators, Forex backtest, sidebar group and GLOBAL-SIM badge. Not built: bar replay on the Forex chart; `market_sessions` in the strategy form editor | A-12 API |
 | B-25 | Users and account screen | **Ready** — `GET /auth/me` → `{id,email,role}`; `POST /auth/password` `{current_password,new_password}` → 204; owner only: `GET /users` → `{items:[{id,email,role,is_active,created_at}]}`, `POST /users` `{email,password (≥12 chars),role?}`, `PATCH /users/{id}` `{role?,is_active?,password?}`. Hide owner-only controls (ingest, global kill switch write, test alert, live broker login/logout, Set live, Users) when `role` is `member`; a `403 FORBIDDEN` means owner only |
 | B-26 | Strategies: Import (rule document or signal list → unsaved draft) | **Ready** — contract below |
+| B-28 | Backtests: parameter sweep (grid, in-sample / out-of-sample table) and the premium-source label on option runs | **Ready** — contract below |
 
 ### B-20 Connections screen — API contract (A-01/A-02 done, D90/D91)
 
@@ -308,6 +309,43 @@ Screen (Signals → new **Telegram** tab or section, `docs/25` components):
 4. **Rules editor**: five chip lists, three switches. `ai_parse` carries the warning "Sends message text to your AI provider and uses your token budget" and is disabled when `/ai/usage` says `configured:false`. A **Test a message** box calls `/parse-test` with the unsaved `rules` on each change (debounced) and shows outcome, action and matched keywords; say "Nothing is created by a test".
 5. **Message log** per link: time (IST), excerpt, outcome badge, action, detail, and a link to the signal in the deployment's signal list when `signal_id` is set. Poll every 10 s while open.
 - `excerpt`, `chat_title`, `detail` and `last_error` are outside text: render as plain text only, never as HTML, Markdown or a link. Never keep the token in `localStorage` or in component state after Save. Keep the PAPER badge on the screen.
+
+### B-28 Backtest sweep and real option premiums — API contract (D108)
+All under `/api/v1`, login required, own data only (`404` for another user's sweep or strategy version). Backend done; screen not built.
+
+**1. Parameter sweep.** One saved strategy version is replayed over a grid of values. Nothing is saved for a combination: no strategy version, no backtest run. Only the sweep result is stored.
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /backtests/sweeps/limits` | – | `{max_parameters:3, max_values:10, max_combinations:100, rank_by:[{metric, higher_is_better}]}` |
+| `POST /backtests/sweeps` | the `POST /backtests` body (`strategy_version_id, instrument_id, from_ts, to_ts, initial_capital, slippage_bps, cost_model, contract_mode, lots, fx`) plus `parameters:[{path, values:[..]}]`, `rank_by?` (default `net_return`), and **one of** `split_percent?` (whole number 10–90) or `split_ts?` (ISO time with offset). Neither sent = 70 | `<sweep>`; synchronous, can take a while on a large grid: show a busy state and disable the button |
+| `GET /backtests/sweeps` | – | `[<summary>]` newest first (no `rows`) |
+| `GET /backtests/sweeps/{id}` | – | `<sweep>` |
+
+- `parameters[].path` — only these forms are accepted (anything else is `422` "this part of the strategy cannot be swept", with `details.allowed`): `indicators.<indicator id>.params.<name>` (for example `indicators.ema_fast.params.period`); `risk.position_sizing.value`; `risk.stop_loss.value`; `risk.target.value`; `risk.trailing_stop.value`; `risk.max_risk_per_trade`; `risk.max_daily_loss`; a rule constant such as `entry.conditions[1].right.const` (also under `exit`, `short_entry`, `short_exit`, nested `conditions[n]` allowed). The value must already exist in the stored version (`422` "this strategy version has no value at that path").
+- `parameters[].values` — JSON **whole numbers or strings, never decimals as numbers**: send `"1.5"`, not `1.5` (a float is a `422`). Indicator settings take whole numbers only (`9`, not `"9"`). No repeated value (`"1"` and `"1.0"` count as the same).
+- Caps, refused with a plain message in `error.message` (show it as it comes): at most 3 parameters, 10 values each, 100 combinations in total. Compute the product in the form and block the button above 100.
+- `<summary>` = `{id, strategy_version_id, instrument_id, symbol, timeframe, from_ts, to_ts, split_ts, rank_by, combinations_tried, combinations_refused, best_in_sample:{index, params}|null, warning_codes:[..], result_sha256, created_at, finished_at}`.
+- `<sweep>` = `<summary>` plus `{instrument_data_source, premium_source, config:{from_ts,to_ts,initial_capital,slippage_bps,cost_model,contract_mode,lots,fx}, split:{mode:"percent"|"date", percent|null, split_ts, in_sample:{from_ts,to_ts,bars,candles_sha256}, out_of_sample:{…}}, parameters:[{path, values, stored_value}], higher_is_better, combinations_ranked, limits, warnings:[{code,message}], notes:[text], rows:[<row>]}`.
+- `<row>` = `{index, rank|null, out_of_sample_rank|null, params:{path: value}, in_sample:<part>|null, out_of_sample:<part>|null, refused:null|{stage:"validation"|"in_sample"|"out_of_sample", reason}}`. `<part>` = `{net_return, net_pnl, final_equity, max_drawdown, win_rate, profit_factor, expectancy, sharpe_like, total_costs, trades, result_sha256}`: money and ratios are strings, ratios are fractions (`"0.0123"` = 1.23 %), `null` when a ratio has no value (no trades, no losses).
+- `rows` arrive ranked best first by the **in-sample** metric; refused rows come last with `rank:null`. `rank_by` is one of `net_return, sharpe_like, profit_factor, expectancy, win_rate` (higher is better) or `max_drawdown` (lower is better).
+- The split: a percentage is a share of the **bars** in the range and the out-of-sample part starts on an IST day start. `in_sample.to_ts` is exclusive and equals `out_of_sample.from_ts`. A split with no bars on one side is `422 BACKTEST_REFUSED`.
+- `warnings[].code`: `OUT_OF_SAMPLE_LOSS`, `OUT_OF_SAMPLE_NO_TRADES`, `OUT_OF_SAMPLE_MUCH_WORSE`, `OUT_OF_SAMPLE_RANK_LOW`, `NO_IN_SAMPLE_RESULT`, `COMBINATIONS_REFUSED`, `NOTHING_RAN`. Show each `message` word for word in a warning panel above the table; they are the overfitting guard.
+- `result_sha256`: the same request on the same data gives the same hash. Show it like the run hash.
+
+Screen (Backtests, a "Sweep" tab or drawer beside "Run"):
+1. Reuse the run form (strategy version, instrument, range, capital, costs, Forex options for a pair). Add up to three parameter rows: a picker of the sweepable values found in the chosen version's rule document (indicator settings, stop, target, size, trailing value, rule constants) showing the stored value, and a values input (comma-separated, or from / to / step that the form expands to at most 10 values). Send decimals as strings.
+2. Split control: "Hold out the last N % for checking" (default 30, sent as `split_percent = 100 − N`) or a date. Explain in one line: "Combinations are ranked on the first part only. The second part was not used to choose."
+3. Result: the `notes` and every warning first, then one table: the parameter values, then two column groups "In-sample (used to rank)" and "Out-of-sample (not used to rank)" with net return, max drawdown, win rate, profit factor, trades; rank and out-of-sample rank; a refused row shows `refused.reason` across the metric columns. Never colour the in-sample best as a success by itself; highlight a row only when its out-of-sample net return is positive too.
+4. Always show "`combinations_tried` combinations were tried" near the title, and SYNTHETIC on the result when `instrument_data_source` is `synthetic`, `fx_synthetic` or empty, as for a run.
+5. "Use these values" opens the strategy editor with the row's values filled in as an **unsaved** draft; saving makes a new version through the existing strategy routes. The sweep never saves a version.
+
+**2. Premium source of an option backtest.** `GET /backtests`, `GET /backtests/{id}` and `GET /backtests/{id}/report` now carry `premium_source`: `null` for a run that trades no option, else
+- `{source:"MODEL", label, reason}` — premiums were priced from the synthetic underlying (today's behaviour). `reason` says why real premiums were not used.
+- `{source:"REAL", label, note, underlying_series, contracts_with_candles, premium_bars}` — the signals came from the stored candles of the live index and every fill and mark came from stored candles of the real contract. `data_snapshot` then also has `premium_source:"REAL"`, `underlying_series`, `underlying_data_source`, `premium_candles_sha256`, `premium_bars`, `premium_contracts`.
+- One source per run, decided before the first bar; the two are never mixed. Show a badge on every option run and sweep: **REAL PREMIUMS** or **MODEL PREMIUMS**, with `label` as the tooltip and `reason` / `note` under the result header. A model run is not exchange prices: keep that wording visible.
+- A real run can be refused with `422 BACKTEST_REFUSED` "no real premium for <contract> at <time> while a position was held…": show it as it comes. Entries skipped for a missing premium are in the report's `skipped` list with a reason that starts `REAL_PREMIUM`.
+- To get a real run the user backtests an option strategy on the live index (for example `NIFTY-LIVE`) or on a real option contract, over a range where live bars were recorded. A sweep whose two parts would use different sources is refused with a plain message.
 
 ## Track A tasks (Claude)
 

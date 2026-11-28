@@ -51,6 +51,8 @@ def _run_out(run: BacktestRun) -> dict[str, Any]:
         "config": run.config_json,
         "data_snapshot": run.data_snapshot_json,
         "result_sha256": run.result_sha256,
+        # Option runs: {"source": "MODEL" | "REAL", "label", ...}; null for every other run (D108).
+        "premium_source": run.premium_source_json,
         "metrics": run.report_json["metrics"],
         "costs_itemized": run.report_json["costs_itemized"],
         "created_at": as_utc(run.created_at).isoformat(),
@@ -155,4 +157,9 @@ def get_report(
     run_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     run = _owned_run(db, user, run_id)
-    return {"run_id": run.id, "result_sha256": run.result_sha256, **run.report_json}
+    return {
+        "run_id": run.id,
+        "result_sha256": run.result_sha256,
+        "premium_source": run.premium_source_json,
+        **run.report_json,
+    }

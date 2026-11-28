@@ -1,5 +1,5 @@
-"""Run and store a Forex backtest (docs/17 P2.5). The run uses the same tables and report
-layout as an Indian backtest, with Forex cost lines and sizes in lots."""
+"""Prepare a Forex backtest (docs/17 P2.5). The run uses the same tables and report layout as an
+Indian backtest, with Forex cost lines and sizes in lots; `app.backtest.service` stores it."""
 
 from __future__ import annotations
 
@@ -14,12 +14,11 @@ from sqlalchemy.orm import Session
 
 from app.backtest.metrics import compute_metrics
 from app.backtest.service import (
-    METRIC_COLUMNS,
     BacktestParams,
     BacktestRefused,
-    _jsonable,
+    Executed,
+    PreparedRun,
     _quality_gate,
-    canonical_sha256,
 )
 from app.backtest.simulator import SimulationError
 from app.core.errors import ValidationError
@@ -27,15 +26,7 @@ from app.core.money import money, price
 from app.core.time import as_utc, now_utc
 from app.data.provision import ensure_market_data
 from app.data.timeframes import INTERVAL_SECONDS
-from app.db.models import (
-    BacktestMetric,
-    BacktestRun,
-    BacktestTrade,
-    Candle,
-    Instrument,
-    StrategyVersion,
-    User,
-)
+from app.db.models import Candle, Instrument, StrategyVersion
 from app.fx import FX_BADGE
 from app.fx.backtest import LONG, FxBar, FxSimConfig, FxSimResult, FxTrade, simulate_fx
 from app.fx.costs import FxCostModel
@@ -190,14 +181,15 @@ def _costs_itemized(result: FxSimResult) -> dict[str, Decimal]:
     }
 
 
-def run_fx_backtest(
+def prepare_fx_backtest(
     db: Session,
-    user: User,
     params: BacktestParams,
     version: StrategyVersion,
     dsl: StrategyDSL,
     instrument: Instrument,
-) -> BacktestRun:
+) -> PreparedRun:
+    """Load the pair, the conversion pairs and the checks once. `execute` replays a rule document
+    over them and stores nothing."""
     options = _options(params.fx)
     account_ccy: str = options["account_currency"]
     model: FxCostModel = options["cost_model"]
@@ -247,11 +239,6 @@ def run_fx_backtest(
         flatten_before_weekend=options["flatten_before_weekend"],
         stop_out_level=options["stop_out_level"],
     )
-    try:
-        result = simulate_fx(dsl, bars, config, start_ts=from_ts, rates_at=conversion.at)
-    except (SimulationError, ValidationError) as exc:
-        raise BacktestRefused(str(getattr(exc, "message", exc))) from exc
-
     in_range = [r for r in rows if as_utc(r.ts_utc) >= from_ts]
     digest = hashlib.sha256()
     for r in rows:
@@ -273,86 +260,80 @@ def run_fx_backtest(
     seconds = INTERVAL_SECONDS[timeframe]
     bars_per_year = Decimal("260") if timeframe == "1d" else WEEK_SECONDS / seconds * WEEKS_PER_YEAR
     cost_json = {**model.to_dict(), "model_hash": model.version_hash()}
-    report = {
-        "market": "FX",
-        "badge": FX_BADGE,
-        "config": {
-            "strategy_version_id": params.strategy_version_id,
-            "instrument_id": params.instrument_id,
-            "symbol": instrument.symbol,
-            "timeframe": timeframe,
-            "from_ts": params.from_ts,
-            "to_ts": params.to_ts,
-            "initial_capital": money(params.initial_capital),
-            "account_currency": account_ccy,
-            "leverage": config.leverage,
-            "max_lots": config.max_lots,
-            "flatten_before_weekend": config.flatten_before_weekend,
-            "stop_out_level": config.stop_out_level,
-            "pip_size": terms.pip_size,
-            "contract_size": terms.contract_size,
-            "tick_size": config.tick,
-            "lot_size": 1,
-            "sizing_note": (
-                "fixed_qty is lots; percent_capital is position value as a percent of equity; "
-                "risk_per_trade is the percent of equity lost at the stop"
-            ),
-        },
-        "cost_model": cost_json,
-        "costs_itemized": _costs_itemized(result),
-        "metrics": compute_metrics(result, params.initial_capital, seconds, bars_per_year),
-        "trades": [_trade_report(i + 1, t) for i, t in enumerate(result.trades)],
-        "skipped": [{"ts": s.ts, "reason": s.reason} for s in result.skipped],
-        "equity_curve": [{"ts": ts, "equity": money(v)} for ts, v in result.equity],
-        "stopped_out": result.stopped_out,
-        "data_snapshot": snapshot,
-    }
-    run = BacktestRun(
-        user_id=user.id,
-        strategy_version_id=version.id,
-        instrument_id=instrument.id,
+
+    def execute(variant: StrategyDSL) -> Executed:
+        try:
+            result = simulate_fx(variant, bars, config, start_ts=from_ts, rates_at=conversion.at)
+        except (SimulationError, ValidationError) as exc:
+            raise BacktestRefused(str(getattr(exc, "message", exc))) from exc
+        report = {
+            "market": "FX",
+            "badge": FX_BADGE,
+            "config": {
+                "strategy_version_id": params.strategy_version_id,
+                "instrument_id": params.instrument_id,
+                "symbol": instrument.symbol,
+                "timeframe": timeframe,
+                "from_ts": params.from_ts,
+                "to_ts": params.to_ts,
+                "initial_capital": money(params.initial_capital),
+                "account_currency": account_ccy,
+                "leverage": config.leverage,
+                "max_lots": config.max_lots,
+                "flatten_before_weekend": config.flatten_before_weekend,
+                "stop_out_level": config.stop_out_level,
+                "pip_size": terms.pip_size,
+                "contract_size": terms.contract_size,
+                "tick_size": config.tick,
+                "lot_size": 1,
+                "sizing_note": (
+                    "fixed_qty is lots; percent_capital is position value as a percent of "
+                    "equity; risk_per_trade is the percent of equity lost at the stop"
+                ),
+            },
+            "cost_model": cost_json,
+            "costs_itemized": _costs_itemized(result),
+            "metrics": compute_metrics(result, params.initial_capital, seconds, bars_per_year),
+            "trades": [_trade_report(i + 1, t) for i, t in enumerate(result.trades)],
+            "skipped": [{"ts": s.ts, "reason": s.reason} for s in result.skipped],
+            "equity_curve": [{"ts": ts, "equity": money(v)} for ts, v in result.equity],
+            "stopped_out": result.stopped_out,
+            "data_snapshot": snapshot,
+        }
+
+        def trade_rows() -> list[dict[str, Any]]:
+            return [
+                {
+                    "seq": seq,
+                    "instrument_id": instrument.id,
+                    "side": "BUY" if t.side == LONG else "SELL",
+                    "qty": t.units,
+                    "entry_ts": t.entry_ts,
+                    "entry_price": price(t.entry_price),
+                    "exit_ts": t.exit_ts,
+                    "exit_price": price(t.exit_price),
+                    "exit_reason": t.exit_reason[:64],
+                    "gross_pnl": money(t.gross_pnl),
+                    "costs": money(t.costs),
+                    "pnl": money(t.net_pnl),
+                    "mae": money(t.mae),
+                    "mfe": money(t.mfe),
+                    "costs_json": {"fx": _trade_costs(t), "lots": str(t.lots)},
+                }
+                for seq, t in enumerate(result.trades, start=1)
+            ]
+
+        return Executed(report=report, trade_rows=trade_rows)
+
+    return PreparedRun(
+        params=params,
+        version=version,
+        dsl=dsl,
+        instrument=instrument,
         timeframe=timeframe,
-        from_ts=from_ts,
-        to_ts=as_utc(params.to_ts),
-        status="SUCCEEDED",
         cost_model_json=cost_json,
-        config_json=_jsonable(report["config"]),
-        data_snapshot_json=_jsonable(snapshot),
-        report_json=_jsonable(report),
-        result_sha256=canonical_sha256(report),
-        finished_at=now_utc(),
+        premium_source=None,
+        data_snapshot=snapshot,
+        bar_times=tuple(as_utc(r.ts_utc) for r in in_range),
+        execute=execute,
     )
-    db.add(run)
-    db.flush()
-    metrics: dict[str, Any] = report["metrics"]  # type: ignore[assignment]
-    db.add(
-        BacktestMetric(
-            run_id=run.id,
-            **{col: metrics[col] for col in METRIC_COLUMNS},
-            metrics_json=_jsonable(metrics),
-        )
-    )
-    for seq, t in enumerate(result.trades, start=1):
-        db.add(
-            BacktestTrade(
-                run_id=run.id,
-                seq=seq,
-                instrument_id=instrument.id,
-                side="BUY" if t.side == LONG else "SELL",
-                qty=t.units,
-                entry_ts=t.entry_ts,
-                entry_price=price(t.entry_price),
-                exit_ts=t.exit_ts,
-                exit_price=price(t.exit_price),
-                exit_reason=t.exit_reason[:64],
-                gross_pnl=money(t.gross_pnl),
-                costs=money(t.costs),
-                pnl=money(t.net_pnl),
-                mae=money(t.mae),
-                mfe=money(t.mfe),
-                costs_json={"fx": _trade_costs(t), "lots": str(t.lots)},
-            )
-        )
-    db.commit()
-    db.refresh(run)
-    return run

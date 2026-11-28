@@ -172,6 +172,29 @@ class BacktestRun(UUIDMixin, TimestampMixin, Base):
     report_json: Mapped[dict[str, Any]] = mapped_column(JSON)
     result_sha256: Mapped[str] = mapped_column(String(64))
     finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Option runs only (D108): which premiums the run used, MODEL or REAL, and why. Kept outside
+    # `report_json` so a model run keeps the hash it had before this column existed.
+    premium_source_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
+class BacktestSweep(UUIDMixin, TimestampMixin, Base):
+    """One parameter sweep over a strategy version (D108). The variants exist only in memory:
+    no strategy version and no backtest run is stored for them. `result_sha256` hashes
+    `result_json`; equal inputs must give an equal hash."""
+
+    __tablename__ = "backtest_sweeps"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"), index=True)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), index=True)
+    timeframe: Mapped[str] = mapped_column(String(4))
+    from_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    to_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    split_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    rank_by: Mapped[str] = mapped_column(String(32))
+    combinations: Mapped[int] = mapped_column()
+    result_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    result_sha256: Mapped[str] = mapped_column(String(64))
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class BacktestMetric(UUIDMixin, Base):

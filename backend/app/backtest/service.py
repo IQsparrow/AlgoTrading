@@ -43,6 +43,7 @@ from app.fno.lots import LotSizeError
 from app.fno.margin import margin_model_from_config
 from app.fno.rates import configured_lot_size, rate
 from app.fno.series import load_continuous, load_specific
+from app.live.errors import LiveDataGap
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 from app.strategies.validator import shorts_rejected
@@ -85,6 +86,36 @@ class BacktestParams:
     contract_mode: str = "specific"
     lots: int | None = None
     fx: dict[str, Any] | None = None  # Forex run options (account currency, leverage, costs)
+
+
+@dataclass(frozen=True)
+class Executed:
+    """One replay of a rule document over a prepared window. `trade_rows` gives the
+    `BacktestTrade` fields (without `run_id`) and is only called when the run is stored."""
+
+    report: dict[str, Any]
+    trade_rows: Callable[[], list[dict[str, Any]]]
+
+
+@dataclass(frozen=True)
+class PreparedRun:
+    """The checks and data of one backtest window, loaded once. `execute` replays a rule document
+    over it and writes nothing, so a sweep can replay many in-memory variants (D108). A variant
+    must keep the timeframe, the option selector and the short rules of the stored version,
+    because the data and the scope checks were made for those."""
+
+    params: BacktestParams
+    version: StrategyVersion
+    dsl: StrategyDSL
+    instrument: Instrument
+    timeframe: str
+    cost_model_json: dict[str, Any]
+    # Option runs only: which premiums the run used (MODEL or REAL) and why. Not part of the
+    # hashed report, so a model run keeps the hash it had before D108.
+    premium_source: dict[str, Any] | None
+    data_snapshot: dict[str, Any]
+    bar_times: tuple[datetime, ...]  # open time of every bar inside the requested range
+    execute: Callable[[StrategyDSL], Executed]
 
 
 def _jsonable(value: Any) -> Any:
@@ -226,7 +257,8 @@ def _lot_on_or_refuse(db: Session, underlying: str) -> Callable[[date, str], int
     return lot_for
 
 
-def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun:
+def prepare_backtest(db: Session, user: User, params: BacktestParams) -> PreparedRun:
+    """Validate the request, load the bars and apply the quality gate. Stores nothing."""
     if params.to_ts <= params.from_ts:
         raise ValidationError("to_ts must be after from_ts")
     if params.initial_capital <= 0:
@@ -244,12 +276,13 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
     from app.fx.pairs import is_fx, refuse_fx_only_rules
 
     if is_fx(instrument):
-        from app.fx.backtest_service import run_fx_backtest
+        from app.fx.backtest_service import prepare_fx_backtest
 
-        return run_fx_backtest(db, user, params, version, dsl, instrument)
+        return prepare_fx_backtest(db, params, version, dsl, instrument)
     if params.fx is not None:
         raise ValidationError("Forex options were sent for an instrument that is not a pair")
     refuse_fx_only_rules(instrument, dsl.context.market_sessions)
+    from app.options.real_premiums import REAL, resolve_premiums
     from app.options.run import bars_from_rows, pricer_for, underlying_rows
 
     try:
@@ -283,9 +316,21 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
 
     now = now_utc()
     cost_model: CostModel | FnOCostModel | None
+    premium_source: dict[str, Any] | None = None
+    premium_snapshot: dict[str, Any] = {}
     if option_pricer is not None:
         cost_model = fno_cost_model("OPT")
-        rows = underlying_rows(option_pricer.underlying, timeframe, params.to_ts, now)
+        # One premium source for the whole run, decided before the first bar (D108, D63).
+        premiums = resolve_premiums(
+            db, instrument, option_pricer, timeframe, params.from_ts, params.to_ts
+        )
+        premium_source = premiums.label
+        if premiums.source == REAL and premiums.pricer is not None:
+            option_pricer = premiums.pricer
+            rows = premiums.rows
+            premium_snapshot = premiums.snapshot
+        else:
+            rows = underlying_rows(option_pricer.underlying, timeframe, params.to_ts, now)
         bars = bars_from_rows(rows)
         underlying = option_pricer.underlying
         config = SimConfig(
@@ -371,11 +416,6 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
             cost_model=cost_model,
         )
     flag_counts = _quality_gate(rows, as_utc(params.from_ts))
-    try:
-        result = simulate(dsl, bars, config, start_ts=as_utc(params.from_ts))
-    except SimulationError as exc:
-        raise BacktestRefused(str(exc)) from exc
-
     in_range = [r for r in rows if as_utc(r.ts_utc) >= as_utc(params.from_ts)]
     snapshot = {
         "candles_sha256": _candles_sha256(rows),
@@ -386,25 +426,91 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
         "last_ts": as_utc(in_range[-1].ts_utc),
         "quality_gate": "PASSED",
         "quality_flag_counts": flag_counts,
+        **premium_snapshot,
     }
-    report = _build_report(
-        params, dsl, cost_model, config, result, snapshot, INTERVAL_SECONDS[timeframe]
+
+    def execute(variant: StrategyDSL) -> Executed:
+        try:
+            result = simulate(variant, bars, config, start_ts=as_utc(params.from_ts))
+        except SimulationError as exc:
+            raise BacktestRefused(str(exc)) from exc
+        except LiveDataGap as exc:
+            # Real-premium runs only: the model is never used to fill a hole (D108).
+            raise BacktestRefused(
+                f"{exc} while a position was held; a real-premium run never falls back to the "
+                "model. Choose a range the stored premiums cover."
+            ) from exc
+        report = _build_report(
+            params, variant, cost_model, config, result, snapshot, INTERVAL_SECONDS[timeframe]
+        )
+
+        def trade_rows() -> list[dict[str, Any]]:
+            out: list[dict[str, Any]] = []
+            for seq, t in enumerate(result.trades, start=1):
+                known = db.get(Instrument, t.instrument_id) if t.instrument_id else None
+                out.append(
+                    {
+                        "seq": seq,
+                        "instrument_id": (
+                            t.instrument_id if t.instrument_id and known else instrument.id
+                        ),
+                        "side": "SELL" if t.side == "SHORT" else "BUY",
+                        "qty": t.qty,
+                        "entry_ts": t.entry_ts,
+                        "entry_price": price(t.entry_price),
+                        "exit_ts": t.exit_ts,
+                        "exit_price": price(t.exit_price),
+                        "exit_reason": t.exit_reason,
+                        "gross_pnl": money(t.gross_pnl),
+                        "costs": money(t.costs),
+                        "pnl": money(t.net_pnl),
+                        "mae": money(t.mae),
+                        "mfe": money(t.mfe),
+                        "costs_json": _jsonable(
+                            {
+                                "buy": t.buy_costs.to_json(),
+                                "sell": t.sell_costs.to_json(),
+                                "margin": str(money(t.margin)),
+                            }
+                        ),
+                    }
+                )
+            return out
+
+        return Executed(report=report, trade_rows=trade_rows)
+
+    return PreparedRun(
+        params=params,
+        version=version,
+        dsl=dsl,
+        instrument=instrument,
+        timeframe=timeframe,
+        cost_model_json=cost_model.to_json(),
+        premium_source=premium_source,
+        data_snapshot=snapshot,
+        bar_times=tuple(as_utc(r.ts_utc) for r in in_range),
+        execute=execute,
     )
-    finished = now_utc()
+
+
+def store_run(db: Session, user: User, prepared: PreparedRun, executed: Executed) -> BacktestRun:
+    """Store one successful run with its metrics and trades."""
+    params, report = prepared.params, executed.report
     run = BacktestRun(
         user_id=user.id,
-        strategy_version_id=version.id,
-        instrument_id=instrument.id,
-        timeframe=timeframe,
+        strategy_version_id=prepared.version.id,
+        instrument_id=prepared.instrument.id,
+        timeframe=prepared.timeframe,
         from_ts=as_utc(params.from_ts),
         to_ts=as_utc(params.to_ts),
         status="SUCCEEDED",
-        cost_model_json=cost_model.to_json(),
+        cost_model_json=prepared.cost_model_json,
         config_json=_jsonable(report["config"]),
-        data_snapshot_json=_jsonable(snapshot),
+        data_snapshot_json=_jsonable(report["data_snapshot"]),
         report_json=_jsonable(report),
         result_sha256=canonical_sha256(report),
-        finished_at=finished,
+        premium_source_json=prepared.premium_source,
+        finished_at=now_utc(),
     )
     db.add(run)
     db.flush()
@@ -417,35 +523,13 @@ def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun
             metrics_json=_jsonable(metrics),
         )
     )
-    for seq, t in enumerate(result.trades, start=1):
-        known = db.get(Instrument, t.instrument_id) if t.instrument_id else None
-        trade_instrument = t.instrument_id if t.instrument_id and known else instrument.id
-        db.add(
-            BacktestTrade(
-                run_id=run.id,
-                seq=seq,
-                instrument_id=trade_instrument,
-                side="SELL" if t.side == "SHORT" else "BUY",
-                qty=t.qty,
-                entry_ts=t.entry_ts,
-                entry_price=price(t.entry_price),
-                exit_ts=t.exit_ts,
-                exit_price=price(t.exit_price),
-                exit_reason=t.exit_reason,
-                gross_pnl=money(t.gross_pnl),
-                costs=money(t.costs),
-                pnl=money(t.net_pnl),
-                mae=money(t.mae),
-                mfe=money(t.mfe),
-                costs_json=_jsonable(
-                    {
-                        "buy": t.buy_costs.to_json(),
-                        "sell": t.sell_costs.to_json(),
-                        "margin": str(money(t.margin)),
-                    }
-                ),
-            )
-        )
+    for row in executed.trade_rows():
+        db.add(BacktestTrade(run_id=run.id, **row))
     db.commit()
     db.refresh(run)
     return run
+
+
+def run_backtest(db: Session, user: User, params: BacktestParams) -> BacktestRun:
+    prepared = prepare_backtest(db, user, params)
+    return store_run(db, user, prepared, prepared.execute(prepared.dsl))
