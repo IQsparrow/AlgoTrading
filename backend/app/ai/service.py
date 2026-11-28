@@ -35,16 +35,51 @@ USE_CASES = ("strategy_draft", "explain_backtest", "telegram_parse")
 CONFIG_KEYS = ("monthly_token_budget", *(f"model_{name}" for name in USE_CASES))
 
 
+MAX_SETTING_LENGTH = 200
+
+
+def _setting_names(provider_id: str) -> tuple[str, ...]:
+    """A provider's own non-secret fields (for example a base URL or a region). They travel in
+    `config` beside the budget and model settings and are returned by the API; a provider must
+    not name a field like one of `CONFIG_KEYS`."""
+    names = registry.get(provider_id).descriptor.field_names(secret=False)
+    return tuple(n for n in names if n not in CONFIG_KEYS)
+
+
+def _provider_settings(provider_id: str, config: dict[str, Any]) -> dict[str, str]:
+    """The provider's non-secret values held in a stored or submitted config."""
+    return {
+        name: str(config[name])
+        for name in _setting_names(provider_id)
+        if config.get(name) not in (None, "")
+    }
+
+
 def _clean_config(provider_id: str, config: dict[str, Any]) -> dict[str, Any]:
-    unknown = sorted(set(config) - set(CONFIG_KEYS))
+    descriptor = registry.get(provider_id).descriptor
+    settings = {
+        spec.name: spec for spec in descriptor.fields if spec.name in _setting_names(provider_id)
+    }
+    unknown = sorted(set(config) - set(CONFIG_KEYS) - set(settings))
     if unknown:
         raise ValidationError(f"unknown setting(s): {', '.join(unknown)}", {"fields": unknown})
-    models = {m.id for m in registry.get(provider_id).descriptor.models}
+    models = {m.id for m in descriptor.models}
     out: dict[str, Any] = {}
     for key, value in config.items():
         if value in (None, ""):
             continue
-        if key == "monthly_token_budget":
+        if key in settings:
+            spec = settings[key]
+            if not isinstance(value, str):
+                raise ValidationError(f"{spec.label} must be text")
+            text = value.strip()
+            if len(text) > MAX_SETTING_LENGTH:
+                raise ValidationError(f"{spec.label} is too long (max {MAX_SETTING_LENGTH})")
+            if spec.choices and text not in spec.choices:
+                raise ValidationError(f"{spec.label} must be one of: {', '.join(spec.choices)}")
+            if text:
+                out[key] = text
+        elif key == "monthly_token_budget":
             try:
                 budget = int(value)
             except (TypeError, ValueError):
@@ -61,6 +96,15 @@ def _clean_config(provider_id: str, config: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _check_provider(provider_id: str, secrets: dict[str, str], config: dict[str, Any]) -> None:
+    provider = registry.get(provider_id)
+    problems = provider.validate(
+        Credentials(secrets=secrets, config=_provider_settings(provider_id, config))
+    )
+    if problems:
+        raise ValidationError("; ".join(problems), {"problems": problems})
+
+
 def _label(db: Session, user: User, label: str, exclude_id: str | None = None) -> str:
     clean = label.strip()
     if not clean or len(clean) > 64:
@@ -74,7 +118,10 @@ def _label(db: Session, user: User, label: str, exclude_id: str | None = None) -
 
 
 def credentials_of(connection: AIConnection) -> Credentials:
-    return Credentials(secrets=crypto.decrypt(get_settings(), connection.secrets_encrypted))
+    return Credentials(
+        secrets=crypto.decrypt(get_settings(), connection.secrets_encrypted),
+        config=_provider_settings(connection.provider_id, dict(connection.config or {})),
+    )
 
 
 def list_connections(db: Session, user: User) -> list[AIConnection]:
@@ -129,15 +176,14 @@ def create_connection(
     if unknown:
         raise ValidationError(f"unknown field(s): {', '.join(unknown)}", {"fields": unknown})
     clean = {k: v.strip() for k, v in secrets.items() if v and v.strip()}
-    problems = provider.validate(Credentials(secrets=clean))
-    if problems:
-        raise ValidationError("; ".join(problems), {"problems": problems})
+    clean_config = _clean_config(provider_id, config)
+    _check_provider(provider_id, clean, clean_config)
     connection = AIConnection(
         user_id=user.id,
         provider_id=provider_id,
         label=_label(db, user, label),
         secrets_encrypted=crypto.encrypt(get_settings(), clean),
-        config=_clean_config(provider_id, config),
+        config=clean_config,
         is_default=not list_connections(db, user),  # the first one becomes the default
     )
     db.add(connection)
@@ -172,7 +218,12 @@ def update_connection(
         }
         connection.secrets_encrypted = crypto.encrypt(get_settings(), merged)
     if config is not None:
-        connection.config = _clean_config(connection.provider_id, config)
+        clean_config = _clean_config(connection.provider_id, config)
+        if _setting_names(connection.provider_id):
+            # A required non-secret setting cannot be dropped by an update.
+            stored = dict(credentials_of(connection).secrets)
+            _check_provider(connection.provider_id, stored, clean_config)
+        connection.config = clean_config
     if is_default:
         for other in list_connections(db, user):
             other.is_default = other.id == connection.id

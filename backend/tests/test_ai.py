@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 from app.ai import anthropic_provider, registry, service
 from app.ai.contract import (
+    AIMessage,
     AIProviderDescriptor,
     AIProviderError,
     AIRequest,
@@ -254,9 +255,7 @@ def test_validator_errors_are_fed_back_and_the_repair_is_accepted(client, auth_h
 def test_the_loop_stops_after_the_attempt_limit_and_reports_the_errors(client, auth_headers, fake):
     provider = fake(["no tags here", _answer("{not json"), _answer({"meta": {}})])
     _connect(client, auth_headers)
-    body = client.post(
-        "/api/v1/ai/strategy-draft", json={"idea": "x"}, headers=auth_headers
-    ).json()
+    body = client.post("/api/v1/ai/strategy-draft", json={"idea": "x"}, headers=auth_headers).json()
     assert body["valid"] is False and body["attempts"] == MAX_ATTEMPTS == 3
     assert body["errors"] and body["saved"] is False
     assert len(provider.requests) == 3
@@ -267,9 +266,7 @@ def test_the_loop_stops_after_the_attempt_limit_and_reports_the_errors(client, a
 def test_a_refusal_ends_the_draft_without_a_document(client, auth_headers, db, fake):
     fake([AIResponse(text="", model="fake-high", input_tokens=10, output_tokens=0, refused=True)])
     _connect(client, auth_headers)
-    body = client.post(
-        "/api/v1/ai/strategy-draft", json={"idea": "x"}, headers=auth_headers
-    ).json()
+    body = client.post("/api/v1/ai/strategy-draft", json={"idea": "x"}, headers=auth_headers).json()
     assert body == {
         "valid": False,
         "dsl_json": None,
@@ -391,9 +388,7 @@ def test_explain_is_scoped_to_the_runs_owner(client, db, user, fake):
     db.add(other)
     db.commit()
     headers = {"Authorization": f"Bearer {create_access_token(other.id)}"}
-    response = client.post(
-        "/api/v1/ai/explain-backtest", json={"run_id": run.id}, headers=headers
-    )
+    response = client.post("/api/v1/ai/explain-backtest", json={"run_id": run.id}, headers=headers)
     assert response.status_code == 404
 
 
@@ -511,3 +506,101 @@ def test_anthropic_validate_needs_a_key():
     provider = registry.get("anthropic")
     assert provider.validate(Credentials()) == ["API key is required"]
     assert provider.validate(KEY) == []
+
+
+# ---------------------------------------------------------------- provider settings
+
+
+SELF_HOSTED = AIProviderDescriptor(
+    id="selfhosted",
+    name="Self-hosted",
+    fields=(
+        FieldSpec("api_key", "API key", secret=True),
+        FieldSpec("base_url", "Base URL"),
+        FieldSpec("region", "Region", required=False, choices=("in", "eu")),
+    ),
+    models=(ModelInfo("local-1", "Local", "mid"),),
+    default_model="local-1",
+)
+
+
+class SelfHostedProvider(FakeProvider):
+    descriptor = SELF_HOSTED
+
+    def __init__(self) -> None:
+        super().__init__(["{}"])
+        self.seen: list[tuple[str, str]] = []
+
+    def validate(self, credentials: Credentials) -> list[str]:
+        return missing_required(SELF_HOSTED, credentials)
+
+    def complete(self, credentials: Credentials, request: AIRequest) -> AIResponse:
+        self.seen.append((credentials.get("base_url"), credentials.get("region")))
+        return super().complete(credentials, request)
+
+
+def test_a_provider_can_have_settings_that_are_not_secret(
+    client, auth_headers, db, user, monkeypatch
+):
+    provider = SelfHostedProvider()
+    monkeypatch.setitem(registry._REGISTRY, "selfhosted", provider)
+    url = "/api/v1/ai/connections"
+    base = {"provider_id": "selfhosted", "label": "Mine", "secrets": {"api_key": "SK-LOCAL"}}
+
+    missing = client.post(url, json={**base, "config": {}}, headers=auth_headers)
+    assert missing.status_code == 422 and "Base URL is required" in missing.text
+    for bad in (
+        {"base_url": "http://ai.local", "region": "us"},
+        {"base_url": 7},
+        {"base_url": "x" * 201},
+    ):
+        assert (
+            client.post(url, json={**base, "config": bad}, headers=auth_headers).status_code == 422
+        )
+    unknown = client.post(
+        url, json={**base, "config": {"base_url": "u", "zone": "1"}}, headers=auth_headers
+    )
+    assert unknown.status_code == 422 and "zone" in unknown.text
+
+    config = {"base_url": " http://ai.local ", "region": "in", "monthly_token_budget": 1000}
+    made = client.post(url, json={**base, "config": config}, headers=auth_headers)
+    assert made.status_code == 201, made.text
+    body = made.json()
+    assert body["config"] == {
+        "base_url": "http://ai.local",
+        "region": "in",
+        "monthly_token_budget": 1000,
+    }
+    assert "SK-LOCAL" not in made.text and body["secrets_set"] == ["api_key"]
+
+    # The provider receives the settings beside the secret.
+    service.run(
+        db, user, use_case="strategy_draft", system="s", messages=(AIMessage("user", "hi"),)
+    )
+    assert provider.seen == [("http://ai.local", "in")]
+
+    # An update replaces the settings but cannot drop a required one.
+    dropped = client.patch(
+        f"{url}/{body['id']}", json={"config": {"region": "eu"}}, headers=auth_headers
+    )
+    assert dropped.status_code == 422 and "Base URL is required" in dropped.text
+    changed = client.patch(
+        f"{url}/{body['id']}",
+        json={"config": {"base_url": "http://other.local"}},
+        headers=auth_headers,
+    )
+    assert changed.status_code == 200 and changed.json()["config"] == {
+        "base_url": "http://other.local"
+    }
+
+
+def test_a_provider_with_only_a_key_still_refuses_unknown_settings(client, auth_headers, fake):
+    fake([])
+    body = {
+        "provider_id": "fake",
+        "label": "x",
+        "secrets": {"api_key": "K"},
+        "config": {"base_url": "u"},
+    }
+    response = client.post("/api/v1/ai/connections", json=body, headers=auth_headers)
+    assert response.status_code == 422 and "base_url" in response.text
