@@ -10,6 +10,7 @@ import type { StrategyGraph } from "../lib/strategyDsl";
 import { addOptionSelector, focusTarget, setIn } from "../lib/strategyForm";
 import { formatIstDate, formatIstTime } from "../lib/format";
 import { AiDraftPanel } from "./AiDraftPanel";
+import { StrategyImportDrawer } from "./StrategyImportDrawer";
 import { StrategyForm } from "./StrategyForm";
 import { Badge } from "./ui/Badge";
 import { Banner } from "./ui/Banner";
@@ -53,6 +54,8 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   const [railTab, setRailTab] = useState("validation");
   const [retry, setRetry] = useState(0);
   const [aiDraft, setAiDraft] = useState(false);
+  const [imported, setImported] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   const parsed = useMemo(() => parseDsl(dslText), [dslText]);
   const graph: StrategyGraph | null = useMemo(() => {
@@ -122,6 +125,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   const loadTemplate = (t: StrategyTemplate) => {
     setDslText(toText(t.dsl_json));
     setAiDraft(false);
+    setImported(false);
     setOpenedId("");
     setNotice(`Loaded template: ${t.name}`);
   };
@@ -129,6 +133,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   const openVersion = (v: StrategyVersion) => {
     setDslText(toText(v.dsl_json));
     setAiDraft(false);
+    setImported(false);
     setOpenedId(v.id);
     setNotice(`Opened v${v.version_int}. Saving creates a new version.`);
   };
@@ -150,6 +155,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
       setVersions(next);
       setOpenedId(saved.id);
       setAiDraft(false);
+    setImported(false);
       setNotice(`Saved version v${saved.version_int}`);
     } catch (err) {
       setNotice(errorMessage(err));
@@ -218,6 +224,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
         </ul>
         <FormField label="New strategy name" value={newName} onValueChange={setNewName} disabled={busy} />
         <Button onClick={() => void runCreate()} disabled={busy || !newName.trim()}>Create strategy</Button>
+        <Button onClick={() => setImportOpen(true)} disabled={busy}>Import</Button>
         <h3>New from template</h3>
         <ul className="studio-list">
           {templates.map((t) => (
@@ -236,6 +243,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
             <h2>{selected?.name ?? "No strategy selected"}</h2>
             <p className="ui-field-hint">{parsed.ok ? parsed.dsl.meta.name : "Invalid JSON"}</p>
             {aiDraft && <Badge variant="ai">AI draft — review before saving</Badge>}
+            {imported && <Badge variant="review">Imported draft — review before saving</Badge>}
           </div>
           <div className="studio-actions">
             <Button variant="primary" onClick={() => void runSave()} busy={busy} disabled={!strategyId || invalid || !validated}
@@ -296,6 +304,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
             <AiDraftPanel onOpenAiSettings={onOpenAiSettings} onLoad={(dsl) => {
               setDslText(toText(dsl));
               setAiDraft(true);
+              setImported(false);
               setOpenedId("");
               setRailTab("validation");
               setNotice("AI draft loaded. It is not saved; review it, then Save version.");
@@ -314,6 +323,14 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
             ))}
         </div>
       </aside>
+      <StrategyImportDrawer open={importOpen} onClose={() => setImportOpen(false)} onLoad={(dsl) => {
+        setDslText(toText(dsl));
+        setImported(true);
+        setAiDraft(false);
+        setOpenedId("");
+        setRailTab("validation");
+        setNotice("Imported draft loaded. It is not saved; review it, then Save version.");
+      }} />
       {notice && <Toast message={notice} onDismiss={() => setNotice("")} />}
     </div>
   );

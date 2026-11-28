@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StrategyDsl, StrategyTemplate } from "../api/types";
 import * as api from "../api/strategies";
 import * as ai from "../api/ai";
+import * as imp from "../api/strategyImport";
 import { StrategyStudio } from "./StrategyStudio";
 
 vi.mock("../api/ai", () => ({ draftStrategy: vi.fn() }));
+vi.mock("../api/strategyImport", () => ({ listImporters: vi.fn(), runImporter: vi.fn() }));
 vi.mock("reactflow", () => ({ default: () => null, Background: () => null, Controls: () => null }));
 vi.mock("reactflow/dist/style.css", () => ({}));
 vi.mock("../api/strategies", () => ({ createStrategy: vi.fn(), listStrategies: vi.fn(), listTemplates: vi.fn(),
@@ -84,6 +86,42 @@ describe("Strategies editor", () => {
     fireEvent.click(screen.getByLabelText("New York"));
     fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
     expect("market_sessions" in json().context).toBe(false);
+  });
+
+  it("Import opens a drawer; loading puts the draft in the editor, labelled and unsaved", async () => {
+    const importer = { id: "rules_json", name: "Rule document", kinds: ["json"], markets: ["india", "forex"], help: "A rule document.", uses_ai: false, max_bytes: 5000, example: "" };
+    vi.mocked(imp.listImporters).mockResolvedValue({ items: [importer], limits: { max_bytes: 262144 }, kinds: ["json"], markets: ["india", "forex"], reserved_ids: [] } as never);
+    vi.mocked(imp.runImporter).mockResolvedValue({ importer_id: "rules_json", filename: "", valid: true, confidence: "exact", notes: ["Read it."], unmapped: [], errors: [], summary: {}, saved: false,
+      dsl_json: { ...dsl, meta: { name: "From import" } } });
+    render(<StrategyStudio />); await ready();
+    expect(screen.queryByText("Imported draft — review before saving")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByRole("group", { name: "Importer" });
+    fireEvent.change(screen.getByLabelText("Paste the source"), { target: { value: "{}" } });
+    fireEvent.click(screen.getByRole("button", { name: "Run import" }));
+    await screen.findByRole("region", { name: "Import result" });
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("EMA test"); // nothing loaded yet
+    fireEvent.click(screen.getByRole("button", { name: "Load into editor" }));
+    await waitFor(() => expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("From import"));
+    expect(screen.getByText("Imported draft — review before saving")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.saveVersion).not.toHaveBeenCalled();
+    expect(api.createStrategy).not.toHaveBeenCalled();
+  });
+
+  it("the imported label goes away when a template is loaded", async () => {
+    const importer = { id: "rules_json", name: "Rule document", kinds: ["json"], markets: ["india"], help: "", uses_ai: false, max_bytes: 5000, example: "" };
+    vi.mocked(imp.listImporters).mockResolvedValue({ items: [importer], limits: { max_bytes: 1 }, kinds: ["json"], markets: ["india"], reserved_ids: [] } as never);
+    vi.mocked(imp.runImporter).mockResolvedValue({ importer_id: "rules_json", filename: "", valid: true, confidence: "exact", notes: ["n"], unmapped: [], errors: [], summary: {}, saved: false, dsl_json: dsl as unknown as Record<string, unknown> });
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByRole("group", { name: "Importer" });
+    fireEvent.change(screen.getByLabelText("Paste the source"), { target: { value: "{}" } });
+    fireEvent.click(screen.getByRole("button", { name: "Run import" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Load into editor" }));
+    await screen.findByText("Imported draft — review before saving");
+    fireEvent.click(screen.getByRole("button", { name: /EMA cross/ }));
+    expect(screen.queryByText("Imported draft — review before saving")).toBeNull();
   });
 
   it("edits the JSON and the form shows the change", async () => {

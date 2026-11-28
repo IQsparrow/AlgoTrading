@@ -1869,7 +1869,7 @@ body {
 .studio-sessions { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .studio-sessions legend { padding: 0 4px; font-size: 12px; color: var(--text-2); }
 .studio-session-row { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-.studio-session-row .rates-check { margin-top: 0; }
+.studio-session-row .rates-check { flex-direction: row; margin-top: 0; }
 .fx-equity { width: 100%; height: 160px; color: var(--accent); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 @media (max-width: 767px) {
   .fx-chart { height: 300px; }
@@ -1936,3 +1936,15 @@ body {
 .ui-drawer .watchlist { width: 100%; min-width: 0; padding: 0; border-right: 0; background: transparent; gap: 12px; }
 .ui-drawer .chip-row { flex-wrap: wrap; gap: 4px; }
 .ui-drawer .instrument-row { min-height: 64px; }
+
+/* B-26 strategy import */
+.import-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.import-cards { display: grid; gap: 8px; }
+.import-card { display: grid; gap: 4px; width: 100%; padding: 12px; border-radius: 8px; text-align: left; }
+.import-card[aria-pressed="true"] { border-color: var(--accent); background: var(--selected); }
+.import-card-name { font-weight: 600; }
+.import-review { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.import-review h3 { margin: 0 0 4px; font-size: 14px; }
+.import-review ul { margin: 4px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
+.import-panel textarea { min-height: 160px; font-family: var(--font-mono); }
+.import-panel input[type="file"] { max-width: 100%; }
