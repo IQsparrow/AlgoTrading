@@ -1792,7 +1792,8 @@ body {
 .backtests-page > .ui-field { max-width: 360px; }
 .bt-actions, .bt-badges, .summary-filters, .connections-actions, .connections-head-actions, .alerts-action { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .summary-filters { align-items: end; }
-.bt-result { display: grid; gap: 16px; min-width: 0; }
+.bt-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+.bt-result code { overflow-wrap: anywhere; }
 .backtests-page > .ui-tabs { max-width: 240px; }
 .sweep { gap: 20px; }
 .sweep-params, .sweep-split { display: grid; gap: 12px; min-width: 0; }

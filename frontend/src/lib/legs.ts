@@ -1,3 +1,4 @@
+import { ApiError, errorMessage } from "../api/client";
 import type { OptionLeg, PartialExitStep, PartialExits, StrategyDsl } from "../api/types";
 import { bumpVersion, cloneDsl, setIn } from "./strategyForm";
 
@@ -81,7 +82,7 @@ export function atrIndicatorPresent(dsl: StrategyDsl): boolean {
 
 /** Partial-exit methods allowed now: the single option selector takes percent and rr; ATR needs an ATR indicator. */
 export function partialMethods(dsl: StrategyDsl): { value: string; label?: string; disabled?: boolean }[] {
-  const single = dsl.option !== undefined;
+  const single = dsl.option != null;
   return [
     { value: "rr", label: "rr (risk multiple)" },
     { value: "percent" },
@@ -99,7 +100,7 @@ const NEW_STEP: PartialExitStep = { method: "rr", value: "1", close_percent: "50
 /** Turning it on starts with one step at 1R closing half. Turning it off removes the key. */
 export function setPartialEnabled(dsl: StrategyDsl, on: boolean): StrategyDsl {
   if (!on) return settleVersion(setIn(dsl, ["risk", "partial_exits"], undefined));
-  const method = dsl.option !== undefined ? "percent" : "rr";
+  const method = dsl.option != null ? "percent" : "rr";
   return settleVersion(setIn(dsl, ["risk", "partial_exits"], { steps: [{ ...NEW_STEP, method }], move_stop_to_entry: false }));
 }
 
@@ -165,3 +166,14 @@ export function remainderText(steps: PartialExitStep[]): string {
   if (rest === "0") return "The shares must add up to less than 100 %.";
   return `${rest} % stays for the target / stop`;
 }
+
+/** The API's BACKTEST_ONLY_FEATURE refusal in plain words, or null for any other error. */
+export function backtestOnlyText(err: unknown): string | null {
+  if (!(err instanceof ApiError) || err.code !== "BACKTEST_ONLY_FEATURE") return null;
+  const features = (err.details as { features?: unknown } | null | undefined)?.features;
+  const list = Array.isArray(features) && features.length > 0 ? ` Used here: ${features.join(", ")}.` : "";
+  return `Backtest only: ${err.message}.${list} Run it from Backtests instead.`;
+}
+
+/** The refusal text when it is one, else the usual error message. */
+export const refusalMessage = (err: unknown): string => backtestOnlyText(err) ?? errorMessage(err);

@@ -4,6 +4,7 @@ import { listStrategies, listVersions } from "../../api/strategies";
 import type { StrategySummary, StrategyVersion } from "../../api/types";
 import { equitySeries } from "../../lib/backtest";
 import { errorText } from "../../lib/connections";
+import { backtestOnlyText } from "../../lib/legs";
 import { exitReasonLabel, formatPercent } from "../../lib/format";
 import { EMPTY_COSTS, costProblems, formatPrice, fxCostRows, isSynthetic, money, runOptions, runProblems, utcRange, type CostForm, type Problems, type RunForm } from "../../lib/fx";
 import { Badge } from "../ui/Badge";
@@ -100,7 +101,7 @@ export function FxBacktestScreen() {
       setReport(null);
       setReport(await getFxReport(next.id));
     } catch (err) {
-      setRunError(errorText(err));
+      setRunError(backtestOnlyText(err) ?? errorText(err));
     } finally {
       setBusy(false);
     }

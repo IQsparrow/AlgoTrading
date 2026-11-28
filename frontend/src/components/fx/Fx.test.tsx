@@ -363,6 +363,15 @@ describe("Forex backtest", () => {
     expect(await screen.findByText("No trades in this test.")).toBeTruthy();
   });
 
+  it("shows the backtest-only refusal in plain words when the strategy uses partial exits or legs", async () => {
+    vi.mocked(api.createFxBacktest).mockRejectedValueOnce(new ApiError(422, "BACKTEST_ONLY_FEATURE", "this strategy uses multi-leg options, which run in the Indian backtest only; the Forex simulator does not support them yet (docs/28)", { features: ["multi-leg options"] }));
+    await fill();
+    fireEvent.click(btn("Run backtest"));
+    const text = await screen.findByText(/^Backtest only: this strategy uses multi-leg options/);
+    expect(text.textContent).toContain("Used here: multi-leg options.");
+    expect(text.textContent).toContain("Run it from Backtests instead.");
+  });
+
   it("says what is missing when there are no strategies", async () => {
     vi.mocked(strategies.listStrategies).mockResolvedValue([]);
     render(<FxBacktestScreen />);

@@ -94,7 +94,7 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
   const sessions = marketSessionsOf(dsl);
   const legs = legsOf(dsl);
   const partial = partialOf(dsl);
-  const hasShortRules = dsl.short_entry !== undefined || dsl.short_exit !== undefined;
+  const hasShortRules = dsl.short_entry != null || dsl.short_exit != null;
   const levelMethods = legs ? [{ value: "percent", label: "percent of net premium" }, { value: "points", label: "points of net premium" }] : null;
 
   const rules = (section: Section) => {
@@ -235,7 +235,7 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
             </div>
             {hasShortRules && <p className="ui-field-error" role="alert">Short rules are not allowed with option legs. Remove short entry and short exit in the JSON tab.</p>}
           </>
-        ) : dsl.option === undefined ? (
+        ) : dsl.option == null ? (
           <Button onClick={() => onChange(addOptionSelector(dsl))}>Trade options (add selector)</Button>
         ) : (
           <>

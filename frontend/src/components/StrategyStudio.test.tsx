@@ -309,4 +309,36 @@ describe("Strategies editor: partial exits and option legs (rule document 1.5)",
     expect(await screen.findByText("not a moneyness", { selector: ".ui-field-error" })).toBeTruthy();
     expect(screen.getAllByText("legs must share one expiry", { selector: ".ui-field-error" }).length).toBeGreaterThanOrEqual(1);
   });
+
+  it("opens a saved version, which the API returns with absent blocks as null, without crashing", async () => {
+    const saved = { ...dsl, option: null, options: null, short_entry: null, short_exit: null, risk: { ...dsl.risk, partial_exits: null, max_daily_loss: null } } as unknown as StrategyDsl;
+    vi.mocked(api.listVersions).mockResolvedValue([{ id: "v1", strategy_id: "s1", version_int: 1, dsl_schema_version: "1.2", validated: true, created_at: "2026-11-27T04:00:00Z", dsl_json: saved }]);
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(screen.getByRole("button", { name: "My strategy" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Versions" }));
+    fireEvent.click(await screen.findByRole("button", { name: "v1" }));
+    await screen.findByText(/Opened v1/);
+    expect(screen.getByRole("button", { name: "Trade options (add selector)" })).toBeTruthy();
+    expect(screen.queryByText(/Short rules are not allowed/)).toBeNull();
+    expect((screen.getByLabelText("Partial exits") as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(within(screen.getByRole("group", { name: "Option leg presets" })).getByRole("button", { name: "Straddle" }));
+    expect(screen.getAllByRole("group", { name: /^Leg \d$/ })).toHaveLength(2);
+    expect(screen.queryByText(/Short rules are not allowed/)).toBeNull();
+  });
+
+  it("opens a saved 1.5 version with option legs and partial exits in the form", async () => {
+    const saved = { ...dsl, dsl_schema_version: "1.5", option: null, short_entry: null, short_exit: null, options: [
+      { action: "SELL", right: "CE", moneyness: "ATM+1", expiry: "CURRENT_WEEK", ratio: 1 }, { action: "BUY", right: "CE", moneyness: "ATM+3", expiry: "CURRENT_WEEK", ratio: 1 }],
+      risk: { ...dsl.risk, stop_loss: { method: "percent", value: "40" } } } as unknown as StrategyDsl;
+    vi.mocked(api.listVersions).mockResolvedValue([{ id: "v1", strategy_id: "s1", version_int: 1, dsl_schema_version: "1.5", validated: true, created_at: "2026-11-27T04:00:00Z", dsl_json: saved }]);
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(screen.getByRole("button", { name: "My strategy" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Versions" }));
+    fireEvent.click(await screen.findByRole("button", { name: "v1" }));
+    await screen.findByText(/Opened v1/);
+    expect(screen.getAllByRole("group", { name: /^Leg \d$/ })).toHaveLength(2);
+    expect((within(screen.getByRole("group", { name: "Leg 1" })).getByLabelText("Action") as HTMLSelectElement).value).toBe("SELL");
+    expect(screen.getByText("Backtest only")).toBeTruthy();
+  });
 });
+

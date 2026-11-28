@@ -7,7 +7,7 @@ import {
   updateRiskProfile, type RiskProfileUpdate,
 } from "../api/paper";
 import { listStrategies, listVersions } from "../api/strategies";
-import { backtestOnlyFeatures } from "../lib/legs";
+import { backtestOnlyFeatures, refusalMessage } from "../lib/legs";
 import type { LiveStatus } from "../api/connections";
 import type { RatesMeta } from "../api/rates";
 import type { Instrument, PaperAccount, PaperAccountView, PaperDeployment, PaperLedgerRow, PaperOrder,
@@ -119,12 +119,12 @@ export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
     try { const message = await task(); if (message) setNotice(message); }
     catch (error) {
       const existing = duplicateDeploymentId(error);
-      if (existing) { setDuplicateId(existing); setActionError(DUPLICATE_DEPLOYMENT_TEXT); } else setActionError(errorMessage(error));
+      if (existing) { setDuplicateId(existing); setActionError(DUPLICATE_DEPLOYMENT_TEXT); } else setActionError(refusalMessage(error));
     }
     finally {
       if (accountId) {
         try { setData(await loadAccount(accountId)); }
-        catch (error) { setActionError(errorMessage(error)); }
+        catch (error) { setActionError(refusalMessage(error)); }
       }
       setBusy(false);
     }
@@ -142,7 +142,7 @@ export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
       const account = await createAccount(newName.trim(), newCapital.trim());
       setAccounts((current) => [...current, account]); setAccountId(account.id); setNewName("");
       setDrawer(null); setNotice(`Created account ${account.name}`);
-    } catch (failure) { setActionError(errorMessage(failure)); }
+    } catch (failure) { setActionError(refusalMessage(failure)); }
     finally { setBusy(false); }
   }
 
@@ -166,7 +166,7 @@ export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
   async function onDetails(order: PaperOrder) {
     setBusy(true); setActionError("");
     try { setDetail(await getOrderDetail(order.id)); }
-    catch (error) { setActionError(errorMessage(error)); }
+    catch (error) { setActionError(refusalMessage(error)); }
     finally { setBusy(false); }
   }
   const selected = data?.deployments.find((deployment) => deployment.id === selectedId);

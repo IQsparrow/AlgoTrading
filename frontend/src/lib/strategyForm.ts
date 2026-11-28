@@ -97,7 +97,7 @@ export function setTrailing(dsl: StrategyDsl, patch: TrailingPatch): StrategyDsl
 
 /** ATR trailing needs an ATR indicator and is refused for option strategies. */
 export function atrTrailingAvailable(dsl: StrategyDsl): boolean {
-  return dsl.indicators.some((i) => i.type === "ATR") && dsl.option === undefined;
+  return dsl.indicators.some((i) => i.type === "ATR") && dsl.option == null;
 }
 
 export function operandText(operand: RuleOperand): string {
@@ -130,7 +130,7 @@ export interface RulesView {
 
 export function rulesView(dsl: StrategyDsl, section: Section): RulesView | null {
   const group = dsl[section];
-  if (group === undefined) {
+  if (group == null) {
     return null;
   }
   const rows: RuleRow[] = [];
@@ -184,7 +184,7 @@ export function setRuleKind(dsl: StrategyDsl, section: Section, index: number, k
 
 export function addRule(dsl: StrategyDsl, section: Section): StrategyDsl {
   const group = dsl[section];
-  if (group === undefined) {
+  if (group == null) {
     return dsl;
   }
   const left = dsl.indicators[0]?.id ?? "close";
@@ -198,7 +198,7 @@ export function addRule(dsl: StrategyDsl, section: Section): StrategyDsl {
 
 export function removeRule(dsl: StrategyDsl, section: Section, index: number): StrategyDsl {
   const group = dsl[section];
-  if (group === undefined || group.conditions.length <= 1) {
+  if (group == null || group.conditions.length <= 1) {
     return dsl;
   }
   return setIn(

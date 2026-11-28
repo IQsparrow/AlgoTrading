@@ -143,11 +143,12 @@ export interface StrategyDsl {
   indicators: StrategyIndicator[];
   entry: RuleGroup;
   exit: RuleGroup;
-  short_entry?: RuleGroup;
-  short_exit?: RuleGroup;
-  option?: { right: "CE" | "PE"; moneyness: string; expiry: "CURRENT_WEEK" | "NEXT_WEEK" | "CURRENT_MONTH" };
+  /** A saved version returns absent blocks as null. */
+  short_entry?: RuleGroup | null;
+  short_exit?: RuleGroup | null;
+  option?: { right: "CE" | "PE"; moneyness: string; expiry: "CURRENT_WEEK" | "NEXT_WEEK" | "CURRENT_MONTH" } | null;
   /** 2 to 4 legs; replaces `option`. Rule document 1.5, backtest only. */
-  options?: OptionLeg[];
+  options?: OptionLeg[] | null;
   risk: StrategyRisk;
 }
 

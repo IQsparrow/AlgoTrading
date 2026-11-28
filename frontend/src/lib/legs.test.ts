@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { ApiError } from "../api/client";
 import type { StrategyDsl } from "../api/types";
 import {
-  addLeg, addPartialStep, applyPreset, backtestOnlyFeatures, partialMethods, remainderPercent, remainderText, removeLeg, removePartialStep, setLeg, setLegs,
+  addLeg, addPartialStep, backtestOnlyText, refusalMessage, applyPreset, backtestOnlyFeatures, partialMethods, remainderPercent, remainderText, removeLeg, removePartialStep, setLeg, setLegs,
   setMoveStopToEntry, setPartialEnabled, setPartialStep, usesVersion15,
 } from "./legs";
 
@@ -114,5 +115,22 @@ describe("backtest-only marking", () => {
     expect(backtestOnlyFeatures(undefined)).toEqual([]);
     expect(usesVersion15(applyPreset(base(), "straddle"))).toBe(true);
     expect(usesVersion15(base())).toBe(false);
+  });
+});
+
+describe("the backtest-only refusal", () => {
+  const refusal = new ApiError(422, "BACKTEST_ONLY_FEATURE", "this strategy uses partial exits, which run in the Indian backtest only; paper trading does not support them yet (docs/28)", { features: ["partial exits"] });
+
+  it("is put in plain words with the features and where to go instead", () => {
+    expect(backtestOnlyText(refusal)).toBe("Backtest only: this strategy uses partial exits, which run in the Indian backtest only; paper trading does not support them yet (docs/28). Used here: partial exits. Run it from Backtests instead.");
+    expect(backtestOnlyText(new ApiError(422, "BACKTEST_ONLY_FEATURE", "x", { features: ["partial exits", "multi-leg options"] }))).toContain("Used here: partial exits, multi-leg options.");
+    expect(backtestOnlyText(new ApiError(422, "BACKTEST_ONLY_FEATURE", "x"))).toBe("Backtest only: x. Run it from Backtests instead.");
+  });
+
+  it("is null for any other error, which keeps its own message", () => {
+    expect(backtestOnlyText(new ApiError(422, "VALIDATION_ERROR", "bad"))).toBeNull();
+    expect(backtestOnlyText(new Error("boom"))).toBeNull();
+    expect(refusalMessage(new Error("boom"))).toBe("boom");
+    expect(refusalMessage(refusal)).toContain("Backtest only:");
   });
 });

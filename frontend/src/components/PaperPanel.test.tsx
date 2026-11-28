@@ -65,6 +65,16 @@ describe("Deployments workspace", () => {
     expect(only.disabled).toBe(true);
     expect(select.value).toBe("v1");
   });
+  it("shows the BACKTEST_ONLY_FEATURE refusal in plain words when the API refuses a deployment", async () => {
+    vi.mocked(paper.createDeployment).mockRejectedValue(new ApiError(422, "BACKTEST_ONLY_FEATURE", "this strategy uses multi-leg options, which run in the Indian backtest only; paper trading does not support them yet (docs/28)", { features: ["multi-leg options"] }));
+    render(<PaperPanel role="owner" />); await loaded(); fireEvent.click(screen.getByRole("button", { name: "New deployment" }));
+    const drawer = screen.getByRole("dialog");
+    fireEvent.change(within(drawer).getByLabelText("Start date"), { target: { value: "2026-11-27" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Deploy strategy" }));
+    const text = await screen.findByText(/^Backtest only: this strategy uses multi-leg options/);
+    expect(text.textContent).toContain("Used here: multi-leg options.");
+    expect(text.textContent).toContain("Run it from Backtests instead.");
+  });
   it("creates an outside-signal paper deployment with account and decimal-string values", async () => {
     render(<PaperPanel role="owner" />); await loaded(); fireEvent.click(screen.getByRole("button", { name: "New deployment" }));
     const drawer = screen.getByRole("dialog"); expect(within(drawer).getByLabelText("Deployment account")).toBeTruthy();
