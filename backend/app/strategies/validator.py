@@ -12,6 +12,12 @@ from typing import Any
 from pydantic import ValidationError as PydanticValidationError
 
 from app.indicators.registry import normalize_params
+from app.strategies.checks_v15 import (
+    VERSION_GATE_TEXT,
+    check_option_legs,
+    check_partial_exits,
+    version_gate_issues,
+)
 from app.strategies.dsl import (
     INDICATOR_OUTPUTS,
     MAX_GROUP_DEPTH,
@@ -25,12 +31,7 @@ from app.strategies.dsl import (
     StrategyDSL,
     split_reference,
 )
-
-
-@dataclass(frozen=True)
-class ValidationIssue:
-    path: str
-    message: str
+from app.strategies.issues import ValidationIssue
 
 
 @dataclass
@@ -63,9 +64,15 @@ def validate_dsl(raw: Any) -> ValidationResult:
     try:
         dsl = StrategyDSL.model_validate(raw)
     except PydanticValidationError as exc:
+        gate = version_gate_issues(raw)
         return ValidationResult(
             dsl=None,
-            errors=[ValidationIssue(_format_loc(e["loc"]), e["msg"]) for e in exc.errors()],
+            errors=gate
+            + [
+                ValidationIssue(_format_loc(e["loc"]), e["msg"])
+                for e in exc.errors()
+                if not (gate and VERSION_GATE_TEXT in e["msg"])
+            ],
         )
 
     errors: list[ValidationIssue] = []
@@ -76,6 +83,8 @@ def validate_dsl(raw: Any) -> ValidationResult:
         _check_group(dsl.short_entry, "short_entry", 1, indicators, errors)
         _check_group(dsl.short_exit, "short_exit", 1, indicators, errors)
     _check_risk(dsl, errors)
+    check_partial_exits(dsl, errors)
+    check_option_legs(dsl, errors)
     if errors:
         return ValidationResult(dsl=None, errors=errors)
     return ValidationResult(dsl=dsl)
@@ -198,7 +207,8 @@ def _check_risk(dsl: StrategyDSL, errors: list[ValidationIssue]) -> None:
         errors.append(
             ValidationIssue("risk.position_sizing.value", "percent_capital must be at most 100")
         )
-    if risk.stop_loss.method == "percent" and risk.stop_loss.value > hundred:
+    # A multi-leg stop is a percent of the net premium; on a credit it may exceed 100 (docs/28).
+    if risk.stop_loss.method == "percent" and risk.stop_loss.value > hundred and not dsl.options:
         errors.append(ValidationIssue("risk.stop_loss.value", "percent stop must be at most 100"))
     trailing = risk.trailing_stop
     if (

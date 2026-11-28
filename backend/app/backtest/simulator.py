@@ -26,6 +26,15 @@ from typing import Protocol
 
 from app.backtest.costs import CostBreakdown, CostModel, Side
 from app.backtest.exit_fill import STOP, TARGET, ExitFill, exit_fill, exit_reason
+from app.backtest.partial_exits import (
+    STOP_AT_ENTRY_HIT,
+    Step,
+    plan_steps,
+    split_costs,
+    split_money,
+    step_reason,
+    touched,
+)
 from app.core.time import to_ist
 from app.core.valuation import OpenValue, account_equity
 from app.fno.continuous import RawQuote
@@ -103,6 +112,38 @@ class _Open:
     option_leg: OptionContract | None = None
     entry_costs: CostBreakdown | None = None
     trailed: bool = False  # the trailing stop has moved the stop from its entry level
+    # Partial exits (D111). All stay at their defaults for a document without them.
+    position: int = 0  # 1-based number of the position inside the run; 0 = not numbered
+    steps: list[Step] = field(default_factory=list)  # steps still to be taken, nearest first
+    stop_at_entry: bool = False  # the stop was moved to the entry price after a partial exit
+
+
+@dataclass(frozen=True)
+class LegFill:
+    """One leg of a multi-leg option position: its own fills, costs and blocked capital."""
+
+    action: str  # BUY or SELL at entry; the exit is the opposite order
+    contract: OptionContract
+    ratio: int
+    qty: int
+    entry_price: Decimal
+    exit_price: Decimal
+    entry_costs: CostBreakdown
+    exit_costs: CostBreakdown
+    margin: Decimal  # long leg: the premium paid; short leg: the margin model's requirement
+
+    @property
+    def gross_pnl(self) -> Decimal:
+        change = (self.exit_price - self.entry_price) * self.qty
+        return change if self.action == "BUY" else -change
+
+    @property
+    def costs(self) -> Decimal:
+        return self.entry_costs.total + self.exit_costs.total
+
+    @property
+    def net_pnl(self) -> Decimal:
+        return self.gross_pnl - self.costs
 
 
 @dataclass(frozen=True)
@@ -122,6 +163,10 @@ class TradeRecord:
     side: str = "LONG"
     instrument_id: str = ""
     margin: Decimal = ZERO
+    # D111. `position` links the rows of one position (0 = the run does not number positions).
+    # `legs` is filled for a multi-leg option position only; see `app.backtest.multileg`.
+    position: int = 0
+    legs: tuple[LegFill, ...] = ()
 
     @property
     def gross_pnl(self) -> Decimal:
@@ -174,6 +219,7 @@ class _Book:
         self.trades: list[TradeRecord] = []
         self.turnover = ZERO
         self.realized: dict[date, Decimal] = {}
+        self.positions = 0  # positions opened so far; counted only for partial exits (D111)
 
     def equity(self, price: Decimal) -> Decimal:
         pos = self.pos
@@ -228,6 +274,58 @@ class _Book:
         self.realized[day] = self.realized.get(day, ZERO) + trade.net_pnl
         self.trades.append(trade)
         self.pos = None
+        return trade
+
+    def reduce(self, bar: Bar, qty: int, price: Decimal, reason: str) -> TradeRecord:
+        """Close `qty` of the open position as its own trade row (a partial exit, D111). Exit
+        costs are charged on this fill; the entry costs and the blocked margin are shared out by
+        quantity, and what is left stays with the open remainder, so the rows of one position
+        add up exactly to what was charged."""
+        pos = self.pos
+        if pos is None or not 0 < qty < pos.qty:
+            raise RuntimeError("reduce needs an open position larger than the quantity closed")
+        long_pos = pos.side != "SHORT"
+        value = qty * price
+        exit_costs = self.cm.leg("SELL" if long_pos else "BUY", value)
+        entry_part, entry_rest = split_costs(pos.buy_costs, qty, pos.qty)
+        margin_part = split_money(pos.margin, qty, pos.qty)
+        part = _Open(
+            qty=qty,
+            entry_price=pos.entry_price,
+            entry_ts=pos.entry_ts,
+            entry_index=pos.entry_index,
+            entry_value=qty * pos.entry_price,
+            buy_costs=entry_part,
+            stop=pos.stop,
+            target=pos.target,
+            min_low=pos.min_low,
+            max_high=pos.max_high,
+            side=pos.side,
+            instrument_id=pos.instrument_id,
+            margin=margin_part,
+            position=pos.position,
+        )
+        if long_pos:
+            trade = _closed(part, bar.ts, price, reason, entry_part, exit_costs)
+        else:
+            trade = _closed(part, bar.ts, price, reason, exit_costs, entry_part)
+        if pos.margin > 0:
+            move = (price - pos.entry_price) if long_pos else (pos.entry_price - price)
+            self.cash += margin_part + move * qty - exit_costs.total
+        elif long_pos:
+            self.cash += value - exit_costs.total
+        else:
+            self.cash -= value + exit_costs.total
+        self.turnover += value
+        day = to_ist(bar.ts).date()
+        self.realized[day] = self.realized.get(day, ZERO) + trade.net_pnl
+        self.trades.append(trade)
+        pos.qty -= qty
+        pos.entry_value = pos.qty * pos.entry_price
+        pos.buy_costs = entry_rest
+        if pos.entry_costs is not None:
+            pos.entry_costs = entry_rest
+        pos.margin -= margin_part
         return trade
 
     def open_margin(
@@ -393,6 +491,7 @@ def _closed(
         side=pos.side,
         instrument_id=pos.instrument_id,
         margin=pos.margin,
+        position=pos.position,
     )
 
 
@@ -450,6 +549,76 @@ def ratchet_stop(
         level = _tick_down(best + distance, tick)
         if level < pos.stop:
             pos.stop, pos.trailed = level, True
+
+
+def _stop_label(pos: _Open) -> str:
+    """As `stop_reason`, plus the stop that a partial exit moved to the entry price (D111)."""
+    if pos.stop_at_entry and not pos.trailed:
+        return STOP_AT_ENTRY_HIT
+    return stop_reason(pos)
+
+
+def _attach_steps(
+    book: _Book,
+    result: SimResult,
+    dsl: StrategyDSL,
+    values: Values,
+    atr_id: str | None,
+    signal_index: int,
+    bar: Bar,
+    config: SimConfig,
+    day: date,
+    instrument_id: str,
+) -> None:
+    """Number the position just opened and plan its partial exits from the entry fill."""
+    pos, partial = book.pos, dsl.risk.partial_exits
+    if pos is None or partial is None:
+        return
+    book.positions += 1
+    pos.position = book.positions
+    steps, skipped = plan_steps(
+        partial,
+        values,
+        atr_id,
+        signal_index,
+        fill=pos.entry_price,
+        stop=pos.stop,
+        target=pos.target,
+        qty=pos.qty,
+        lot=lot_for(config, day, instrument_id),
+        long_position=pos.side != "SHORT",
+        tick=config.tick_size,
+    )
+    pos.steps = steps
+    for reason in skipped:
+        result.skipped.append(Skip(bar.ts, f"PARTIAL_EXIT: position {pos.position}: {reason}"))
+
+
+def _take_steps(
+    book: _Book,
+    pos: _Open,
+    dsl: StrategyDSL,
+    bar: Bar,
+    bar_open: Decimal,
+    high: Decimal,
+    low: Decimal,
+) -> None:
+    """Fill every pending step this bar reached, nearest first. A step is a limit order like a
+    target: it fills at its level, or at the open when the bar opens beyond it. Called only when
+    the stop was NOT touched on this bar (the stop wins a shared bar). After the first fill the
+    stop may move to the entry price; like a trailed stop it is first tested on the next bar."""
+    long_pos = pos.side != "SHORT"
+    filled = False
+    while pos.steps and touched(pos.steps[0], long_position=long_pos, high=high, low=low):
+        step = pos.steps.pop(0)
+        price = exit_fill(TARGET, long_position=long_pos, level=step.level, bar_price=bar_open)
+        book.reduce(bar, step.qty, price.price, step_reason(step.number))
+        filled = True
+    partial = dsl.risk.partial_exits
+    if filled and partial is not None and partial.move_stop_to_entry and not pos.stop_at_entry:
+        better = pos.entry_price > pos.stop if long_pos else pos.entry_price < pos.stop
+        if better:  # never loosens a stop the trailing stop already moved past the entry
+            pos.stop, pos.trailed, pos.stop_at_entry = pos.entry_price, False, True
 
 
 def time_exit_due(dsl: StrategyDSL, next_bar_ts: datetime) -> bool:
@@ -709,6 +878,8 @@ def simulate(
     """
     if not bars:
         raise SimulationError("no bars to simulate")
+    if dsl.options is not None:
+        raise SimulationError("a multi-leg strategy is replayed by simulate_multileg (docs/28)")
     values = prepare(dsl, bars)
     atr_id = atr_indicator_id(dsl)
     n = len(bars)
@@ -813,9 +984,11 @@ def simulate(
                 (raw_high >= pos.target) if long_pos else (raw_low <= pos.target)
             )
             fill: ExitFill | None = None
+            if pos.steps and not stop_hit:
+                _take_steps(book, pos, dsl, bar, raw_open, raw_high, raw_low)
             if stop_hit:
                 fill = exit_fill(STOP, long_position=long_pos, level=pos.stop, bar_price=raw_open)
-                reason = exit_reason(stop_reason(pos), fill.gap_through)
+                reason = exit_reason(_stop_label(pos), fill.gap_through)
             elif target_hit and pos.target is not None:
                 fill = exit_fill(
                     TARGET, long_position=long_pos, level=pos.target, bar_price=raw_open
@@ -989,6 +1162,10 @@ def _try_open(
         book.buy(bar, index, plan.qty, fill, plan.stop, plan.target, instrument_id)
     if book.pos is not None:
         book.pos.option_leg = option_leg
+        if dsl.risk.partial_exits is not None:
+            _attach_steps(
+                book, result, dsl, values, atr_id, signal_index, bar, config, day, instrument_id
+            )
 
 
 def _roll(
@@ -1006,6 +1183,10 @@ def _roll(
     pos = book.pos
     if pos is None or quote.roll_from_open is None or quote.roll_to_open is None:
         return
+    if dsl.risk.partial_exits is not None:
+        raise SimulationError(
+            "partial exits are not supported across a futures rollover; use a specific contract"
+        )
     side = pos.side
     try:
         qty = rolled_quantity(

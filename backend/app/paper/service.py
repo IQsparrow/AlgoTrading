@@ -60,6 +60,7 @@ from app.paper.risk import (
 )
 from app.paper.trades import Fill as TradeFill
 from app.paper.trades import pair_fills
+from app.strategies.checks_v15 import refuse_backtest_only
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 from app.strategies.validator import shorts_rejected
@@ -545,6 +546,7 @@ def create_deployment(
         raise ValidationError("slippage_bps must not be negative")
     version = _owned_version(db, user, strategy_version_id)
     dsl = StrategyDSL.model_validate(version.dsl_json)
+    refuse_backtest_only(dsl, "live paper trading" if mode == LIVE_MODE else "paper trading")
     timeframe = dsl.context.timeframe
     if timeframe == "1d":
         raise ValidationError(
@@ -874,6 +876,7 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
             "strategy version not found", details={"strategy_version_id": dep.strategy_version_id}
         )
     dsl = StrategyDSL.model_validate(version.dsl_json)
+    refuse_backtest_only(dsl, "paper trading")
     instrument = db.get(Instrument, dep.instrument_id)
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": dep.instrument_id})

@@ -83,6 +83,7 @@ Output: `{ valid: true }` or `{ valid: false, errors: [{path, message}] }`.
 - Saving a strategy change creates a **new immutable `strategy_version`** (version_int++).
 - Deployments/backtests always reference a specific version → full reproducibility.
 - The visual graph (node positions) is stored alongside DSL for UI reconstruction but is not part of evaluation.
+- Version `1.5` (D111) adds `risk.partial_exits` and the `options` list of option legs, for the Indian backtest only; the paper, live-paper and Forex paths refuse them. Rules, examples and refusals: `docs/28_MULTILEG_AND_PARTIAL_EXITS.md`.
 
 ## 7. Safety Boundaries
 

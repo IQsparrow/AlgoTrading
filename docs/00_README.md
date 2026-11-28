@@ -39,6 +39,7 @@ Read documents in order.
 | 25 | `25_UI_DESIGN.md` | **Final UI design:** navigation, shell, tokens, components, every screen |
 | 26 | `26_STRATEGY_IMPORT.md` | Strategy import plug point: importer contract, limits, API; bot analysers `trade_history` and `bot_text` |
 | 27 | `27_TELEGRAM_SIGNALS.md` | Telegram signal reader: reader choice, untrusted text, links and rules, failure behaviour, owner steps |
+| 28 | `28_MULTILEG_AND_PARTIAL_EXITS.md` | Partial exits and multi-leg option strategies (rule document 1.5, backtest only): rules, worked examples, refusals |
 | – | `00_VISION.md` | **Owner's vision and requirements** (outranks other docs) |
 | – | `BOARD.md` | Current tasks and status |
 | – | `HISTORY.md` | Round-by-round build history |

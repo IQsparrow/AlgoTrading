@@ -33,6 +33,11 @@ DSL_SCHEMA_VERSION_SHORTS = "1.1"
 DSL_SCHEMA_VERSION_OPTIONS = "1.2"
 DSL_SCHEMA_VERSION_TIME_EXIT = "1.3"
 DSL_SCHEMA_VERSION_FX_SESSIONS = "1.4"
+DSL_SCHEMA_VERSION_PARTIAL_MULTILEG = "1.5"  # partial exits and multi-leg options (D111)
+MAX_PARTIAL_STEPS = 3
+MIN_OPTION_LEGS = 2
+MAX_OPTION_LEGS = 4
+MAX_LEG_RATIO = 10
 MarketSession = Literal["sydney", "tokyo", "london", "new_york"]
 MAX_GROUP_DEPTH = 4
 MAX_CONDITIONS_PER_GROUP = 20
@@ -190,6 +195,23 @@ class TrailingStop(StrictModel):
         return self
 
 
+class PartialExitStep(StrictModel):
+    """Close `close_percent` of the ORIGINAL quantity once the trade has moved `value` in its
+    favour, measured like a target (docs/28)."""
+
+    method: Literal["percent", "atr", "points", "rr"]
+    value: PositiveDecimal
+    close_percent: Annotated[Decimal, BeforeValidator(_reject_float), Field(gt=0, lt=100)]
+
+
+class PartialExits(StrictModel):
+    """v1.5, backtest only. Steps are listed nearest first. What the steps leave open exits
+    through the target, the stop, the trailing stop, the time exit or the exit rules."""
+
+    steps: list[PartialExitStep] = Field(min_length=1, max_length=MAX_PARTIAL_STEPS)
+    move_stop_to_entry: bool = False
+
+
 class Risk(StrictModel):
     """Position sizing and a stop are mandatory; the deterministic risk engine enforces them
     (docs/08)."""
@@ -200,6 +222,7 @@ class Risk(StrictModel):
     trailing_stop: TrailingStop = Field(default_factory=TrailingStop)
     max_risk_per_trade: PositiveDecimal | None = None
     max_daily_loss: PositiveDecimal | None = None
+    partial_exits: PartialExits | None = None
 
 
 class OptionSelector(StrictModel):
@@ -217,12 +240,31 @@ class OptionSelector(StrictModel):
         return self
 
 
+class OptionLeg(StrictModel):
+    """One leg of a multi-leg option position (v1.5, backtest only). Strike and expiry use the
+    single selector's vocabulary; `ratio` is a whole number of lots per lot of the structure."""
+
+    action: Literal["BUY", "SELL"]
+    right: Literal["CE", "PE"]
+    moneyness: str
+    expiry: Literal["CURRENT_WEEK", "NEXT_WEEK", "CURRENT_MONTH"]
+    ratio: Annotated[int, Field(strict=True, ge=1, le=MAX_LEG_RATIO)] = 1
+
+    @model_validator(mode="after")
+    def _moneyness(self) -> OptionLeg:
+        from app.options.selection import parse_moneyness
+
+        parse_moneyness(self.moneyness)
+        return self
+
+
 class StrategyDSL(StrictModel):
     """v1.0 is long-only. v1.1 adds shorts. v1.2 adds an option selector. v1.3 adds a time exit
     (and may use shorts and the option selector). v1.4 adds Forex market sessions (and may use
-    everything before it). Older documents stay valid."""
+    everything before it). v1.5 adds partial exits and a list of option legs, for the Indian
+    backtest only (docs/28). Older documents stay valid."""
 
-    dsl_schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4"]
+    dsl_schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"]
     meta: Meta
     context: Context
     indicators: list[IndicatorSpec] = Field(default_factory=list, max_length=MAX_INDICATORS)
@@ -231,6 +273,9 @@ class StrategyDSL(StrictModel):
     short_entry: Group | None = None
     short_exit: Group | None = None
     option: OptionSelector | None = None
+    options: list[OptionLeg] | None = Field(
+        default=None, min_length=MIN_OPTION_LEGS, max_length=MAX_OPTION_LEGS
+    )
     risk: Risk
 
     @model_validator(mode="after")
@@ -242,13 +287,25 @@ class StrategyDSL(StrictModel):
             )
         if (self.short_entry is None) != (self.short_exit is None):
             raise ValueError("short_entry and short_exit must both be set")
-        if self.option is not None and self.dsl_schema_version not in ("1.2", "1.3", "1.4"):
+        if self.option is not None and self.dsl_schema_version not in ("1.2", "1.3", "1.4", "1.5"):
             raise ValueError(
                 "option selector requires dsl_schema_version 1.2; stored 1.0 and 1.1 documents "
                 "stay unchanged"
             )
-        if self.context.exit_time is not None and self.dsl_schema_version not in ("1.3", "1.4"):
+        if self.context.exit_time is not None and self.dsl_schema_version not in (
+            "1.3",
+            "1.4",
+            "1.5",
+        ):
             raise ValueError("exit_time requires dsl_schema_version 1.3")
-        if self.context.market_sessions is not None and self.dsl_schema_version != "1.4":
+        if self.context.market_sessions is not None and self.dsl_schema_version not in (
+            "1.4",
+            "1.5",
+        ):
             raise ValueError("market_sessions requires dsl_schema_version 1.4")
+        if self.dsl_schema_version != DSL_SCHEMA_VERSION_PARTIAL_MULTILEG:
+            if self.risk.partial_exits is not None:
+                raise ValueError("risk.partial_exits requires dsl_schema_version 1.5")
+            if self.options is not None:
+                raise ValueError("options (multi-leg) requires dsl_schema_version 1.5")
         return self

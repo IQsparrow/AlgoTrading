@@ -18,8 +18,10 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.backtest import positions
 from app.backtest.costs import IN_EQUITY_INTRADAY_V1, CostModel, equity_cost_model
 from app.backtest.metrics import compute_metrics
+from app.backtest.multileg import simulate_multileg
 from app.backtest.simulator import SimConfig, SimResult, SimulationError, TradeRecord, simulate
 from app.core.errors import AppError, NotFoundError, ValidationError
 from app.core.money import money, price
@@ -44,6 +46,7 @@ from app.fno.margin import margin_model_from_config
 from app.fno.rates import configured_lot_size, rate
 from app.fno.series import load_continuous, load_specific
 from app.live.errors import LiveDataGap
+from app.options.pricer import OptionPricer
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 from app.strategies.validator import shorts_rejected
@@ -219,9 +222,10 @@ def _build_report(
     result: SimResult,
     snapshot: dict[str, Any],
     interval_seconds: int,
+    real_premiums: bool = False,
 ) -> dict[str, Any]:
     metrics = compute_metrics(result, params.initial_capital, interval_seconds)
-    return {
+    report = {
         "config": {
             "strategy_version_id": params.strategy_version_id,
             "instrument_id": params.instrument_id,
@@ -241,6 +245,9 @@ def _build_report(
         "equity_curve": [{"ts": ts, "equity": money(v)} for ts, v in result.equity],
         "data_snapshot": snapshot,
     }
+    if positions.numbered(dsl):  # D111: fields are added, never changed (docs/28)
+        positions.extend_report(report, dsl, result.trades, real_premiums=real_premiums)
+    return report
 
 
 def _lot_on_or_refuse(db: Session, underlying: str) -> Callable[[date, str], int]:
@@ -282,15 +289,26 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
     if params.fx is not None:
         raise ValidationError("Forex options were sent for an instrument that is not a pair")
     refuse_fx_only_rules(instrument, dsl.context.market_sessions)
+    from app.options.multileg_run import leg_pricers_for, resolve_leg_premiums
     from app.options.real_premiums import REAL, resolve_premiums
     from app.options.run import bars_from_rows, pricer_for, underlying_rows
 
+    leg_pricers: tuple[OptionPricer, ...] | None = None
     try:
-        option_pricer = pricer_for(dsl, instrument, params.contract_mode)
+        if dsl.options is not None:  # multi-leg (D111): one pricer per leg, no single pricer
+            leg_pricers = leg_pricers_for(dsl, instrument, params.contract_mode)
+            option_pricer = None
+        else:
+            option_pricer = pricer_for(dsl, instrument, params.contract_mode)
     except ValueError as exc:
         raise BacktestRefused(str(exc)) from exc
+    if dsl.risk.partial_exits is not None and params.contract_mode == "continuous":
+        raise BacktestRefused(
+            "partial exits are not supported on the continuous futures series (a rollover would "
+            "reopen the position); backtest a specific contract instead"
+        )
     cost_model_id = params.cost_model_id
-    if option_pricer is not None:
+    if option_pricer is not None or leg_pricers is not None:
         traded_segment = "OPT"
         traded_product = "NRML"
         if cost_model_id != "in_fno_v1":
@@ -318,7 +336,37 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
     cost_model: CostModel | FnOCostModel | None
     premium_source: dict[str, Any] | None = None
     premium_snapshot: dict[str, Any] = {}
-    if option_pricer is not None:
+    real_premiums = False
+    if leg_pricers is not None:
+        cost_model = fno_cost_model("OPT")
+        underlying = leg_pricers[0].underlying
+        # One premium source for every leg and the whole run, decided before the first bar.
+        leg_premiums = resolve_leg_premiums(
+            db, instrument, leg_pricers, timeframe, params.from_ts, params.to_ts
+        )
+        premium_source = leg_premiums.label
+        leg_pricers = leg_premiums.pricers
+        if leg_premiums.source == REAL:
+            real_premiums = True
+            rows = leg_premiums.rows
+            premium_snapshot = leg_premiums.snapshot
+        else:
+            rows = underlying_rows(underlying, timeframe, params.to_ts, now)
+        bars = bars_from_rows(rows)
+        config = SimConfig(
+            initial_capital=params.initial_capital,
+            slippage_bps=params.slippage_bps,
+            lot_size=configured_lot_size(underlying),
+            tick_size=instrument.tick_size,
+            cost_model=cost_model,
+            segment="OPT",
+            product="NRML",
+            underlying=underlying,
+            no_entry_days_before_expiry=int(str(rate("no_entry_days_before_expiry"))),
+            margin_model=margin_model_from_config(),
+            lots_override=params.lots,
+        )
+    elif option_pricer is not None:
         cost_model = fno_cost_model("OPT")
         # One premium source for the whole run, decided before the first bar (D108, D63).
         premiums = resolve_premiums(
@@ -431,7 +479,12 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
 
     def execute(variant: StrategyDSL) -> Executed:
         try:
-            result = simulate(variant, bars, config, start_ts=as_utc(params.from_ts))
+            if leg_pricers is not None:
+                result = simulate_multileg(
+                    variant, bars, config, leg_pricers, start_ts=as_utc(params.from_ts)
+                )
+            else:
+                result = simulate(variant, bars, config, start_ts=as_utc(params.from_ts))
         except SimulationError as exc:
             raise BacktestRefused(str(exc)) from exc
         except LiveDataGap as exc:
@@ -441,7 +494,14 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
                 "model. Choose a range the stored premiums cover."
             ) from exc
         report = _build_report(
-            params, variant, cost_model, config, result, snapshot, INTERVAL_SECONDS[timeframe]
+            params,
+            variant,
+            cost_model,
+            config,
+            result,
+            snapshot,
+            INTERVAL_SECONDS[timeframe],
+            real_premiums,
         )
 
         def trade_rows() -> list[dict[str, Any]]:
@@ -471,6 +531,7 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
                                 "buy": t.buy_costs.to_json(),
                                 "sell": t.sell_costs.to_json(),
                                 "margin": str(money(t.margin)),
+                                **positions.trade_extra(t),
                             }
                         ),
                     }
