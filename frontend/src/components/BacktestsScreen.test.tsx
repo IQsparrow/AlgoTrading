@@ -73,8 +73,8 @@ describe("Backtests screen", () => {
     expect(screen.getByText("1.2%")).toBeTruthy(); // max drawdown, from a ratio string
     expect(screen.getByText("50.0%")).toBeTruthy(); // win rate
     const exits = screen.getByRole("region", { name: "Exits by reason" });
-    expect(within(exits).getByText("trailing stop hit")).toBeTruthy();
-    expect(within(exits).getByText("time exit")).toBeTruthy();
+    expect(within(exits).getByText("Trailing stop hit")).toBeTruthy();
+    expect(within(exits).getByText("Time exit")).toBeTruthy();
     expect(within(exits).getByText("+50.10")).toBeTruthy(); // 50.05 + 0.05, exactly
     expect(within(screen.getByRole("region", { name: "Itemized costs" })).getByText("Brokerage")).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "Trade list" })).getAllByRole("row")).toHaveLength(5);

@@ -9,7 +9,6 @@ export const LAYOUTS = [1, 2, 4] as const;
 export type LayoutCount = (typeof LAYOUTS)[number];
 
 /** Settings are kept for every slot, so going from 4 charts to 1 and back brings the other three back as they were. */
-export const PANE_SLOTS = 4;
 export const DEFAULT_TIMEFRAMES: Timeframe[] = ["1d", "5m", "15m", "60m"];
 
 export interface PaneSettings {
@@ -73,10 +72,6 @@ export function setSyncCrosshair(state: ChartLayoutState, on: boolean): ChartLay
 /** The panes that are on screen. */
 export function visiblePanes(state: ChartLayoutState): { index: number; pane: PaneSettings }[] {
   return state.panes.slice(0, state.layout).map((pane, index) => ({ index, pane }));
-}
-
-export function paneLabel(index: number, pane: PaneSettings): string {
-  return `Chart ${index + 1}: ${pane.instrument?.symbol ?? "empty"} ${pane.timeframe}`;
 }
 
 function isTimeframe(value: unknown): value is Timeframe {

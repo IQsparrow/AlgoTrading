@@ -25,7 +25,7 @@ describe("Daily summary", () => {
     render(<DailySummary />);
     const table = await screen.findByRole("region", { name: "Daily summary" });
     expect(within(table).getByText("Main paper")).toBeTruthy();
-    expect(within(table).getByText("FEED_HALT x2")).toBeTruthy();
+    expect(within(table).getByText("Feed halt x2")).toBeTruthy();
     expect(within(table).getByText("none")).toBeTruthy();
     expect(screen.getByText("+68.50")).toBeTruthy(); // 90.05 - 21.55
     expect(screen.getByText("+80.00")).toBeTruthy(); // 100.10 - 20.10

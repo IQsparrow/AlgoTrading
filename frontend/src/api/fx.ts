@@ -40,13 +40,6 @@ export interface FxMarket {
 /** [ts, open, high, low, close, volume, open_interest|null, flags, spread|null]; OHLC is the mid price. */
 export type FxCandleRow = [string, string, string, string, string, string, string | null, string[], string | null];
 
-export interface FxCostModel {
-  model: Record<string, string | null>;
-  model_hash: string;
-  fields: Record<string, string>;
-  notes: string;
-}
-
 export interface FxSizeRequest {
   instrument_id: string;
   equity: string;
@@ -180,7 +173,6 @@ export const listFxPairs = (): Promise<FxPairs> => apiRequest(`${BASE}/pairs`);
 export const seedFxPairs = (): Promise<{ created: number; items: FxPair[] }> =>
   apiRequest(`${BASE}/pairs/seed`, { method: "POST" });
 export const getFxMarket = (): Promise<FxMarket> => apiRequest(`${BASE}/market`);
-export const getFxCostModel = (): Promise<FxCostModel> => apiRequest(`${BASE}/cost-model`);
 
 export const sizeFxPosition = (body: FxSizeRequest): Promise<FxSizeResult> =>
   apiRequest(`${BASE}/position-size`, { method: "POST", body: JSON.stringify(body) });

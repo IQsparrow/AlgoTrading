@@ -51,9 +51,9 @@
   --primary: #14171c;
   --selected: #e6eaf0;
   --accent: #b5621a;
-  --up: #0e8a5f;
+  --up: #0a7350;
   --down: #c8323f;
-  --warn: #8f6f0a;
+  --warn: #7a5d07;
   --danger: #c62a2f;
   --info: #4553c9;
   --up-bg: color-mix(in srgb, var(--up) 14%, #ffffff);
@@ -517,24 +517,6 @@ input[type="date"] {
   gap: 4px;
 }
 
-.studio-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.studio-fields {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.studio-notice {
-  color: var(--muted);
-  font-size: 12px;
-}
-
 .studio-versions {
   margin: 0;
   padding-left: 18px;
@@ -653,48 +635,6 @@ input[type="date"] {
   align-items: flex-end;
 }
 
-.paper-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
-.paper-tone-up {
-  color: var(--up);
-}
-
-.paper-tone-down {
-  color: var(--down);
-}
-
-.paper-tone-flat {
-  color: var(--muted);
-}
-
-.paper-recon {
-  margin: 0;
-  font-weight: 600;
-  color: var(--down);
-}
-
-.paper-recon[data-ok="true"] {
-  color: var(--up);
-}
-
-.paper-checks {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.paper-checks li[data-ok="false"] {
-  color: var(--down);
-}
-
 /* Option chain (D61): ATM row highlighted, strike column set apart. */
 .chain-badges {
   display: flex;
@@ -730,10 +670,6 @@ input[type="date"] {
 
 .conn-form {
   max-width: 520px;
-}
-
-.conn-saved {
-  color: var(--up);
 }
 
 .conn-problems {

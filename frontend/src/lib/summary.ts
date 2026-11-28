@@ -1,3 +1,4 @@
+import { enumLabel } from "./format";
 import type { DailySummaryAccount } from "../api/types";
 
 export const SUMMARY_MODES = [
@@ -27,9 +28,10 @@ export function unrealizedHint(account: Pick<DailySummaryAccount, "unrealized_pn
   return account.unrealized_pnl === null ? "A past day has no mark price" : "";
 }
 
-/** "FEED_HALT x2" for repeats, the bare rule for one. */
+/** "Feed halt x2" for repeats, the bare rule for one. */
 export function riskEventLabel(event: { rule: string; count: number }): string {
-  return event.count > 1 ? `${event.rule} x${event.count}` : event.rule;
+  const rule = enumLabel(event.rule);
+  return event.count > 1 ? `${rule} x${event.count}` : rule;
 }
 
 /** One line for the table cell; "none" when the day was quiet. */

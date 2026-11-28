@@ -58,9 +58,18 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   throw new ApiError(
     res.status,
     body?.error?.code ?? "HTTP_ERROR",
-    body?.error?.message ?? `Request failed (${res.status})`,
+    body?.error?.message ?? statusMessage(res.status),
     body?.error?.details,
   );
+}
+
+/** What a reader sees when the server sent no message of its own; never the bare status number. */
+export function statusMessage(status: number): string {
+  if (status === 401) return "Your session has ended. Sign in again.";
+  if (status === 403) return "You are not allowed to do this.";
+  if (status === 404) return "That item was not found.";
+  if (status >= 500) return "The server had a problem. Try again in a moment.";
+  return "The request could not be completed.";
 }
 
 export function errorMessage(err: unknown): string {

@@ -33,8 +33,8 @@ describe("Journal", () => {
     const table = await screen.findByRole("region", { name: "Journal trades" });
     await waitFor(() => expect(within(table).getAllByRole("row").length).toBe(1 + 2 + 2));
     expect(paper.getTrades).toHaveBeenCalledWith("a1", {});
-    expect(within(table).getByText("trailing stop hit")).toBeTruthy();
-    expect(within(table).getByText("time exit")).toBeTruthy();
+    expect(within(table).getByText("Trailing stop hit")).toBeTruthy();
+    expect(within(table).getByText("Time exit")).toBeTruthy();
     expect(within(table).getAllByText("+716.15").length).toBe(2); // the trade and its day total
     expect(screen.getByLabelText("Net P&L").textContent).toContain("+664.15"); // 716.15 - 52.00
     const open = screen.getByRole("region", { name: "Still open" });
@@ -44,7 +44,7 @@ describe("Journal", () => {
 
   it("sends the IST day range as [from, to) and filters the symbol in the browser", async () => {
     render(<JournalScreen />);
-    await screen.findByText("time exit");
+    await screen.findByText("Time exit");
     fireEvent.change(screen.getByLabelText("From (IST day)"), { target: { value: "2026-11-27" } });
     fireEvent.change(screen.getByLabelText("To (IST day)"), { target: { value: "2026-11-27" } });
     await waitFor(() => expect(paper.getTrades).toHaveBeenLastCalledWith("a1", { from: "2026-11-27T00:00:00+05:30", to: "2026-11-28T00:00:00+05:30" }));
@@ -63,7 +63,7 @@ describe("Journal", () => {
     vi.stubGlobal("URL", { createObjectURL: (b: Blob) => { blob = b; return "blob:x"; }, revokeObjectURL: vi.fn() });
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     render(<JournalScreen />);
-    await screen.findByText("time exit");
+    await screen.findByText("Time exit");
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
     let text = await (blob as unknown as Blob).text();
     expect(text).toContain("2026-11-27,NIFTY 50,LONG,75,2026-11-26T04:00:00+00:00,24000.050000,2026-11-27T05:00:00+00:00,24010.150000,-50.000000,2.000000,-52.000000,time exit");
@@ -78,7 +78,7 @@ describe("Journal", () => {
 
   it("keys notes on the trade id and shows them again after a remount", async () => {
     const { unmount } = render(<JournalScreen />);
-    await screen.findByText("time exit");
+    await screen.findByText("Time exit");
     fireEvent.click(screen.getAllByRole("button", { name: /Add note for NIFTY 50/ })[0]!);
     const form = await screen.findByRole("form", { name: "Trade note" });
     fireEvent.change(within(form).getByLabelText("Note"), { target: { value: "sold into weakness" } });
@@ -113,6 +113,6 @@ describe("Journal", () => {
     render(<JournalScreen />);
     expect(await screen.findByText("trades down")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("time exit")).toBeTruthy();
+    expect(await screen.findByText("Time exit")).toBeTruthy();
   });
 });

@@ -10,12 +10,6 @@ export function tradeSymbol(trade: Pick<ClosedTrade, "instrument">): string {
   return describeInstrument(trade.instrument, "Instrument unavailable");
 }
 
-export interface JournalFilter {
-  from: string;
-  to: string;
-  symbol: string;
-}
-
 const IST = "+05:30";
 
 /** The API takes the exit time as [from, to): an inclusive IST day range becomes midnight to the next midnight. */

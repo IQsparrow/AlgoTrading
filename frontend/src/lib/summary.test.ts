@@ -44,8 +44,8 @@ describe("unrealized", () => {
 
 describe("text", () => {
   it("counts repeated risk events", () => {
-    expect(riskEventLabel({ rule: "FEED_HALT", count: 1 })).toBe("FEED_HALT");
-    expect(riskEventLabel({ rule: "FEED_HALT", count: 3 })).toBe("FEED_HALT x3");
+    expect(riskEventLabel({ rule: "FEED_HALT", count: 1 })).toBe("Feed halt");
+    expect(riskEventLabel({ rule: "FEED_HALT", count: 3 })).toBe("Feed halt x3");
   });
 
   it("says none for a quiet day", () => {
@@ -55,7 +55,7 @@ describe("text", () => {
         { rule: "FEED_HALT", decision: "HALT", count: 2 },
         { rule: "KILL_SWITCH", decision: "INFO", count: 1 },
       ]),
-    ).toBe("FEED_HALT x2, KILL_SWITCH");
+    ).toBe("Feed halt x2, Kill switch");
   });
 
   it("shows wins and losses next to the trade count", () => {

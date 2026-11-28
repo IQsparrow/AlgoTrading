@@ -11,7 +11,7 @@ import { FxChartScreen } from "./FxChartScreen";
 import { FxToolsScreen } from "./FxToolsScreen";
 
 vi.mock("../../api/fx", () => ({
-  listFxPairs: vi.fn(), seedFxPairs: vi.fn(), getFxMarket: vi.fn(), getFxCostModel: vi.fn(), sizeFxPosition: vi.fn(),
+  listFxPairs: vi.fn(), seedFxPairs: vi.fn(), getFxMarket: vi.fn(), sizeFxPosition: vi.fn(),
   estimateFxCosts: vi.fn(), listFxCandles: vi.fn(), createFxBacktest: vi.fn(), getFxReport: vi.fn(),
 }));
 vi.mock("../../api/strategies", () => ({ listStrategies: vi.fn(), listVersions: vi.fn() }));
@@ -89,9 +89,9 @@ describe("Forex pairs and chart", () => {
   });
 
   it("shows a retry when bars fail to load", async () => {
-    vi.mocked(api.listFxCandles).mockRejectedValue(new ApiError(500, "HTTP_ERROR", "Request failed (500)"));
+    vi.mocked(api.listFxCandles).mockRejectedValue(new ApiError(500, "HTTP_ERROR", "The server had a problem. Try again in a moment."));
     render(<FxChartScreen role="owner" />);
-    expect(await screen.findByText("Request failed (500)")).toBeTruthy();
+    expect(await screen.findByText("The server had a problem. Try again in a moment.")).toBeTruthy();
     vi.mocked(api.listFxCandles).mockResolvedValue(candles);
     fireEvent.click(btn("Retry"));
     await waitFor(() => expect(screen.getByTestId("chart").dataset.bars).toBe("2"));
@@ -335,7 +335,7 @@ describe("Forex backtest", () => {
     const trades = within(await result.findByRole("region", { name: "Forex trades" }));
     expect(trades.getByText("1.91")).toBeTruthy();
     expect(trades.getByText("0.94417")).toBeTruthy();
-    expect(trades.getByText("end of test")).toBeTruthy();
+    expect(trades.getByText("End of test")).toBeTruthy();
     expect(result.getByText(/Entries not taken \(1\)/)).toBeTruthy();
     expect(result.getByRole("img", { name: "Equity over the test" })).toBeTruthy();
   });

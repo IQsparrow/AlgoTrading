@@ -58,11 +58,6 @@ export function marginChanged(rows: MarginRow[], builtin: MarginRow[]): boolean 
   return a !== b;
 }
 
-/** True when a value is not the built-in one. Compared as text on purpose: "0.10" and "0.1" differ. */
-export function differsFromBuiltin(path: string, form: RateForm, builtin: RateForm): boolean {
-  return (form.flat[path] ?? "") !== (builtin.flat[path] ?? "");
-}
-
 const DECIMAL = /^\d+(\.\d+)?$/;
 
 /** A non-empty, non-negative decimal; fractions also may not exceed 1. */

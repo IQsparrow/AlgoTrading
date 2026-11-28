@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FxCandleRow, FxMarket } from "../api/fx";
 import {
-  EMPTY_COSTS, ZONE_NOTE, costFields, cursorSeconds, formatChartTime, mergeRows, rowsUpTo, costProblems, formatPrice, fxCostRows, fxMarketText, isSynthetic, lastQuote, lotsFromUnits, money,
+  EMPTY_COSTS, ZONE_NOTE, costFields, cursorSeconds, formatChartTime, mergeRows, rowsUpTo, costProblems, formatPrice, fxCostRows, fxMarketText, isSynthetic, lastQuote, money,
   quoteFrom, runOptions, runProblems, sessionNames, sizeProblems, sourceLabel, toFxBars, utcRange, type RunForm,
 } from "./fx";
 
@@ -37,15 +37,6 @@ describe("display helpers", () => {
     expect([sourceLabel("fx_synthetic"), sourceLabel("fx_csv"), sourceLabel("")]).toEqual(["SYNTHETIC", "CSV", "No data yet"]);
     expect(isSynthetic("fx_synthetic")).toBe(true);
     expect(isSynthetic("fx_csv")).toBe(false);
-  });
-
-  it("turns units into lots, rounded down, without floats", () => {
-    expect(lotsFromUnits(33000)).toBe("0.33");
-    expect(lotsFromUnits(191000)).toBe("1.91");
-    expect(lotsFromUnits(100000)).toBe("1.00");
-    expect(lotsFromUnits(1999)).toBe("0.01");
-    expect(lotsFromUnits(0)).toBe("0.00");
-    expect(lotsFromUnits(1.5)).toBe("--");
   });
 
   it("always names the currency with money", () => {

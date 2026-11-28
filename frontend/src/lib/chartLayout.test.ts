@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Instrument } from "../api/types";
 import {
-  CHART_LAYOUT_KEY, CHART_LAYOUT_VERSION, DEFAULT_TIMEFRAMES, defaultLayout, loadChartLayout, paneLabel, saveChartLayout, setActive, setLayout, setPaneInstrument,
+  CHART_LAYOUT_KEY, CHART_LAYOUT_VERSION, DEFAULT_TIMEFRAMES, defaultLayout, loadChartLayout, saveChartLayout, setActive, setLayout, setPaneInstrument,
   setPaneTimeframe, setSyncCrosshair, visiblePanes,
 } from "./chartLayout";
 
@@ -80,10 +80,8 @@ describe("active pane and pane settings", () => {
     expect(setPaneTimeframe(s, 9, "1m")).toBe(s);
   });
 
-  it("toggles crosshair sync and labels panes by name", () => {
+  it("toggles crosshair sync", () => {
     expect(setSyncCrosshair(defaultLayout(), true).syncCrosshair).toBe(true);
-    expect(paneLabel(1, { instrument: inst("bank"), timeframe: "5m" })).toBe("Chart 2: BANK 5m");
-    expect(paneLabel(0, { instrument: null, timeframe: "1d" })).toBe("Chart 1: empty 1d");
   });
 });
 

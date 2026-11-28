@@ -10,6 +10,7 @@ import { Money, Delta } from "./ui/Money";
 import { Tabs } from "./ui/Tabs";
 import { EmptyState } from "./ui/EmptyState";
 import { Button } from "./ui/Button";
+import { enumLabel } from "../lib/format";
 
 interface Props {
   view: PaperAccountView; orders: PaperOrder[]; ledger: PaperLedgerRow[]; risk: PaperRiskEvent[];
@@ -65,29 +66,29 @@ export function DeploymentDetails({ view, orders, ledger, risk, selected, busy, 
         { key: "side", label: "Side", render: (row) => row.side },
         { key: "qty", label: "Qty", numeric: true, render: (row) => row.qty },
         { key: "price", label: "Ref price", numeric: true, render: (row) => row.ref_price ? <Money value={row.ref_price} /> : "--" },
-        { key: "status", label: "Status", render: (row) => row.status },
+        { key: "status", label: "Status", render: (row) => enumLabel(row.status) },
         { key: "reason", label: "Reason", render: (row) => row.reason },
         { key: "details", label: "Details", render: (row) => <Button variant="ghost" disabled={busy} onClick={() => onDetails(row)}>Details</Button> },
       ]} />}
       {tab === "ledger" && <DataTable label="Cash ledger" rows={visibleLedger} rowKey={(row) => String(row.seq)} emptyMessage="No ledger entries." columns={[
-        { key: "type", label: "Type", render: (row) => row.entry_type },
+        { key: "type", label: "Type", render: (row) => enumLabel(row.entry_type) },
         { key: "time", label: "Time IST", render: (row) => row.ts_utc ? formatAsOf(row.ts_utc) : "--" },
         { key: "amount", label: "Amount", numeric: true, render: (row) => <Delta value={row.amount} /> },
         { key: "balance", label: "Balance", numeric: true, render: (row) => <Money value={row.balance_after} /> },
       ]} />}
       {tab === "risk" && <DataTable label="Risk events" rows={visibleRisk} rowKey={(row) => String(row.seq)} emptyMessage="No risk events." columns={[
         { key: "time", label: "Time IST", render: (row) => row.ts_utc ? formatAsOf(row.ts_utc) : "--" },
-        { key: "rule", label: "Rule", render: (row) => row.rule },
-        { key: "decision", label: "Decision", render: (row) => row.decision },
+        { key: "rule", label: "Rule", render: (row) => enumLabel(row.rule) },
+        { key: "decision", label: "Decision", render: (row) => enumLabel(row.decision) },
         { key: "reason", label: "Reason", render: (row) => row.reason },
       ]} />}
       {tab === "signals" && (source !== "external" ? <EmptyState message={selected ? "This deployment uses strategy rules." : "Select an outside-signal deployment to view its signals."} />
         : <DataTable label="Outside signals" rows={signals} rowKey={(row) => row.id} loading={loading} error={error || undefined}
           onRetry={() => setRetry((value) => value + 1)} emptyMessage="No outside signals received." columns={[
             { key: "time", label: "Received IST", render: (row) => formatAsOf(row.received_at) },
-            { key: "source", label: "Source", render: (row) => row.source },
-            { key: "action", label: "Action", render: (row) => row.action },
-            { key: "status", label: "Status", render: (row) => row.status },
+            { key: "source", label: "Source", render: (row) => enumLabel(row.source) },
+            { key: "action", label: "Action", render: (row) => enumLabel(row.action) },
+            { key: "status", label: "Status", render: (row) => enumLabel(row.status) },
             { key: "reason", label: "Reason", render: (row) => row.status_reason },
             { key: "bar", label: "Bar IST", render: (row) => row.bar_ts ? formatAsOf(row.bar_ts) : "--" },
             { key: "note", label: "Note", render: (row) => row.note },

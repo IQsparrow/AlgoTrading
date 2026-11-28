@@ -18,7 +18,7 @@ import {
 } from "../lib/backtest";
 import type { ResultMatch } from "../lib/backtest";
 import { dataSourceLabel } from "../lib/chain";
-import { formatPercent } from "../lib/format";
+import { exitReasonLabel, formatPercent } from "../lib/format";
 import { instrumentsUrl } from "../lib/market";
 import { cssColor } from "../lib/theme";
 import { InstrumentPicker } from "./InstrumentPicker";
@@ -247,7 +247,7 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
             <section className="bt-card-block">
               <h3>Exits by reason</h3>
               <DataTable label="Exits by reason" rows={exitsByReason(result.trades)} rowKey={(r) => r.reason} dense emptyMessage="No exits in this range." columns={[
-                { key: "reason", label: "Reason", render: (r) => r.reason },
+                { key: "reason", label: "Reason", render: (r) => exitReasonLabel(r.reason) },
                 { key: "count", label: "Trades", numeric: true, render: (r) => r.count },
                 { key: "pnl", label: "Net P&L", numeric: true, render: (r) => <Delta value={r.pnl} /> },
               ]} />
@@ -264,7 +264,7 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
               { key: "entryPrice", label: "Entry", numeric: true, render: (t) => <Money value={t.entry_price} /> },
               { key: "exit", label: "Exit IST", render: (t) => formatIst(epochSeconds(t.exit_ts), intraday) },
               { key: "exitPrice", label: "Exit", numeric: true, render: (t) => <Money value={t.exit_price} /> },
-              { key: "reason", label: "Reason", render: (t) => t.exit_reason },
+              { key: "reason", label: "Reason", render: (t) => exitReasonLabel(t.exit_reason) },
               { key: "gross", label: "Gross", numeric: true, render: (t) => <Delta value={t.gross_pnl} /> },
               { key: "costs", label: "Costs", numeric: true, render: (t) => <Money value={t.costs} /> },
               { key: "pnl", label: "Net P&L", numeric: true, render: (t) => <Delta value={t.pnl} /> },

@@ -1,38 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { PaperDeployment, PaperStepResult, ReconcileReport } from "../api/types";
+import type { PaperStepResult, ReconcileReport } from "../api/types";
 import {
-  deploymentStatus,
   describeInstrument,
-  pnlTone,
   reconcileLabel,
   sessionStartIso,
   stepSummary,
   validateCapital,
   validateSlippage,
 } from "./paper";
-
-function deployment(overrides: Partial<PaperDeployment> = {}): PaperDeployment {
-  return {
-    id: "d1",
-    account_id: "a1",
-    strategy_version_id: "v1",
-    instrument_id: "i1",
-    mode: "PAPER",
-    timeframe: "15m",
-    from_ts: "2026-01-05T03:45:00+00:00",
-    slippage_bps: "5",
-    cost_model_id: "IN_EQUITY_INTRADAY_V1",
-    enabled: true,
-    cursor_ts: null,
-    pending: null,
-    has_position: false,
-    data_halt_ts: null,
-    blocked_days: [],
-    realized_by_day: {},
-    created_at: "2026-01-05T03:40:00+00:00",
-    ...overrides,
-  };
-}
 
 describe("sessionStartIso", () => {
   it("builds the IST session open for a date", () => {
@@ -59,32 +34,6 @@ describe("input validation mirrors the API", () => {
     expect(validateSlippage("2.5000")).toBeNull();
     expect(validateSlippage("2.50001")).not.toBeNull();
     expect(validateSlippage("")).not.toBeNull();
-  });
-});
-
-describe("deploymentStatus", () => {
-  it("shows pause before any other state", () => {
-    expect(deploymentStatus(deployment({ enabled: false, has_position: true }))).toBe("Paused");
-  });
-
-  it("shows an open position", () => {
-    expect(deploymentStatus(deployment({ has_position: true }))).toBe("In position");
-  });
-
-  it("shows a recorded data halt as history, not as a live state", () => {
-    expect(deploymentStatus(deployment({ data_halt_ts: "2026-01-06T04:00:00+00:00" }))).toBe("Data halt recorded");
-  });
-
-  it("is flat by default", () => {
-    expect(deploymentStatus(deployment())).toBe("Flat");
-  });
-});
-
-describe("pnlTone", () => {
-  it("classifies signs from the decimal text", () => {
-    expect(pnlTone("98.00")).toBe("up");
-    expect(pnlTone("-12.50")).toBe("down");
-    expect(pnlTone("0.00")).toBe("flat");
   });
 });
 

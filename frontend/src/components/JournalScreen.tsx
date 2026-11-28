@@ -6,6 +6,7 @@ import {
   csvFileName, filterBySymbol, migrateNotes, totals, tradeRange, tradesToCsv, tradeSymbol, truncatedNote, withSubtotals, type JournalRow, type Trade,
 } from "../lib/journal";
 import { loadNotes, parseTags, saveNotes, withNote, MAX_NOTE_LENGTH, type NotesMap } from "../lib/journalNotesStore";
+import { exitReasonLabel } from "../lib/format";
 import { formatAsOf } from "../lib/market";
 import { describeInstrument } from "../lib/paper";
 import { Badge } from "./ui/Badge";
@@ -168,7 +169,7 @@ export function JournalScreen() {
               { key: "gross", label: "Gross", ...numeric((r) => <Delta value={r.kind === "trade" ? r.trade.gross : r.gross} />) },
               { key: "costs", label: "Costs", ...numeric((r) => <Money value={r.kind === "trade" ? r.trade.costs : r.costs} />) },
               { key: "net", label: "Net P&L", ...numeric((r) => <Delta value={r.kind === "trade" ? r.trade.net : r.net} />) },
-              { key: "reason", label: "Exit reason", render: (r) => (r.kind === "trade" ? r.trade.exit_reason || "--" : "") },
+              { key: "reason", label: "Exit reason", render: (r) => (r.kind === "trade" ? exitReasonLabel(r.trade.exit_reason) : "") },
               { key: "notes", label: "Notes", render: (r) => {
                 if (r.kind !== "trade") return "";
                 const note = notes[r.trade.id];

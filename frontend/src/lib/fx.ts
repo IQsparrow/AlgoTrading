@@ -72,13 +72,6 @@ export function quoteFrom(mid: string, spread: string | null, pipSize: string): 
   return { bid: show(middle - half, scale), ask: show(middle + half, scale), spreadPips: show(tenths, 1) };
 }
 
-/** Lots from units of the base currency (1 lot = contract size), two decimals, rounded down. */
-export function lotsFromUnits(units: number, contractSize = 100_000): string {
-  if (!Number.isInteger(units) || !Number.isInteger(contractSize) || contractSize <= 0) return "--";
-  const hundredths = (BigInt(units) * 100n) / BigInt(contractSize);
-  return show(hundredths, 2);
-}
-
 export interface FxBar {
   time: UTCTimestamp;
   open: number;

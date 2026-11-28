@@ -38,7 +38,7 @@ describe("Signals", () => {
     expect(screen.getByText("A signal is decided when the current bar closes and fills at the next bar's open.")).toBeTruthy();
     expect(screen.getByText("PAPER")).toBeTruthy();
     const table = await screen.findByRole("region", { name: "Outside signals" });
-    expect(await within(table).findByText("CONSUMED")).toBeTruthy();
+    expect(await within(table).findByText("Consumed")).toBeTruthy();
     expect(within(table).getByText("no bar")).toBeTruthy();
   });
 
@@ -156,6 +156,6 @@ describe("Signals", () => {
     render(<SignalsScreen />);
     expect(await screen.findByText("signals down")).toBeTruthy();
     fireEvent.click(within(screen.getByRole("region", { name: "Outside signals" })).getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("CONSUMED")).toBeTruthy();
+    expect(await screen.findByText("Consumed")).toBeTruthy();
   });
 });

@@ -25,17 +25,6 @@ export function bumpVersion(dsl: StrategyDsl, min: string): StrategyDsl {
   return next;
 }
 
-export function getIn(root: unknown, path: Path): unknown {
-  let node: unknown = root;
-  for (const key of path) {
-    if (node === null || typeof node !== "object") {
-      return undefined;
-    }
-    node = (node as Record<string | number, unknown>)[key];
-  }
-  return node;
-}
-
 /** Sets a value at a path on a copy. `undefined` deletes the key. */
 export function setIn(dsl: StrategyDsl, path: Path, value: unknown): StrategyDsl {
   const next = cloneDsl(dsl);
@@ -217,11 +206,6 @@ export function removeRule(dsl: StrategyDsl, section: Section, index: number): S
     [section, "conditions"],
     group.conditions.filter((_, i) => i !== index),
   );
-}
-
-/** One readable sentence for a rule row, for example "ema_fast crosses above ema_slow". */
-export function ruleSentence(row: RuleRow): string {
-  return row.type === "crossover" ? `${row.left} crosses ${row.op} ${row.right}` : `${row.left} ${row.op} ${row.right}`;
 }
 
 export function setPeriod(dsl: StrategyDsl, index: number, period: number): StrategyDsl {

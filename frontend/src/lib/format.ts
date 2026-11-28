@@ -100,3 +100,15 @@ export function formatIstTime(value: string): string {
 export function formatIstDate(value: string): string {
   return formatInstant(value, { day: "2-digit", month: "short", year: "numeric" });
 }
+
+/** An engine exit reason as a sentence ("trailing stop hit" -> "Trailing stop hit"); empty is "--". */
+export function exitReasonLabel(reason: string | null | undefined): string {
+  const text = (reason ?? "").trim();
+  return text === "" ? "--" : text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** A backend enum as words ("TOKEN_EXPIRED" -> "Token expired", "ENTER_LONG" -> "Enter long"). */
+export function enumLabel(value: string | null | undefined): string {
+  const text = (value ?? "").trim().replace(/[_-]+/g, " ").toLowerCase();
+  return text === "" ? "--" : text.charAt(0).toUpperCase() + text.slice(1);
+}

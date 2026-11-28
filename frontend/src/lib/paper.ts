@@ -1,6 +1,5 @@
 import type {
   InstrumentDisplay,
-  PaperDeployment,
   PaperStepResult,
   ReconcileReport,
 } from "../api/types";
@@ -125,29 +124,6 @@ export function sessionStartIso(date: string): Result<string> {
     return { ok: false, error: "Pick a valid start date" };
   }
   return { ok: true, value: `${date}T${SESSION_START_IST}${IST_OFFSET}` };
-}
-
-/** Short status for a deployment row. A pause overrides everything; a recorded data halt is shown as history. */
-export function deploymentStatus(dep: PaperDeployment): string {
-  if (!dep.enabled) {
-    return "Paused";
-  }
-  if (dep.has_position) {
-    return "In position";
-  }
-  if (dep.data_halt_ts !== null) {
-    return "Data halt recorded";
-  }
-  return "Flat";
-}
-
-/** Sign tone for a decimal string, read from its text so no float arithmetic is involved. */
-export function pnlTone(value: string): "up" | "down" | "flat" {
-  const text = value.trim();
-  if (text.startsWith("-")) {
-    return "down";
-  }
-  return /[1-9]/.test(text) ? "up" : "flat";
 }
 
 export function reconcileLabel(report: ReconcileReport): { ok: boolean; text: string } {

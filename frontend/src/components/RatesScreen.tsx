@@ -5,7 +5,7 @@ import {
   type RateField, type RateSet, type RatesFull,
 } from "../api/rates";
 import { todayIst } from "../lib/chain";
-import { formatIstDate } from "../lib/format";
+import { enumLabel, formatIstDate } from "../lib/format";
 import {
   DEFAULT_MARGIN, MARGIN_KEY, canEdit, fieldPath, formFromValues, formProblems, groupFields, inForceBanner, marginChanged,
   percentHint, valuesFromForm, type RateForm,
@@ -207,7 +207,7 @@ export function RatesScreen({ role, onChanged }: Props) {
           emptyMessage="No rate sets yet. The built-in placeholder rates are in force." columns={[
             { key: "version", label: "Version", render: (s: RateSet) => `v${s.version}` },
             { key: "label", label: "Label", render: (s) => s.label },
-            { key: "status", label: "Status", render: (s) => <Badge variant={s.status === "ACTIVE" ? (s.reviewed ? "reviewed" : "review") : "status"}>{s.status}{s.status === "ACTIVE" && !s.reviewed ? " · to review" : ""}</Badge> },
+            { key: "status", label: "Status", render: (s) => <Badge variant={s.status === "ACTIVE" ? (s.reviewed ? "reviewed" : "review") : "status"}>{enumLabel(s.status)}{s.status === "ACTIVE" && !s.reviewed ? " · to review" : ""}</Badge> },
             { key: "asof", label: "As of", render: (s) => s.rates_as_of },
             { key: "activated", label: "Activated", render: (s) => (s.activated_at ? formatIstDate(s.activated_at) : "--") },
             { key: "actions", label: "Actions", render: (s) => (canEdit(s) ? (

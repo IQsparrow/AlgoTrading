@@ -47,6 +47,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   const [validated, setValidated] = useState(false);
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
+  const [listLoading, setListLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [editorTab, setEditorTab] = useState("form");
   const [railTab, setRailTab] = useState("validation");
@@ -65,13 +66,15 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
 
   useEffect(() => {
     setLoadError("");
+    setListLoading(true);
     Promise.all([listTemplates(), listStrategies()])
       .then(([ts, list]) => {
         setTemplates(ts);
         setStrategies(list);
         setDslText((current) => current || (ts[0] ? toText(ts[0].dsl_json) : ""));
       })
-      .catch((err: unknown) => setLoadError(errorMessage(err)));
+      .catch((err: unknown) => setLoadError(errorMessage(err)))
+      .finally(() => setListLoading(false));
   }, [retry]);
 
   useEffect(() => {
@@ -202,7 +205,8 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
       <aside className="panel studio-side" aria-label="Strategies">
         <h2>Strategies</h2>
         {loadError && <Banner tone="danger" text={loadError} action={{ label: "Retry", onClick: () => setRetry((n) => n + 1) }} />}
-        {strategies.length === 0 && !loadError && <EmptyState message="No strategies yet. Create one to save versions." />}
+        {listLoading && !loadError && <p className="ui-field-hint" role="status">Loading strategies...</p>}
+        {strategies.length === 0 && !loadError && !listLoading && <EmptyState message="No strategies yet. Create one to save versions." />}
         <ul className="studio-list">
           {strategies.map((s) => (
             <li key={s.id}>

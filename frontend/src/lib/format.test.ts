@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareDecimals, formatDelta, formatIstDate, formatIstTime, formatMoney, formatPercent } from "./format";
+import { compareDecimals, enumLabel, exitReasonLabel, formatDelta, formatIstDate, formatIstTime, formatMoney, formatPercent } from "./format";
 
 describe("decimal string formatting", () => {
   it("groups large numbers without losing digits", () => {
@@ -55,5 +55,29 @@ describe("compareDecimals", () => {
   it("returns null for bad input", () => {
     expect(compareDecimals("abc", "1")).toBeNull();
     expect(compareDecimals("1", "")).toBeNull();
+  });
+});
+
+describe("exit reason label", () => {
+  it("starts the sentence with a capital and keeps the rest", () => {
+    expect(exitReasonLabel("trailing stop hit")).toBe("Trailing stop hit");
+    expect(exitReasonLabel("time exit")).toBe("Time exit");
+    expect(exitReasonLabel("stop out: equity below the margin level")).toBe("Stop out: equity below the margin level");
+  });
+
+  it("shows a dash for an empty reason", () => {
+    expect(exitReasonLabel("")).toBe("--");
+    expect(exitReasonLabel("  ")).toBe("--");
+    expect(exitReasonLabel(null)).toBe("--");
+  });
+});
+
+describe("enum label", () => {
+  it("turns backend enums into words", () => {
+    expect(enumLabel("TOKEN_EXPIRED")).toBe("Token expired");
+    expect(enumLabel("ENTER_LONG")).toBe("Enter long");
+    expect(enumLabel("FILLED")).toBe("Filled");
+    expect(enumLabel("")).toBe("--");
+    expect(enumLabel(undefined)).toBe("--");
   });
 });

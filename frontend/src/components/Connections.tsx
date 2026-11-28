@@ -38,6 +38,7 @@ import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { Drawer } from "./ui/Drawer";
 import { EmptyState } from "./ui/EmptyState";
+import { enumLabel } from "../lib/format";
 
 type Editing = { kind: "add" } | { kind: "edit"; id: string } | null;
 
@@ -181,7 +182,7 @@ export function Connections({ role = null }: { role?: string | null }) {
       {status !== null && (
         <section className="ui-card" aria-label="Live session">
           <div className="deployment-page-head">
-            <h3>Live session{status.broker_id ? ` (${status.broker_id})` : ""}</h3>
+            <h3>Live session{status.broker_id ? ` (${enumLabel(status.broker_id)})` : ""}</h3>
             <div className="connections-actions">
               <Button onClick={() => void onDisconnect()} disabled={gate.disabled || !status.session.connected || busyId === "session"} title={gate.hint ?? undefined}>
                 Disconnect
@@ -197,7 +198,7 @@ export function Connections({ role = null }: { role?: string | null }) {
             <dd>{sessionLine(status)}</dd>
             <dt>Feed</dt>
             <dd>
-              {status.feed.state}
+              {enumLabel(status.feed.state)}
               {status.feed.stale ? " (stale)" : ""}
             </dd>
           </dl>

@@ -21,6 +21,7 @@ import { EmptyState } from "./ui/EmptyState";
 import { FormField } from "./ui/FormField";
 import { SelectField } from "./ui/SelectField";
 import { Toast } from "./ui/Toast";
+import { enumLabel } from "../lib/format";
 
 interface Item {
   deployment: PaperDeployment;
@@ -191,9 +192,9 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
             <DataTable label="Outside signals" rows={signals ?? []} rowKey={(s: PaperSignal) => s.id} loading={signals === null && signalsError === ""} dense
               error={signalsError || undefined} onRetry={() => setRetry((n) => n + 1)} emptyMessage="No signals yet." columns={[
                 { key: "time", label: "Received IST", render: (s) => formatAsOf(s.received_at) },
-                { key: "source", label: "Source", render: (s) => s.source },
-                { key: "action", label: "Action", render: (s) => s.action },
-                { key: "status", label: "Status", render: (s) => <Badge variant={statusBadge(s.status)}>{s.status}</Badge> },
+                { key: "source", label: "Source", render: (s) => enumLabel(s.source) },
+                { key: "action", label: "Action", render: (s) => enumLabel(s.action) },
+                { key: "status", label: "Status", render: (s) => <Badge variant={statusBadge(s.status)}>{enumLabel(s.status)}</Badge> },
                 { key: "reason", label: "Reason", render: (s) => {
                   const waiting = waitingLine(s);
                   return waiting ? <>{s.status_reason}<span className="ui-field-hint" style={{ display: "block" }}>{waiting}</span></> : s.status_reason;

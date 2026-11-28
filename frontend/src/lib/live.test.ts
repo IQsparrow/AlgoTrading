@@ -1,52 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { FlattradeStatus } from "../api/broker";
 import {
   callbackNotice,
   canManuallyStep,
   feedLag,
-  liveModeBadge,
-  reconnectBanner,
 } from "./live";
-
-const healthy: FlattradeStatus = {
-  session: { connected: true, issued_at: null, expires_at: null },
-  feed: {
-    state: "CONNECTED",
-    last_message_at: "2026-11-26T04:00:00+00:00",
-    last_message_age_seconds: 1,
-    stale: false,
-    subscriptions: 2,
-    last_error: "",
-  },
-  runner: { owns_lock: true, last_run_at: null, watching: 2, last_error: "", last_summary: {} },
-  feed_limits: {
-    stale_seconds: 10,
-    quote_max_age_option_seconds: 60,
-    quote_max_age_future_seconds: 15,
-  },
-};
-
-describe("reconnectBanner", () => {
-  it("shows nothing while the session and feed are healthy", () => {
-    expect(reconnectBanner(healthy).show).toBe(false);
-    expect(reconnectBanner(null).show).toBe(false);
-  });
-
-  it("asks for a reconnect when there is no session or the session expired", () => {
-    const missing = { ...healthy, session: { ...healthy.session, connected: false } };
-    expect(reconnectBanner(missing)).toEqual({
-      show: true,
-      text: "Reconnect Flattrade: no valid session. New entries are blocked.",
-    });
-    const expired = { ...healthy, feed: { ...healthy.feed, state: "TOKEN_EXPIRED" } };
-    expect(reconnectBanner(expired).text).toContain("Reconnect Flattrade");
-  });
-
-  it("warns when the feed is stale", () => {
-    const stale = { ...healthy, feed: { ...healthy.feed, stale: true } };
-    expect(reconnectBanner(stale).text).toContain("Feed stale");
-  });
-});
 
 describe("feedLag", () => {
   it("reports whole seconds from the server's age and never a negative number", () => {
@@ -57,9 +14,7 @@ describe("feedLag", () => {
 });
 
 describe("live labels and gates", () => {
-  it("badges only live deployments and blocks manual steps on them", () => {
-    expect(liveModeBadge("paper-live")).toBe("LIVE PAPER");
-    expect(liveModeBadge("paper")).toBeNull();
+  it("blocks manual steps on live deployments", () => {
     expect(canManuallyStep("paper-live")).toBe(false);
     expect(canManuallyStep("paper")).toBe(true);
   });

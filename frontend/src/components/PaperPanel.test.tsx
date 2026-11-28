@@ -51,7 +51,7 @@ describe("Deployments workspace", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Ledger" })); expect(screen.getByText("No ledger entries.")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Risk events" })); expect(screen.getByText("No risk events.")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Selected deployment"), { target: { value: "d1" } });
-    fireEvent.click(screen.getByRole("tab", { name: "Signals" })); expect(await screen.findByText("CONSUMED")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Signals" })); expect(await screen.findByText("Consumed")).toBeTruthy();
     expect(paper.getDeploymentSignals).toHaveBeenCalledWith("d1");
   });
   it("creates an outside-signal paper deployment with account and decimal-string values", async () => {
@@ -134,7 +134,7 @@ describe("Deployments workspace", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Signals" }));
     expect(await screen.findByText("Signals unavailable")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("CONSUMED")).toBeTruthy();
+    expect(await screen.findByText("Consumed")).toBeTruthy();
     expect(paper.getDeploymentSignals).toHaveBeenCalledTimes(2);
   });
 });

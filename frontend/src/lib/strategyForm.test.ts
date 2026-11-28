@@ -11,7 +11,6 @@ import {
   operandFromText,
   pathOf,
   removeRule,
-  ruleSentence,
   rulesView,
   marketSessionsOf,
   setExitTime,
@@ -108,7 +107,7 @@ describe("rules", () => {
   it("lists compare and crossover rows with their operators", () => {
     const view = rulesView(BASE, "entry");
     expect(view?.op).toBe("AND");
-    expect(view?.rows.map(ruleSentence)).toEqual(["ema_fast crosses above ema_slow", "rsi14 > 50"]);
+    expect(view?.rows.map((r) => [r.left, r.op, r.right])).toEqual([["ema_fast", "above", "ema_slow"], ["rsi14", ">", "50"]]);
     expect(rulesView(BASE, "short_entry")).toBeNull();
   });
 

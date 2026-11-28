@@ -4,7 +4,7 @@ import { listStrategies, listVersions } from "../../api/strategies";
 import type { StrategySummary, StrategyVersion } from "../../api/types";
 import { equitySeries } from "../../lib/backtest";
 import { errorText } from "../../lib/connections";
-import { formatPercent } from "../../lib/format";
+import { exitReasonLabel, formatPercent } from "../../lib/format";
 import { EMPTY_COSTS, costProblems, formatPrice, fxCostRows, isSynthetic, money, runOptions, runProblems, utcRange, type CostForm, type Problems, type RunForm } from "../../lib/fx";
 import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
@@ -184,7 +184,7 @@ export function FxBacktestScreen() {
                 { key: "costs", label: "Charged", numeric: true, render: (t) => money(t.costs, currency) },
                 { key: "net", label: "Net", numeric: true, render: (t) => <Delta value={t.net_pnl} /> },
                 { key: "nights", label: "Nights", numeric: true, render: (t) => t.fx_costs.nights },
-                { key: "reason", label: "Exit reason", render: (t) => t.exit_reason },
+                { key: "reason", label: "Exit reason", render: (t) => exitReasonLabel(t.exit_reason) },
               ]} />
           </div>
 
