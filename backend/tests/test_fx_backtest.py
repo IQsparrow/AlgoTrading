@@ -320,10 +320,11 @@ def test_a_forex_run_is_stored_reproducible_and_itemises_forex_costs(client, aut
     assert Decimal(costs["total"]) == Decimal(costs["commission"]) + Decimal(costs["swap"])
     metrics = body["metrics"]
     assert metrics["number_of_trades"] > 0 and Decimal(costs["spread"]) > 0
-    assert Decimal(metrics["net_pnl"]) == Decimal(metrics["gross_pnl"]) - Decimal(
-        metrics["total_costs"]
-    )
-    assert Decimal(metrics["final_equity"]) == Decimal("500000") + Decimal(metrics["net_pnl"])
+    # Each figure is rounded to two places on its own, so the identities hold to one unit.
+    cent = Decimal("0.01")
+    net, gross = Decimal(metrics["net_pnl"]), Decimal(metrics["gross_pnl"])
+    assert abs(net - (gross - Decimal(metrics["total_costs"]))) <= cent
+    assert abs(Decimal(metrics["final_equity"]) - (Decimal("500000") + net)) <= cent
 
     trades = client.get(f"{API}/backtests/{body['id']}/trades", headers=auth_headers).json()
     assert len(trades) == metrics["number_of_trades"] and trades[0]["qty"] % 1000 == 0
