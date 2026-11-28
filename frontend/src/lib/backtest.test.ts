@@ -171,3 +171,14 @@ describe("rateBadges", () => {
     expect(rateBadges({}).costModel).toBe("unknown");
   });
 });
+
+describe("tradesOptions", () => {
+  it("is true for the single selector and for a list of legs, false otherwise", async () => {
+    const { tradesOptions } = await import("./backtest");
+    expect(tradesOptions({ option: { right: "CE" } })).toBe(true);
+    expect(tradesOptions({ options: [{ action: "BUY" }, { action: "SELL" }] })).toBe(true);
+    expect(tradesOptions({ options: [] })).toBe(false);
+    expect(tradesOptions({})).toBe(false);
+    expect(tradesOptions(undefined)).toBe(false);
+  });
+});

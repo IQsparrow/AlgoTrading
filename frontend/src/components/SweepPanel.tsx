@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiRequest, errorMessage } from "../api/client";
 import type { Instrument, StrategyDsl, StrategyVersion } from "../api/types";
 import { createSweep, getSweepLimits, type RankMetric, type Sweep, type SweepLimits, type SweepRequest, type SweepRow, type SweepPart } from "../api/sweeps";
-import { costModelFor, istRange } from "../lib/backtest";
+import { costModelFor, istRange, tradesOptions } from "../lib/backtest";
 import { formatPercent } from "../lib/format";
 import { instrumentsUrl } from "../lib/market";
 import {
@@ -164,7 +164,7 @@ export function SweepPanel({ versions, initialVersionId = "", onUseValues }: Pro
       to_ts: range.to_ts,
       initial_capital: capital.trim(),
       slippage_bps: slippage.trim(),
-      cost_model: costModelFor({ contractMode, segment: instrument.segment, hasOption: Boolean(version?.dsl_json.option) }),
+      cost_model: costModelFor({ contractMode, segment: instrument.segment, hasOption: tradesOptions(version?.dsl_json) }),
       contract_mode: contractMode,
       ...(lotText ? { lots: Number(lotText) } : {}),
       parameters,

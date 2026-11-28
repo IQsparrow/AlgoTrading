@@ -179,6 +179,15 @@ describe("Backtests screen", () => {
     expect(legs.getAllByRole("row")).toHaveLength(3);
   });
 
+  it("uses the F&O cost model for a multi-leg version, which has no single option selector", async () => {
+    const legs = { ...version, dsl_json: { options: [{ action: "BUY" }, { action: "SELL" }] } } as unknown as StrategyVersion;
+    vi.mocked(listVersions).mockResolvedValue([legs]);
+    render(<BacktestsScreen />);
+    await runIt();
+    await screen.findByLabelText("Result labels");
+    expect(vi.mocked(bt.createBacktest).mock.calls[0]![0].cost_model).toBe("in_fno_v1");
+  });
+
   it("shows a refusal as an error and keeps the form", async () => {
     vi.mocked(bt.createBacktest).mockRejectedValue(new Error("No bars in this range"));
     render(<BacktestsScreen />);

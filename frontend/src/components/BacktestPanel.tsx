@@ -15,6 +15,7 @@ import {
   ivNote,
   rateBadges,
   resultMatch,
+  tradesOptions,
 } from "../lib/backtest";
 import type { ResultMatch } from "../lib/backtest";
 import { dataSourceLabel } from "../lib/chain";
@@ -136,7 +137,7 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
     if (!instrument) return "Select an instrument.";
     const range = istRange(fromDate, toDate);
     if (!range.ok) return range.error;
-    const hasOption = Boolean(versions.find((v) => v.id === versionId)?.dsl_json.option);
+    const hasOption = tradesOptions(versions.find((v) => v.id === versionId)?.dsl_json);
     const parsedLots = lots.trim();
     if (parsedLots && !/^[1-9]\d*$/.test(parsedLots)) return "Lots must be a positive whole number.";
     return {
