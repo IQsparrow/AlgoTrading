@@ -199,8 +199,18 @@ export interface BacktestRun {
   result_sha256: string;
   metrics: BacktestMetrics;
   costs_itemized: CostBreakdown;
+  /** null for a run that trades no option. */
+  premium_source?: PremiumSource | null;
   created_at: string;
   finished_at: string;
+}
+
+/** Where an option backtest's premiums came from: stored real contract candles, or a model on the synthetic underlying. */
+export interface PremiumSource {
+  source: "MODEL" | "REAL";
+  label: string;
+  reason?: string;
+  note?: string;
 }
 
 /** GET /api/v1/backtests/{id}/trades item. */
@@ -233,6 +243,7 @@ export interface BacktestReport {
   skipped: { ts: string; reason: string }[];
   equity_curve: { ts: string; equity: string }[];
   data_snapshot: Record<string, unknown>;
+  premium_source?: PremiumSource | null;
 }
 
 /* ---- Paper trading (M6, docs/05, docs/07 Part B). Money fields are decimal strings. ---- */

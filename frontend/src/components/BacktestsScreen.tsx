@@ -2,20 +2,26 @@ import { useEffect, useState } from "react";
 import { errorMessage } from "../api/client";
 import { listStrategies, listVersions } from "../api/strategies";
 import type { StrategySummary, StrategyVersion } from "../api/types";
+import type { StrategyDsl } from "../api/types";
 import { BacktestPanel } from "./BacktestPanel";
+import { SweepPanel } from "./SweepPanel";
 import { Banner } from "./ui/Banner";
 import { EmptyState } from "./ui/EmptyState";
 import { SelectField } from "./ui/SelectField";
+import { Tabs } from "./ui/Tabs";
 
 interface Props {
   /** The strategy and version to open first, for example from "Backtest this version". */
   target?: { strategyId: string; versionId: string } | null;
   onDeploy?: () => void;
   onOpenAiSettings?: () => void;
+  /** Opens Strategies with sweep values filled in, unsaved. */
+  onUseSweepValues?: (draft: { strategyId: string; dsl: StrategyDsl; label: string }) => void;
 }
 
 /** Backtests as a screen of its own: choose a strategy, then run and read results. */
-export function BacktestsScreen({ target = null, onDeploy, onOpenAiSettings }: Props) {
+export function BacktestsScreen({ target = null, onDeploy, onOpenAiSettings, onUseSweepValues }: Props) {
+  const [tab, setTab] = useState("run");
   const [strategies, setStrategies] = useState<StrategySummary[]>([]);
   const [strategyId, setStrategyId] = useState(target?.strategyId ?? "");
   const [versions, setVersions] = useState<StrategyVersion[]>([]);
@@ -69,7 +75,11 @@ export function BacktestsScreen({ target = null, onDeploy, onOpenAiSettings }: P
         <>
           <SelectField label="Strategy" value={strategyId} onValueChange={setStrategyId}
             options={strategies.map((s) => ({ value: s.id, label: s.name }))} />
-          <BacktestPanel key={strategyId} versions={versions} initialVersionId={target?.strategyId === strategyId ? target.versionId : ""} onDeploy={onDeploy} onOpenAiSettings={onOpenAiSettings} />
+          <Tabs label="Backtest mode" value={tab} onChange={setTab} items={[{ id: "run", label: "Run" }, { id: "sweep", label: "Sweep" }]} />
+          {tab === "run"
+            ? <BacktestPanel key={strategyId} versions={versions} initialVersionId={target?.strategyId === strategyId ? target.versionId : ""} onDeploy={onDeploy} onOpenAiSettings={onOpenAiSettings} />
+            : <SweepPanel key={strategyId} versions={versions} initialVersionId={target?.strategyId === strategyId ? target.versionId : ""}
+                onUseValues={onUseSweepValues && ((draft) => onUseSweepValues({ strategyId, ...draft }))} />}
         </>
       )}
     </div>

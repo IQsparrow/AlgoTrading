@@ -4,7 +4,7 @@ import type { Edge, Node } from "reactflow";
 import "reactflow/dist/style.css";
 import { errorMessage } from "../api/client";
 import { createStrategy, listStrategies, listTemplates, listVersions, saveVersion, validateDsl } from "../api/strategies";
-import type { StrategySummary, StrategyTemplate, StrategyVersion, ValidationIssue } from "../api/types";
+import type { StrategyDsl, StrategySummary, StrategyTemplate, StrategyVersion, ValidationIssue } from "../api/types";
 import { dslToGraph, parseDsl } from "../lib/strategyDsl";
 import type { StrategyGraph } from "../lib/strategyDsl";
 import { addOptionSelector, focusTarget, setIn } from "../lib/strategyForm";
@@ -33,10 +33,13 @@ interface Props {
   optionHint?: "CE" | "PE" | null;
   onOptionHintUsed?: () => void;
   onOpenAiSettings?: () => void;
+  /** Values from a parameter sweep row: opens that strategy with the document as an unsaved draft. */
+  sweepDraft?: { strategyId: string; dsl: StrategyDsl; label: string } | null;
+  onSweepDraftUsed?: () => void;
 }
 
 /** Strategies: list, form and JSON editors kept in sync, validation next to fields, versions. */
-export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHintUsed, onOpenAiSettings }: Props) {
+export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHintUsed, onOpenAiSettings, sweepDraft = null, onSweepDraftUsed }: Props) {
   const [templates, setTemplates] = useState<StrategyTemplate[]>([]);
   const [strategies, setStrategies] = useState<StrategySummary[]>([]);
   const [strategyId, setStrategyId] = useState("");
@@ -56,6 +59,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   const [aiDraft, setAiDraft] = useState(false);
   const [imported, setImported] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [sweepLabel, setSweepLabel] = useState("");
 
   const parsed = useMemo(() => parseDsl(dslText), [dslText]);
   const graph: StrategyGraph | null = useMemo(() => {
@@ -97,6 +101,22 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [optionHint, parsed.ok]);
 
+  useEffect(() => {
+    if (sweepDraft === null) return;
+    setStrategyId(sweepDraft.strategyId);
+    setDslText(toText(sweepDraft.dsl));
+    setOpenedId("");
+    setAiDraft(false);
+    setImported(false);
+    setSweepLabel("");
+    setSweepLabel(sweepDraft.label);
+    setRailTab("validation");
+    setNotice(`${sweepDraft.label} loaded. It is not saved; review it, then Save version.`);
+    onSweepDraftUsed?.();
+    // The draft is applied once, when it arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sweepDraft]);
+
   // Validation runs a moment after the last edit so errors appear next to their fields.
   useEffect(() => {
     if (!parsed.ok) {
@@ -126,6 +146,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
     setDslText(toText(t.dsl_json));
     setAiDraft(false);
     setImported(false);
+    setSweepLabel("");
     setOpenedId("");
     setNotice(`Loaded template: ${t.name}`);
   };
@@ -134,6 +155,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
     setDslText(toText(v.dsl_json));
     setAiDraft(false);
     setImported(false);
+    setSweepLabel("");
     setOpenedId(v.id);
     setNotice(`Opened v${v.version_int}. Saving creates a new version.`);
   };
@@ -156,6 +178,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
       setOpenedId(saved.id);
       setAiDraft(false);
     setImported(false);
+    setSweepLabel("");
       setNotice(`Saved version v${saved.version_int}`);
     } catch (err) {
       setNotice(errorMessage(err));
@@ -244,6 +267,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
             <p className="ui-field-hint">{parsed.ok ? parsed.dsl.meta.name : "Invalid JSON"}</p>
             {aiDraft && <Badge variant="ai">AI draft — review before saving</Badge>}
             {imported && <Badge variant="review">Imported draft — review before saving</Badge>}
+            {sweepLabel !== "" && <Badge variant="review">Sweep values — review before saving</Badge>}
           </div>
           <div className="studio-actions">
             <Button variant="primary" onClick={() => void runSave()} busy={busy} disabled={!strategyId || invalid || !validated}
@@ -305,6 +329,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
               setDslText(toText(dsl));
               setAiDraft(true);
               setImported(false);
+    setSweepLabel("");
               setOpenedId("");
               setRailTab("validation");
               setNotice("AI draft loaded. It is not saved; review it, then Save version.");
@@ -326,6 +351,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
       <StrategyImportDrawer open={importOpen} onClose={() => setImportOpen(false)} onOpenAiSettings={onOpenAiSettings} onLoad={(dsl) => {
         setDslText(toText(dsl));
         setImported(true);
+        setSweepLabel("");
         setAiDraft(false);
         setOpenedId("");
         setRailTab("validation");

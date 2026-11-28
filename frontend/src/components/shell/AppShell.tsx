@@ -18,6 +18,7 @@ import {
 } from "../../lib/nav";
 import { errorText } from "../../lib/connections";
 import { killSwitchConfirm, selectBanners, type Banner } from "../../lib/shell";
+import type { StrategyDsl } from "../../api/types";
 import { BacktestsScreen } from "../BacktestsScreen";
 import { AccountScreen } from "../AccountScreen";
 import { AiSettings } from "../AiSettings";
@@ -42,6 +43,7 @@ import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 
 type BacktestTarget = { strategyId: string; versionId: string };
+type SweepDraft = { strategyId: string; dsl: StrategyDsl; label: string };
 
 const RATES_DISMISSED_KEY = "algo.ratesBannerDismissed";
 const MARKET_POLL_MS = 60_000;
@@ -54,6 +56,9 @@ function Screen({
   rates,
   backtestTarget,
   optionHint,
+  sweepDraft,
+  onSweepDraftUsed,
+  onUseSweepValues,
   onCalendarSaved,
   onOpen,
   onOpenBacktests,
@@ -68,6 +73,9 @@ function Screen({
   rates: RatesMeta | null;
   backtestTarget: BacktestTarget | null;
   optionHint: "CE" | "PE" | null;
+  sweepDraft: SweepDraft | null;
+  onSweepDraftUsed: () => void;
+  onUseSweepValues: (draft: SweepDraft) => void;
   onCalendarSaved: () => void;
   onOpen: (next: ViewId) => void;
   onOpenBacktests: (pick: BacktestTarget) => void;
@@ -81,9 +89,10 @@ function Screen({
     case "chain":
       return <OptionChain onUseInStrategy={onUseInStrategy} />;
     case "strategies":
-      return <StrategyStudio onOpenBacktests={onOpenBacktests} optionHint={optionHint} onOptionHintUsed={onOptionHintUsed} onOpenAiSettings={() => onOpen("ai")} />;
+      return <StrategyStudio onOpenBacktests={onOpenBacktests} optionHint={optionHint} onOptionHintUsed={onOptionHintUsed} onOpenAiSettings={() => onOpen("ai")}
+        sweepDraft={sweepDraft} onSweepDraftUsed={onSweepDraftUsed} />;
     case "backtests":
-      return <BacktestsScreen target={backtestTarget} onDeploy={() => onOpen("deployments")} onOpenAiSettings={() => onOpen("ai")} />;
+      return <BacktestsScreen target={backtestTarget} onDeploy={() => onOpen("deployments")} onOpenAiSettings={() => onOpen("ai")} onUseSweepValues={onUseSweepValues} />;
     case "deployments":
       return <PaperPanel role={role} feed={feed} rates={rates} />;
     case "journal":
@@ -137,6 +146,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   );
   const [backtestTarget, setBacktestTarget] = useState<BacktestTarget | null>(null);
   const [optionHint, setOptionHint] = useState<"CE" | "PE" | null>(null);
+  const [sweepDraft, setSweepDraft] = useState<SweepDraft | null>(null);
   const [market, setMarket] = useState<MarketStatus | null>(null);
   const [marketFailed, setMarketFailed] = useState(false);
 
@@ -291,6 +301,12 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
             rates={rates}
             backtestTarget={backtestTarget}
             optionHint={optionHint}
+            sweepDraft={sweepDraft}
+            onSweepDraftUsed={() => setSweepDraft(null)}
+            onUseSweepValues={(draft) => {
+              setSweepDraft(draft);
+              open("strategies");
+            }}
             onCalendarSaved={refreshMarket}
             onOpen={open}
             onOpenBacktests={(pick) => {

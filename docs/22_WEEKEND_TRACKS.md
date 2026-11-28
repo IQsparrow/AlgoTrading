@@ -87,7 +87,7 @@ Agent for all: `frontend-dev`. Skill: `ui-component`. Read `docs/16_CHART_INTERA
 | B-24 | Forex workspace — **built by Claude at the owner's request (2026-11-28)**: pairs and chart with bid/ask, calculators, Forex backtest, sidebar group and GLOBAL-SIM badge. Not built: bar replay on the Forex chart; `market_sessions` in the strategy form editor | A-12 API |
 | B-25 | Users and account screen | **Done** (`f12a2df`) — `GET /auth/me` → `{id,email,role}`; `POST /auth/password` `{current_password,new_password}` → 204; owner only: `GET /users` → `{items:[{id,email,role,is_active,created_at}]}`, `POST /users` `{email,password (≥12 chars),role?}`, `PATCH /users/{id}` `{role?,is_active?,password?}`. Hide owner-only controls (ingest, global kill switch write, test alert, live broker login/logout, Set live, Users) when `role` is `member`; a `403 FORBIDDEN` means owner only |
 | B-26 | Strategies: Import (rule document or signal list → unsaved draft); bot analysers `trade_history` and `bot_text` (D109) add options, an evidence view and a ranked-candidates table | **Done** — import drawer (`518af30`) and analysers `trade_history` and `bot_text` (options, evidence view, ranked-candidates table, AI consent, Settings → AI link and Retry); contract below |
-| B-28 | Backtests: parameter sweep (grid, in-sample / out-of-sample table) and the premium-source label on option runs | **Ready** — contract below |
+| B-28 | Backtests: parameter sweep (grid, in-sample / out-of-sample table) and the premium-source label on option runs | **Done** — Run / Sweep tabs, "Use these values" opens an unsaved draft in Strategies, REAL/MODEL PREMIUMS badge; Indian instruments only (no Forex options in the sweep form) — contract below |
 | B-29 | Strategies: partial-exits block and option legs list in the editor (rule document 1.5); Backtests: rows grouped by position, legs shown (D111) | **Ready** — contract below; backtest only |
 
 ### B-20 Connections screen — API contract (A-01/A-02 done, D90/D91)
@@ -358,7 +358,7 @@ Screen changes (Connect step):
 6. Delete confirm for this reader adds: "This also logs the app out of your Telegram account. Check Telegram → Settings → Devices afterwards."
 
 ### B-28 Backtest sweep and real option premiums — API contract (D108)
-All under `/api/v1`, login required, own data only (`404` for another user's sweep or strategy version). Backend done; screen not built.
+All under `/api/v1`, login required, own data only (`404` for another user's sweep or strategy version). Backend and screen done.
 
 **1. Parameter sweep.** One saved strategy version is replayed over a grid of values. Nothing is saved for a combination: no strategy version, no backtest run. Only the sweep result is stored.
 

@@ -212,3 +212,20 @@ describe("Strategies editor", () => {
     await waitFor(() => expect(screen.queryByText("AI draft — review before saving")).toBeNull());
   });
 });
+
+describe("Strategies editor: sweep values", () => {
+  it("opens the sweep's strategy with the values as an unsaved draft, once", async () => {
+    const used = vi.fn();
+    const draft = { strategyId: "s1", label: "Sweep row 2", dsl: { ...dsl, risk: { ...dsl.risk, stop_loss: { method: "percent", value: "2" } } } };
+    const { rerender } = render(<StrategyStudio />); await ready();
+    rerender(<StrategyStudio sweepDraft={draft} onSweepDraftUsed={used} />);
+    await screen.findByText("Sweep values — review before saving");
+    fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
+    expect(json().risk.stop_loss?.value).toBe("2");
+    expect(used).toHaveBeenCalledTimes(1);
+    expect(api.saveVersion).not.toHaveBeenCalled();
+    expect(screen.getByText("Sweep row 2 loaded. It is not saved; review it, then Save version.")).toBeTruthy();
+    const selected = screen.getByRole("button", { name: /My strategy/ });
+    expect(selected.getAttribute("aria-pressed")).toBe("true");
+  });
+});

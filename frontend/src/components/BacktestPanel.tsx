@@ -18,6 +18,7 @@ import {
 } from "../lib/backtest";
 import type { ResultMatch } from "../lib/backtest";
 import { dataSourceLabel } from "../lib/chain";
+import { premiumBadge } from "../lib/sweep";
 import { exitReasonLabel, formatPercent } from "../lib/format";
 import { instrumentsUrl } from "../lib/market";
 import { cssColor } from "../lib/theme";
@@ -178,7 +179,9 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
   const source = result?.instrument?.data_source;
   const intraday = run ? isIntraday(run.timeframe) : false;
   const symbol = result?.instrument?.symbol ?? "Instrument unavailable";
-  const note = run ? ivNote(run.cost_model.model_id) : null;
+  const premium = premiumBadge(run?.premium_source ?? result?.report.premium_source);
+  // A real-premium run priced from stored contract candles; the assumed-IV note describes model runs only.
+  const note = run && !premium?.real ? ivNote(run.cost_model.model_id) : null;
 
   return (
     <div className="bt">
@@ -216,10 +219,12 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
             <strong>{symbol}</strong>
             <span className="ui-field-hint">{run.timeframe}</span>
             {source && <Badge variant={dataSourceLabel(source) === "SYNTHETIC" ? "synthetic" : "real"}>{dataSourceLabel(source)}</Badge>}
+            {premium && <span title={premium.tooltip}><Badge variant={premium.real ? "real" : "synthetic"}>{premium.text}</Badge></span>}
             <Badge variant="status">Cost model {badges.costModel}</Badge>
             <Badge variant="status">{badges.rateSet}</Badge>
             <Badge variant={badges.status === "REVIEWED" ? "reviewed" : "review"}>{badges.status === "REVIEWED" ? "RATES REVIEWED" : "RATES TO REVIEW"}</Badge>
           </div>
+          {premium && <p className="ui-field-hint">{premium.detail}</p>}
           {note && <p className="ui-field-hint">{note}</p>}
 
           <div className="ui-kpi-grid">

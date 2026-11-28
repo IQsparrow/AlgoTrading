@@ -9,6 +9,7 @@ import { BacktestsScreen } from "./BacktestsScreen";
 
 vi.mock("../api/client", () => ({ apiRequest: vi.fn(), errorMessage: (e: Error) => e.message }));
 vi.mock("../api/strategies", () => ({ listStrategies: vi.fn(), listVersions: vi.fn() }));
+vi.mock("../api/sweeps", () => ({ createSweep: vi.fn(), getSweepLimits: vi.fn().mockResolvedValue({ max_parameters: 3, max_values: 10, max_combinations: 100, rank_by: [] }), listSweeps: vi.fn(), getSweep: vi.fn() }));
 vi.mock("../api/backtests", () => ({ createBacktest: vi.fn(), getBacktestReport: vi.fn(), getBacktestTrades: vi.fn() }));
 vi.mock("lightweight-charts", () => ({
   createChart: () => ({
@@ -87,6 +88,34 @@ describe("Backtests screen", () => {
     const labels = await screen.findByLabelText("Result labels");
     expect(within(labels).getByText("Built-in rates")).toBeTruthy();
     expect(within(labels).getByText("RATES REVIEWED")).toBeTruthy();
+  });
+
+  it("shows no premium badge for a run that trades no option", async () => {
+    render(<BacktestsScreen />);
+    await runIt();
+    const labels = await screen.findByLabelText("Result labels");
+    expect(within(labels).queryByText(/PREMIUMS/)).toBeNull();
+  });
+
+  it("labels a model-premium option run and says model prices are not exchange prices", async () => {
+    vi.mocked(bt.createBacktest).mockResolvedValue(run({ premium_source: { source: "MODEL", label: "Premiums priced from the synthetic underlying", reason: "No stored candles for the contract." } }));
+    render(<BacktestsScreen />);
+    await runIt();
+    const labels = await screen.findByLabelText("Result labels");
+    expect(within(labels).getByText("MODEL PREMIUMS")).toBeTruthy();
+    expect(labels.querySelector('[title="Premiums priced from the synthetic underlying"]')).toBeTruthy();
+    expect(screen.getByText("No stored candles for the contract. Model premiums are not exchange prices.")).toBeTruthy();
+    expect(screen.getByText(/assumed implied volatility/)).toBeTruthy();
+  });
+
+  it("labels a real-premium run, with its note, and drops the assumed-IV note", async () => {
+    vi.mocked(bt.createBacktest).mockResolvedValue(run({ premium_source: { source: "REAL", label: "Real premiums", note: "Every fill came from stored contract candles." } }));
+    render(<BacktestsScreen />);
+    await runIt();
+    const labels = await screen.findByLabelText("Result labels");
+    expect(within(labels).getByText("REAL PREMIUMS")).toBeTruthy();
+    expect(screen.getByText("Every fill came from stored contract candles.")).toBeTruthy();
+    expect(screen.queryByText(/assumed implied volatility/)).toBeNull();
   });
 
   it("shows a refusal as an error and keeps the form", async () => {
