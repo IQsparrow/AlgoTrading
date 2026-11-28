@@ -23,6 +23,10 @@ import {
   trailingOf,
   type Section,
 } from "../lib/strategyForm";
+import {
+  LEG_PRESETS, MAX_LEGS, MAX_STEPS, NO_PAPER_NOTE, addLeg, addPartialStep, applyPreset, legsOf, partialMethods, partialOf, remainderText,
+  removeLeg, removePartialStep, setLeg, setLegs, setMoveStopToEntry, setPartialEnabled, setPartialStep, usesVersion15,
+} from "../lib/legs";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { FormField } from "./ui/FormField";
@@ -82,10 +86,16 @@ function PeriodField({ id, label, value, error, onCommit }: {
 export function StrategyForm({ dsl, issues, onChange }: Props) {
   const err = (path: string) => issuesFor(issues, path).join(" ") || undefined;
   const id = (path: string) => fieldId(path);
+  // A block's own message, not those of the fields inside it, which show at their fields.
+  const own = (path: string) => issues.filter((i) => i.path === path).map((i) => i.message.replace(/^Value error, /, "")).join(" ") || undefined;
   const trailing = trailingOf(dsl);
   const atrOk = atrTrailingAvailable(dsl);
   const target = dsl.risk.target;
   const sessions = marketSessionsOf(dsl);
+  const legs = legsOf(dsl);
+  const partial = partialOf(dsl);
+  const hasShortRules = dsl.short_entry !== undefined || dsl.short_exit !== undefined;
+  const levelMethods = legs ? [{ value: "percent", label: "percent of net premium" }, { value: "points", label: "points of net premium" }] : null;
 
   const rules = (section: Section) => {
     const view = rulesView(dsl, section);
@@ -169,7 +179,7 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
           <p className="ui-field-hint">New entries are decided only while a chosen centre is in business hours. Choosing one sets the DSL to version 1.4. These rules only run on a Forex pair: an Indian instrument refuses them.</p>
           {err("context.market_sessions") && <p className="ui-field-error" role="alert">{err("context.market_sessions")}</p>}
         </fieldset>
-        <p className="ui-field-hint">DSL version <Badge variant="status">{dsl.dsl_schema_version}</Badge></p>
+        <p className="ui-field-hint">DSL version <Badge variant="status">{dsl.dsl_schema_version}</Badge>{usesVersion15(dsl) && <> <Badge variant="review">Backtest only</Badge></>}</p>
       </section>
 
       <section className="studio-section" aria-label="Indicators">
@@ -195,8 +205,37 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
       {rules("short_exit")}
 
       <section className="studio-section" aria-label="Option selector">
-        <h3>Option selector</h3>
-        {dsl.option === undefined ? (
+        <h3>{legs ? "Option legs" : "Option selector"}</h3>
+        {legs ? (
+          <>
+            <p className="ui-field-hint">Backtest only. Each leg says BUY or SELL itself; all legs share one expiry and enter and exit together. Stop and target are measured on the net premium; no trailing stop, short rules or partial exits.</p>
+            {own("options") && <p className="ui-field-error" role="alert">{own("options")}</p>}
+            {legs.map((l, i) => {
+              const base = `options[${i}]`;
+              return (
+                <div className="studio-leg" key={i} role="group" aria-label={`Leg ${i + 1}`}>
+                  <SelectField id={id(`${base}.action`)} label="Action" value={l.action} options={[{ value: "BUY" }, { value: "SELL" }]}
+                    error={err(`${base}.action`)} onValueChange={(v) => onChange(setLeg(dsl, i, { action: v as "BUY" | "SELL" }))} />
+                  <SelectField id={id(`${base}.right`)} label="Right" value={l.right} options={[{ value: "CE" }, { value: "PE" }]}
+                    error={err(`${base}.right`)} onValueChange={(v) => onChange(setLeg(dsl, i, { right: v as "CE" | "PE" }))} />
+                  <FormField id={id(`${base}.moneyness`)} label="Moneyness" hint="ATM, ATM+1, ATM-2 ..." value={l.moneyness}
+                    error={err(`${base}.moneyness`)} onValueChange={(v) => onChange(setLeg(dsl, i, { moneyness: v }))} />
+                  <SelectField id={id(`${base}.expiry`)} label="Expiry" value={l.expiry} error={err(`${base}.expiry`)}
+                    options={[{ value: "CURRENT_WEEK" }, { value: "NEXT_WEEK" }, { value: "CURRENT_MONTH" }]}
+                    onValueChange={(v) => onChange(setLeg(dsl, i, { expiry: v as typeof l.expiry }))} />
+                  <FormField id={id(`${base}.ratio`)} label="Ratio" hint="1 to 10" inputMode="numeric" value={String(l.ratio)} error={err(`${base}.ratio`)}
+                    onValueChange={(v) => onChange(setLeg(dsl, i, { ratio: /^\d+$/.test(v) ? Number(v) : (v as unknown as number) }))} />
+                  <Button variant="ghost" aria-label={`Remove leg ${i + 1}`} onClick={() => onChange(removeLeg(dsl, i))}>Remove</Button>
+                </div>
+              );
+            })}
+            <div className="studio-leg-actions">
+              <Button onClick={() => onChange(addLeg(dsl))} disabled={legs.length >= MAX_LEGS}>Add leg</Button>
+              <Button variant="ghost" onClick={() => onChange(setLegs(dsl, null))}>Remove option legs</Button>
+            </div>
+            {hasShortRules && <p className="ui-field-error" role="alert">Short rules are not allowed with option legs. Remove short entry and short exit in the JSON tab.</p>}
+          </>
+        ) : dsl.option === undefined ? (
           <Button onClick={() => onChange(addOptionSelector(dsl))}>Trade options (add selector)</Button>
         ) : (
           <>
@@ -210,6 +249,13 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
             <Button variant="ghost" onClick={() => onChange(removeOptionSelector(dsl))}>Remove option selector</Button>
           </>
         )}
+        {!legs && (
+          <div className="studio-presets" role="group" aria-label="Option leg presets">
+            <span className="ui-field-hint">Spreads (backtest only, DSL 1.5):</span>
+            {LEG_PRESETS.map((p) => <Button key={p.id} onClick={() => onChange(applyPreset(dsl, p.id))}>{p.label}</Button>)}
+          </div>
+        )}
+        {own("options") && !legs && <p className="ui-field-error" role="alert">{own("options")}</p>}
       </section>
 
       <section className="studio-section" aria-label="Risk">
@@ -223,7 +269,8 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
         </div>
         <div className="studio-pair">
           <SelectField id={id("risk.stop_loss.method")} label="Stop loss" value={dsl.risk.stop_loss.method}
-            options={[{ value: "percent" }, { value: "atr" }, { value: "points" }]} error={err("risk.stop_loss.method")}
+            options={levelMethods ?? [{ value: "percent" }, { value: "atr" }, { value: "points" }]} error={err("risk.stop_loss.method")}
+            hint={legs ? "Of the net premium (a percent stop may go up to 1000)." : undefined}
             onValueChange={(v) => onChange(setIn(dsl, ["risk", "stop_loss", "method"], v))} />
           <FormField id={id("risk.stop_loss.value")} label="Stop value" value={dsl.risk.stop_loss.value}
             error={err("risk.stop_loss.value")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "stop_loss", "value"], v))} />
@@ -236,14 +283,14 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
         {target != null && (
           <div className="studio-pair">
             <SelectField id={id("risk.target.method")} label="Target" value={target.method}
-              options={[{ value: "percent" }, { value: "atr" }, { value: "points" }, { value: "rr", label: "rr (risk multiple)" }]}
-              error={err("risk.target.method")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "target", "method"], v))} />
+              options={levelMethods ?? [{ value: "percent" }, { value: "atr" }, { value: "points" }, { value: "rr", label: "rr (risk multiple)" }]}
+              hint={legs ? "Of the net premium." : undefined} error={err("risk.target.method")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "target", "method"], v))} />
             <FormField id={id("risk.target.value")} label="Target value" value={target.value}
               error={err("risk.target.value")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "target", "value"], v))} />
           </div>
         )}
         <label className="studio-switch">
-          <input id={id("risk.trailing_stop.enabled")} type="checkbox" checked={trailing.enabled}
+          <input id={id("risk.trailing_stop.enabled")} type="checkbox" checked={trailing.enabled} disabled={legs !== null}
             onChange={(e) => onChange(setTrailing(dsl, { enabled: e.target.checked }))} />
           Trailing stop
         </label>
@@ -256,6 +303,41 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
             <FormField id={id("risk.trailing_stop.value")} label={trailing.method === "atr" ? "ATR multiple" : "Trail percent"}
               value={trailing.value} error={err("risk.trailing_stop.value")}
               onValueChange={(v) => onChange(setTrailing(dsl, { value: v }))} />
+          </div>
+        )}
+        <label className="studio-switch">
+          <input id={id("risk.partial_exits")} type="checkbox" checked={partial !== null} disabled={legs !== null}
+            onChange={(e) => onChange(setPartialEnabled(dsl, e.target.checked))} />
+          Partial exits
+        </label>
+        {legs && <p className="ui-field-hint">Not available with option legs.</p>}
+        {partial !== null && (
+          <div className="studio-partial" role="group" aria-label="Partial exits">
+            <p className="ui-field-hint">{NO_PAPER_NOTE} Steps run nearest first; each closes a share of the original quantity.</p>
+            {own("risk.partial_exits") && <p className="ui-field-error" role="alert">{own("risk.partial_exits")}</p>}
+            {own("risk.partial_exits.steps") && <p className="ui-field-error" role="alert">{own("risk.partial_exits.steps")}</p>}
+            {partial.steps.map((step, i) => {
+              const base = `risk.partial_exits.steps[${i}]`;
+              return (
+                <div className="studio-step" key={i} role="group" aria-label={`Partial exit ${i + 1}`}>
+                  <SelectField id={id(`${base}.method`)} label="Level" value={step.method} options={partialMethods(dsl)}
+                    error={err(`${base}.method`)} onValueChange={(v) => onChange(setPartialStep(dsl, i, { method: v }))} />
+                  <FormField id={id(`${base}.value`)} label="Level value" value={step.value} error={err(`${base}.value`)}
+                    onValueChange={(v) => onChange(setPartialStep(dsl, i, { value: v }))} />
+                  <FormField id={id(`${base}.close_percent`)} label="Close %" hint="Of the original quantity" value={step.close_percent}
+                    error={err(`${base}.close_percent`)} onValueChange={(v) => onChange(setPartialStep(dsl, i, { close_percent: v }))} />
+                  <Button variant="ghost" aria-label={`Remove partial exit ${i + 1}`} onClick={() => onChange(removePartialStep(dsl, i))}>Remove</Button>
+                </div>
+              );
+            })}
+            <p className="ui-field-hint" role="status">{remainderText(partial.steps)}</p>
+            <div className="studio-leg-actions">
+              <Button onClick={() => onChange(addPartialStep(dsl))} disabled={partial.steps.length >= MAX_STEPS}>Add step</Button>
+            </div>
+            <label className="studio-switch">
+              <input type="checkbox" checked={partial.move_stop_to_entry} onChange={(e) => onChange(setMoveStopToEntry(dsl, e.target.checked))} />
+              Move the stop to the entry after the first step
+            </label>
           </div>
         )}
         <div className="studio-pair">

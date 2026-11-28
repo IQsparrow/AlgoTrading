@@ -104,6 +104,29 @@ export interface StrategyRisk {
   trailing_stop?: { enabled: boolean; method?: "percent" | "atr" | null; value?: string | null };
   max_risk_per_trade?: string | null;
   max_daily_loss?: string | null;
+  /** Rule document 1.5, backtest only. */
+  partial_exits?: PartialExits | null;
+}
+
+export interface PartialExitStep {
+  method: string;
+  value: string;
+  close_percent: string;
+}
+
+export interface PartialExits {
+  steps: PartialExitStep[];
+  move_stop_to_entry: boolean;
+}
+
+/** One leg of a multi-leg option strategy (rule document 1.5, backtest only). */
+export interface OptionLeg {
+  action: "BUY" | "SELL";
+  right: "CE" | "PE";
+  /** ATM, ATM+n or ATM-n. */
+  moneyness: string;
+  expiry: "CURRENT_WEEK" | "NEXT_WEEK" | "CURRENT_MONTH";
+  ratio: number;
 }
 
 export interface StrategyDsl {
@@ -123,6 +146,8 @@ export interface StrategyDsl {
   short_entry?: RuleGroup;
   short_exit?: RuleGroup;
   option?: { right: "CE" | "PE"; moneyness: string; expiry: "CURRENT_WEEK" | "NEXT_WEEK" | "CURRENT_MONTH" };
+  /** 2 to 4 legs; replaces `option`. Rule document 1.5, backtest only. */
+  options?: OptionLeg[];
   risk: StrategyRisk;
 }
 
@@ -229,7 +254,38 @@ export interface BacktestTrade {
   mae: string;
   mfe: string;
   margin?: string | null;
-  costs_json: { buy: CostBreakdown; sell: CostBreakdown };
+  /** `position`, `structure` and `legs` are present only for partial-exit and multi-leg runs. */
+  costs_json: { buy: CostBreakdown; sell: CostBreakdown; position?: number; structure?: "NET_DEBIT" | "NET_CREDIT"; legs?: TradeLeg[] };
+}
+
+export interface TradeLeg {
+  leg: number;
+  action: "BUY" | "SELL";
+  right: "CE" | "PE";
+  strike: string | number;
+  expiry: string;
+  symbol: string;
+  ratio: number;
+  qty: number;
+  entry_price: string;
+  exit_price: string;
+  gross_pnl: string;
+  costs: string;
+  net_pnl: string;
+  margin: string | null;
+}
+
+/** One line per position in the report; its rows are trade `seq` numbers. */
+export interface ReportPosition {
+  position: number;
+  rows: number[];
+  qty: number;
+  entry_ts: string;
+  exit_ts: string;
+  exit_reason: string;
+  gross_pnl: string;
+  costs: string;
+  net_pnl: string;
 }
 
 /** GET /api/v1/backtests/{id}/report response. */
@@ -244,6 +300,8 @@ export interface BacktestReport {
   equity_curve: { ts: string; equity: string }[];
   data_snapshot: Record<string, unknown>;
   premium_source?: PremiumSource | null;
+  positions?: ReportPosition[];
+  multi_leg?: { legs: OptionLeg[]; margin: { rule: string; note: string }; level_test: string };
 }
 
 /* ---- Paper trading (M6, docs/05, docs/07 Part B). Money fields are decimal strings. ---- */

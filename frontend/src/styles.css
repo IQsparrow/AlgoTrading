@@ -1757,6 +1757,10 @@ body {
 .studio-section h3 { margin: 0; font-size: 15px; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text); }
 .studio-section p { margin: 0; }
 .studio-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.studio-leg { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; gap: 8px; align-items: start; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.studio-step { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 8px; align-items: start; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.studio-partial { display: grid; gap: 12px; }
+.studio-presets, .studio-leg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .studio-rule { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 8px; align-items: start; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .studio-switch { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; color: var(--text); }
 .studio-switch input { width: 20px; height: 20px; min-height: 0; }
@@ -1778,7 +1782,7 @@ body {
 }
 
 @media (max-width: 767px) {
-  .studio-pair, .studio-rule { grid-template-columns: minmax(0, 1fr); }
+  .studio-pair, .studio-rule, .studio-leg, .studio-step { grid-template-columns: minmax(0, 1fr); }
   .studio-actions .ui-button { flex: 1; }
 }
 

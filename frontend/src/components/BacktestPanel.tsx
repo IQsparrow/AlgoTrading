@@ -19,6 +19,8 @@ import {
 import type { ResultMatch } from "../lib/backtest";
 import { dataSourceLabel } from "../lib/chain";
 import { premiumBadge } from "../lib/sweep";
+import { featureSkips, positionsSummary } from "../lib/positions";
+import { PositionsTable } from "./PositionsTable";
 import { exitReasonLabel, formatPercent } from "../lib/format";
 import { instrumentsUrl } from "../lib/market";
 import { cssColor } from "../lib/theme";
@@ -181,6 +183,9 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
   const symbol = result?.instrument?.symbol ?? "Instrument unavailable";
   const premium = premiumBadge(run?.premium_source ?? result?.report.premium_source);
   // A real-premium run priced from stored contract candles; the assumed-IV note describes model runs only.
+  const positions = result?.report.positions ?? [];
+  const multiLeg = result?.report.multi_leg;
+  const skips = result ? featureSkips(result.report.skipped) : [];
   const note = run && !premium?.real ? ivNote(run.cost_model.model_id) : null;
 
   return (
@@ -226,13 +231,19 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
           </div>
           {premium && <p className="ui-field-hint">{premium.detail}</p>}
           {note && <p className="ui-field-hint">{note}</p>}
+          {multiLeg && (
+            <div className="bt-multileg" aria-label="Multi-leg notes">
+              <p className="ui-field-hint">{multiLeg.margin.note}</p>
+              <p className="ui-field-hint">{multiLeg.level_test}</p>
+            </div>
+          )}
 
           <div className="ui-kpi-grid">
             <KpiCard label="Net P&L" value={orNa(metric(run, "net_pnl"), (v) => <Delta value={v} />)} context="realized" />
             <KpiCard label="Final equity" value={orNa(metric(run, "final_equity"), (v) => <Money value={v} />)} context="includes open positions at mark" />
             <KpiCard label="Win rate" value={orNa(metric(run, "win_rate"), (v) => <span className="ui-number">{formatPercent(v, 1)}</span>)} context="winning trades" />
             <KpiCard label="Max drawdown" value={orNa(metric(run, "max_drawdown"), (v) => <span className="ui-number">{formatPercent(v, 1)}</span>)} context="peak to trough" />
-            <KpiCard label="Trades" value={orNa(metric(run, "number_of_trades"), (v) => <span className="ui-number">{v}</span>)} context={`${result.report.skipped.length} signals skipped`} />
+            <KpiCard label="Trades" value={orNa(metric(run, "number_of_trades"), (v) => <span className="ui-number">{v}</span>)} context={positions.length > 0 ? `${positionsSummary(positions.length, result.trades.length)} · ${result.report.skipped.length} signals skipped` : `${result.report.skipped.length} signals skipped`} />
             <KpiCard label="Costs" value={orNa(metric(run, "total_costs"), (v) => <Money value={v} />)} context="both legs, all trades" />
           </div>
 
@@ -259,6 +270,20 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
             </section>
           </div>
 
+          {skips.length > 0 && (
+            <section className="bt-card-block" aria-label="Skipped steps">
+              <h3>Skipped</h3>
+              <ul>{skips.map((k) => <li key={`${k.ts}:${k.reason}`}>{k.reason}</li>)}</ul>
+            </section>
+          )}
+
+          {positions.length > 0 ? (
+            <section className="bt-card-block">
+              <h3>Positions</h3>
+              <p className="ui-field-hint">The metrics above count trade rows; a position with partial exits or legs has several. {positionsSummary(positions.length, result.trades.length)}.</p>
+              <PositionsTable positions={positions} trades={result.trades} intraday={intraday} />
+            </section>
+          ) : (
           <section className="bt-card-block">
             <h3>Trades</h3>
             <DataTable label="Trade list" rows={result.trades} rowKey={(t) => String(t.seq)} stickyFirst emptyMessage="No trades in this range." columns={[
@@ -276,6 +301,7 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
               { key: "margin", label: "Margin", numeric: true, render: (t) => (t.margin ? <Money value={t.margin} /> : "--") },
             ]} />
           </section>
+          )}
           <ExplainPanel key={run.id} runId={run.id} onOpenAiSettings={onOpenAiSettings} />
           <p className="ui-field-hint">Result hash <code>{run.result_sha256}</code></p>
         </div>

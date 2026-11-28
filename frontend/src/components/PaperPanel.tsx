@@ -7,6 +7,7 @@ import {
   updateRiskProfile, type RiskProfileUpdate,
 } from "../api/paper";
 import { listStrategies, listVersions } from "../api/strategies";
+import { backtestOnlyFeatures } from "../lib/legs";
 import type { LiveStatus } from "../api/connections";
 import type { RatesMeta } from "../api/rates";
 import type { Instrument, PaperAccount, PaperAccountView, PaperDeployment, PaperLedgerRow, PaperOrder,
@@ -31,7 +32,7 @@ import { Money, Delta } from "./ui/Money";
 import { StatusPill } from "./ui/StatusPill";
 import { Toast } from "./ui/Toast";
 
-interface VersionOption { id: string; label: string }
+interface VersionOption { id: string; label: string; backtestOnly: boolean }
 interface AccountData {
   view: PaperAccountView; recon: ReconcileReport; deployments: PaperDeployment[];
   orders: PaperOrder[]; ledger: PaperLedgerRow[]; risk: PaperRiskEvent[];
@@ -85,8 +86,8 @@ export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
       setAccounts(nextAccounts); setInstruments(nextInstruments);
       setAccountId((current) => current || nextAccounts[0]?.id || "");
       setInstrument((current) => current ?? nextInstruments.find((item) => item.symbol === "NIFTY 50") ?? nextInstruments[0] ?? null);
-      const options = groups.flatMap((group) => group.versions.map((version) => ({ id: version.id, label: `${group.strategy.name} v${version.version_int}` })));
-      setVersions(options); setDepVersionId((current) => current || options[0]?.id || "");
+      const options = groups.flatMap((group) => group.versions.map((version) => ({ id: version.id, label: `${group.strategy.name} v${version.version_int}`, backtestOnly: backtestOnlyFeatures(version.dsl_json).length > 0 })));
+      setVersions(options); setDepVersionId((current) => current || options.find((o) => !o.backtestOnly)?.id || "");
     }).catch((error: unknown) => { if (active) setLoadError(errorMessage(error)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -257,7 +258,7 @@ export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
           {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
           </select></label>
           <label className="deployment-select">Strategy version<select aria-label="Strategy version" value={depVersionId} onChange={(event) => setDepVersionId(event.target.value)} disabled={busy || versions.length === 0}>
-            {versions.length === 0 && <option value="">Save a strategy version first</option>}{versions.map((version) => <option key={version.id} value={version.id}>{version.label}</option>)}
+            {versions.length === 0 && <option value="">Save a strategy version first</option>}{versions.map((version) => <option key={version.id} value={version.id} disabled={version.backtestOnly}>{version.label}{version.backtestOnly ? " — backtest only" : ""}</option>)}
           </select></label>
           <InstrumentPicker selected={instrument} onSelect={setInstrument} disabled={busy} />
           <label className="deployment-select">Deployment mode<select aria-label="Deployment mode" value={depMode} onChange={(event) => setDepMode(event.target.value as "paper" | "paper-live")} disabled={busy}>

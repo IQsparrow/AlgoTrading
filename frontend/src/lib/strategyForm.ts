@@ -3,7 +3,7 @@ import type { RuleCondition, RuleOperand, StrategyDsl, ValidationIssue } from ".
 export type Path = (string | number)[];
 export type Section = "entry" | "exit" | "short_entry" | "short_exit";
 
-const VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4"];
+const VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"];
 
 export const MARKET_SESSIONS = [
   { value: "sydney", label: "Sydney" },

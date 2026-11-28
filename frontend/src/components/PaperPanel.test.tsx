@@ -54,6 +54,17 @@ describe("Deployments workspace", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Signals" })); expect(await screen.findByText("Consumed")).toBeTruthy();
     expect(paper.getDeploymentSignals).toHaveBeenCalledWith("d1");
   });
+  it("marks a version with partial exits or option legs backtest only, and does not offer it first", async () => {
+    vi.mocked(listVersions).mockResolvedValue([
+      { id: "v2", version_int: 2, dsl_json: { risk: { partial_exits: { steps: [] } } } },
+      { id: "v1", version_int: 1, dsl_json: { risk: {} } },
+    ] as unknown as Awaited<ReturnType<typeof listVersions>>);
+    render(<PaperPanel role="owner" />); await loaded(); fireEvent.click(screen.getByRole("button", { name: "New deployment" }));
+    const select = within(screen.getByRole("dialog")).getByLabelText("Strategy version") as HTMLSelectElement;
+    const only = within(select).getByRole("option", { name: /v2 — backtest only/ }) as HTMLOptionElement;
+    expect(only.disabled).toBe(true);
+    expect(select.value).toBe("v1");
+  });
   it("creates an outside-signal paper deployment with account and decimal-string values", async () => {
     render(<PaperPanel role="owner" />); await loaded(); fireEvent.click(screen.getByRole("button", { name: "New deployment" }));
     const drawer = screen.getByRole("dialog"); expect(within(drawer).getByLabelText("Deployment account")).toBeTruthy();

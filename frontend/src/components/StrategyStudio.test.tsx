@@ -229,3 +229,84 @@ describe("Strategies editor: sweep values", () => {
     expect(selected.getAttribute("aria-pressed")).toBe("true");
   });
 });
+
+describe("Strategies editor: partial exits and option legs (rule document 1.5)", () => {
+  const openJson = () => fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
+
+  it("a preset fills the legs, sets DSL 1.5, marks it backtest only and disables what legs refuse", async () => {
+    render(<StrategyStudio />); await ready();
+    const presets = screen.getByRole("group", { name: "Option leg presets" });
+    fireEvent.click(within(presets).getByRole("button", { name: "Iron condor" }));
+    expect(screen.getAllByRole("group", { name: /^Leg \d$/ })).toHaveLength(4);
+    expect(screen.getByText("Backtest only")).toBeTruthy();
+    expect((screen.getByLabelText("Trailing stop") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Partial exits") as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText("Not available with option legs.")).toBeTruthy();
+    const stop = within(screen.getByLabelText("Stop loss")).getAllByRole("option").map((o) => o.textContent);
+    expect(stop).toEqual(["percent of net premium", "points of net premium"]);
+    expect(screen.getByText(/Of the net premium \(a percent stop may go up to 1000\)/)).toBeTruthy();
+    openJson();
+    expect(json().dsl_schema_version).toBe("1.5");
+    expect(json().options).toHaveLength(4);
+    expect(json().option).toBeUndefined();
+  });
+
+  it("edits a leg, adds up to four, and removing the legs returns to a lower version", async () => {
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(within(screen.getByRole("group", { name: "Option leg presets" })).getByRole("button", { name: "Vertical spread" }));
+    const second = screen.getByRole("group", { name: "Leg 2" });
+    fireEvent.change(within(second).getByLabelText("Moneyness"), { target: { value: "ATM+3" } });
+    fireEvent.change(within(second).getByLabelText("Ratio"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add leg" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add leg" }));
+    expect((screen.getByRole("button", { name: "Add leg" }) as HTMLButtonElement).disabled).toBe(true);
+    openJson();
+    expect(json().options?.[1]).toMatchObject({ moneyness: "ATM+3", ratio: 2 });
+    fireEvent.click(screen.getByRole("tab", { name: "Form" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove option legs" }));
+    openJson();
+    expect(json().options).toBeUndefined();
+    expect(json().dsl_schema_version).toBe("1.4");
+  });
+
+  it("partial exits: adds steps, shows what stays for the target and stop, and writes 1.5", async () => {
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(screen.getByLabelText("Partial exits"));
+    const step1 = screen.getByRole("group", { name: "Partial exit 1" });
+    expect(within(step1).getByLabelText("Close %")).toBeTruthy();
+    expect(screen.getByText("50 % stays for the target / stop")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+    expect(screen.getByText("25 % stays for the target / stop")).toBeTruthy();
+    fireEvent.change(within(screen.getByRole("group", { name: "Partial exit 2" })).getByLabelText("Close %"), { target: { value: "50" } });
+    expect(screen.getByText("The shares must add up to less than 100 %.")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Move the stop to the entry after the first step"));
+    expect(screen.getByText(/Backtest only: a strategy with partial exits or option legs cannot be deployed to paper/)).toBeTruthy();
+    openJson();
+    expect(json().dsl_schema_version).toBe("1.5");
+    expect(json().risk.partial_exits).toEqual({
+      steps: [{ method: "rr", value: "1", close_percent: "50" }, { method: "rr", value: "2", close_percent: "50" }], move_stop_to_entry: true,
+    });
+  });
+
+  it("limits partial-exit methods: ATR is off without an ATR indicator", async () => {
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(screen.getByLabelText("Partial exits"));
+    const level = within(screen.getByRole("group", { name: "Partial exit 1" })).getByLabelText("Level") as HTMLSelectElement;
+    const atr = Array.from(level.options).find((o) => o.value === "atr");
+    expect(atr?.disabled).toBe(true);
+  });
+
+  it("shows each validator message at its field, by the paths the API names", async () => {
+    vi.mocked(api.validateDsl).mockResolvedValue({ valid: false, errors: [
+      { path: "risk.partial_exits.steps[0].close_percent", message: "must be above 0 and below 100" },
+      { path: "options[1].moneyness", message: "not a moneyness" },
+      { path: "options", message: "legs must share one expiry" },
+    ] });
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(screen.getByLabelText("Partial exits"));
+    expect(await screen.findByText("must be above 0 and below 100", { selector: ".ui-field-error" })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("group", { name: "Option leg presets" })).getByRole("button", { name: "Straddle" }));
+    expect(await screen.findByText("not a moneyness", { selector: ".ui-field-error" })).toBeTruthy();
+    expect(screen.getAllByText("legs must share one expiry", { selector: ".ui-field-error" }).length).toBeGreaterThanOrEqual(1);
+  });
+});

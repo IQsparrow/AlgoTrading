@@ -118,6 +118,67 @@ describe("Backtests screen", () => {
     expect(screen.queryByText(/assumed implied volatility/)).toBeNull();
   });
 
+  it("groups partial-exit rows under one expandable line per position, with the skipped step and counts", async () => {
+    vi.mocked(bt.createBacktest).mockResolvedValue(run());
+    const rowsData = [
+      { ...trade(1, "partial exit 1", "100"), costs_json: { buy: {}, sell: {}, position: 1 } },
+      { ...trade(2, "stop at entry hit", "-3"), costs_json: { buy: {}, sell: {}, position: 1 } },
+      { ...trade(3, "target hit", "40"), costs_json: { buy: {}, sell: {}, position: 2 } },
+    ] as BacktestTrade[];
+    vi.mocked(bt.getBacktestTrades).mockResolvedValue(rowsData);
+    vi.mocked(bt.getBacktestReport).mockResolvedValue({
+      run_id: "r1", result_sha256: "abc", config: {}, cost_model: {}, costs_itemized: {}, metrics: {}, data_snapshot: {}, equity_curve: [],
+      skipped: [{ ts: "2025-11-24T04:00:00Z", reason: "PARTIAL_EXIT: position 1: step 2 (25%) skipped: rounds to zero lots" }, { ts: "2025-11-24T05:00:00Z", reason: "no cash" }],
+      positions: [
+        { position: 1, rows: [1, 2], qty: 100, entry_ts: "2025-11-24T04:00:00Z", exit_ts: "2025-11-24T05:00:00Z", exit_reason: "stop at entry hit", gross_pnl: "97", costs: "5", net_pnl: "92" },
+        { position: 2, rows: [3], qty: 50, entry_ts: "2025-11-25T04:00:00Z", exit_ts: "2025-11-25T05:00:00Z", exit_reason: "target hit", gross_pnl: "40", costs: "2", net_pnl: "38" },
+      ],
+    });
+    render(<BacktestsScreen />);
+    await runIt();
+    const table = await screen.findByRole("region", { name: "Positions" });
+    expect(screen.queryByRole("region", { name: "Trade list" })).toBeNull();
+    expect(screen.getAllByText(/2 positions · 3 trade rows/)).toHaveLength(2); // beside the metrics, and above the table
+    expect(within(table).getAllByRole("row").filter((r) => r.className.includes("position-line"))).toHaveLength(2);
+    expect(within(table).queryByText(/Row 1/)).toBeNull();
+    const first = within(table).getByRole("button", { name: "Position 1, 2 trade rows" });
+    expect(first.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(first);
+    expect(first.getAttribute("aria-expanded")).toBe("true");
+    expect(within(table).getByText(/Row 1/)).toBeTruthy();
+    expect(within(table).getByText(/Partial exit 1/)).toBeTruthy();
+    expect(within(table).getByText(/Stop at entry hit/, { selector: "p" })).toBeTruthy();
+    expect(within(table).queryByText(/Row 3/)).toBeNull();
+    const skipped = screen.getByRole("region", { name: "Skipped steps" });
+    expect(within(skipped).getByText(/step 2 \(25%\) skipped/)).toBeTruthy();
+    expect(within(skipped).queryByText("no cash")).toBeNull();
+  });
+
+  it("shows a multi-leg run's legs, net debit or credit, and the margin and level-test notes", async () => {
+    vi.mocked(bt.createBacktest).mockResolvedValue(run({ premium_source: { source: "MODEL", label: "Model premiums", reason: "No stored candles." } }));
+    const leg = (n: number, action: "BUY" | "SELL", symbol: string, net: string) => ({ leg: n, action, right: "CE" as const, strike: "24000", expiry: "2025-11-27", symbol, ratio: 1, qty: 50, entry_price: "100", exit_price: "90", gross_pnl: net, costs: "1", net_pnl: net, margin: null });
+    vi.mocked(bt.getBacktestTrades).mockResolvedValue([{
+      ...trade(1, "target hit", "40"), side: "SELL", costs_json: { buy: {}, sell: {}, position: 1, structure: "NET_CREDIT", legs: [leg(1, "SELL", "NIFTY24000CE", "30"), leg(2, "BUY", "NIFTY24100CE", "10")] },
+    }] as BacktestTrade[]);
+    vi.mocked(bt.getBacktestReport).mockResolvedValue({
+      run_id: "r1", result_sha256: "abc", config: {}, cost_model: {}, costs_itemized: {}, metrics: {}, data_snapshot: {}, equity_curve: [], skipped: [],
+      positions: [{ position: 1, rows: [1], qty: 50, entry_ts: "2025-11-24T04:00:00Z", exit_ts: "2025-11-24T05:00:00Z", exit_reason: "target hit", gross_pnl: "40", costs: "2", net_pnl: "38" }],
+      multi_leg: { legs: [], margin: { rule: "PER_LEG_NO_HEDGE_BENEFIT", note: "Margin is conservative: no hedge benefit between legs." }, level_test: "Stop and target are tested on the net premium." },
+    });
+    render(<BacktestsScreen />);
+    await runIt();
+    const notes = await screen.findByLabelText("Multi-leg notes");
+    expect(within(notes).getByText("Margin is conservative: no hedge benefit between legs.")).toBeTruthy();
+    expect(within(notes).getByText("Stop and target are tested on the net premium.")).toBeTruthy();
+    expect(within(screen.getByLabelText("Result labels")).getByText("MODEL PREMIUMS")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Position 1, 1 trade rows" }));
+    expect(screen.getByText("Net credit")).toBeTruthy();
+    const legs = within(screen.getByRole("table", { name: "Legs of row 1" }));
+    expect(legs.getByText("NIFTY24000CE")).toBeTruthy();
+    expect(legs.getByText("NIFTY24100CE")).toBeTruthy();
+    expect(legs.getAllByRole("row")).toHaveLength(3);
+  });
+
   it("shows a refusal as an error and keeps the form", async () => {
     vi.mocked(bt.createBacktest).mockRejectedValue(new Error("No bars in this range"));
     render(<BacktestsScreen />);
