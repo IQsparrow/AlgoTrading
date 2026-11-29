@@ -768,10 +768,8 @@ body {
 
 .logo-mark {
   flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  background: var(--accent);
+  width: 28px;
+  height: 28px;
 }
 
 .brand-name {

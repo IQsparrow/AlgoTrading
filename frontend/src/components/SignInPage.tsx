@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { serverLine, type ServerState } from "../lib/signin";
 import { LoginForm } from "./LoginForm";
+import { Logo } from "./ui/Logo";
 
 const CARDS = [
   { title: "Build", text: "Write rules as versioned strategies." },
@@ -32,7 +33,7 @@ export function SignInPage({ onLoggedIn, notice }: Props) {
     <div className="signin-page">
       <section className="signin-brand" aria-label="About the platform">
         <div className="signin-logo">
-          <span className="logo-mark" aria-hidden="true" />
+          <Logo />
           <span className="brand-name">Sparrow</span>
           <span className="pill-outline">PAPER TRADING</span>
         </div>

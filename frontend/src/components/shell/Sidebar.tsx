@@ -1,4 +1,5 @@
 import { groupedNav, type ViewId } from "../../lib/nav";
+import { Logo } from "../ui/Logo";
 import { NavIcon } from "./NavIcon";
 
 interface Props {
@@ -22,7 +23,7 @@ export function Sidebar({ view, role, folded, drawerOpen, onSelect, onToggleFold
         aria-label="Main"
       >
         <div className="sidebar-brand">
-          <span className="logo-mark" aria-hidden="true" />
+          <Logo />
           <span className="nav-label brand-name">Sparrow</span>
         </div>
         <nav>
