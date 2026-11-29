@@ -17,7 +17,7 @@ Only the docs-keeper (or the tool finishing a task) edits this file. History of 
 
 ## Weekend build (28–29 Nov) — see `docs/22_WEEKEND_TRACKS.md`
 
-Track B (frontend) is done: UI-00 to UI-03d and B-01 to B-08, B-20 to B-29 (last commit `17644fe`). Not built: A-11 backtest compare, and the Forex backtest sweep form.
+Track B (frontend) is done: UI-00 to UI-03d, B-01 to B-08, B-20 to B-29, B-27b (Telegram account login) and MT5-01 (MT5 connections screen); last commit `cb123fe`. Not built: A-11 backtest compare, the Forex backtest sweep form, and MT5 step 1 and later (docs/29 section 4).
 Status detail stays in `docs/22_WEEKEND_TRACKS.md`; fold it back here on Monday.
 
 ## Next — Realignment (blocked on `docs/00_VISION.md`)

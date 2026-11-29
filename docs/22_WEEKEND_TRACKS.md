@@ -80,7 +80,7 @@ Agent for all: `frontend-dev`. Skill: `ui-component`. Read `docs/16_CHART_INTERA
 
 | ID | Screen | Waits for |
 |---|---|---|
-| B-20 | Connections: add broker, enter keys, test, connect, status | **Ready** — contract below |
+| B-20 | Connections: add broker, enter keys, test, connect, status | **Done** (`1c0e68d`) — contract below |
 | B-21 | Settings: charges and margin (rate sets) | **Done** (`97b4dbe`) — contract below |
 | B-22 | Signal sources (outside signals) | **Done** (`24e1f39`) — contract below |
 | B-23 | AI assistant panel | **Done** (`84c115a`) — contract below |
