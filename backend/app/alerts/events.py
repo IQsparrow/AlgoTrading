@@ -92,6 +92,6 @@ def check_alert() -> AlertEvent:
         TEST,
         "test",
         "Test alert",
-        "This is a test alert from Sparrow.",
+        "This is a test alert from Ragent.",
         throttle_seconds=0,
     )

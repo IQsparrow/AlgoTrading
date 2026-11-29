@@ -24,7 +24,7 @@ export function Sidebar({ view, role, folded, drawerOpen, onSelect, onToggleFold
       >
         <div className="sidebar-brand">
           <Logo />
-          <span className="nav-label brand-name">Sparrow</span>
+          <span className="nav-label brand-name">Ragent</span>
         </div>
         <nav>
           {groupedNav(role).map((entry) => (
