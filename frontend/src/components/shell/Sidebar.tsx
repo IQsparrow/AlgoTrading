@@ -23,7 +23,7 @@ export function Sidebar({ view, role, folded, drawerOpen, onSelect, onToggleFold
       >
         <div className="sidebar-brand">
           <span className="logo-mark" aria-hidden="true" />
-          <span className="nav-label brand-name">Algo Platform</span>
+          <span className="nav-label brand-name">Sparrow</span>
         </div>
         <nav>
           {groupedNav(role).map((entry) => (

@@ -40,7 +40,7 @@ ALLOWED_CALLS = frozenset(
         "log_out",
     }
 )
-DEVICE_NAME = "Algo Platform signal reader"
+DEVICE_NAME = "Sparrow signal reader"
 CALL_TIMEOUT_SECONDS = 30.0
 MAX_TEXT = 4096
 MAX_TITLE = 120

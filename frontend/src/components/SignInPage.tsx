@@ -33,11 +33,11 @@ export function SignInPage({ onLoggedIn, notice }: Props) {
       <section className="signin-brand" aria-label="About the platform">
         <div className="signin-logo">
           <span className="logo-mark" aria-hidden="true" />
-          <span className="brand-name">Algo Platform</span>
+          <span className="brand-name">Sparrow</span>
           <span className="pill-outline">PAPER TRADING</span>
         </div>
         <div className="signin-pitch">
-          <p className="caption">Dual-market algo platform · India</p>
+          <p className="caption">Sparrow · dual-market algo trading · India</p>
           <h2>
             Build, test and run your rules <em>without risking a rupee.</em>
           </h2>

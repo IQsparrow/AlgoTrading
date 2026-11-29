@@ -1,4 +1,4 @@
-# Algo Trading Platform
+# Sparrow
 
 A personal algorithmic trading platform for the Indian market: charts, rule-based strategies, backtesting, and paper trading for equities, futures and options. **Paper trading only: the app places no real orders.**
 

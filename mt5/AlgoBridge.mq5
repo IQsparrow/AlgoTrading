@@ -2,7 +2,7 @@
 //| AlgoBridge.mq5 — step 0: connection test (docs/29_MT5_BRIDGE.md)  |
 //|                                                                  |
 //| Reports this terminal's account facts and the chart symbol's     |
-//| price to the Algo Platform backend about once a second.          |
+//| price to the Sparrow backend about once a second.                |
 //| THIS VERSION NEVER SENDS, CHANGES OR CLOSES AN ORDER.            |
 //|                                                                  |
 //| Setup:                                                           |
@@ -10,10 +10,10 @@
 //|     listed URL": add the address in InpServerUrl (no path).      |
 //|  2. Attach to any chart and fill in the two inputs.              |
 //+------------------------------------------------------------------+
-#property copyright "Algo Platform (personal use)"
+#property copyright "Sparrow (personal use)"
 #property version   "0.10"
 #property strict
-#property description "Bridge to the Algo Platform backend. Step 0: reports only, places no orders."
+#property description "Bridge to the Sparrow backend. Step 0: reports only, places no orders."
 
 #define BRIDGE_VERSION "0.1.0"
 
