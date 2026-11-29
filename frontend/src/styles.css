@@ -26,6 +26,7 @@
   --info-bg: #232a5c;
 
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-brand: "Orbitron", "Eurostile", "Arial Black", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   /* Old names, kept until every component moves to the tokens above. */
@@ -773,9 +774,11 @@ body {
 }
 
 .brand-name {
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-family: var(--font-brand);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   background: linear-gradient(90deg, #8b6cff, #22d3ee);
   -webkit-background-clip: text;
   background-clip: text;
