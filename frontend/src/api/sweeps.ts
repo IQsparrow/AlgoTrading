@@ -1,5 +1,6 @@
 import { apiRequest } from "./client";
 import type { BacktestRequest } from "./backtests";
+import type { FxBacktestOptions } from "./fx";
 import type { PremiumSource } from "./types";
 
 const BASE = "/api/v1/backtests/sweeps";
@@ -21,7 +22,11 @@ export interface SweepParameterInput {
   values: SweepValue[];
 }
 
-export interface SweepRequest extends BacktestRequest {
+export interface SweepRequest extends Omit<BacktestRequest, "slippage_bps"> {
+  /** Indian runs only; a Forex run takes its costs from `fx.cost_model`. */
+  slippage_bps?: string;
+  /** Forex pairs only: account currency, leverage, weekend rule and costs, numbers as strings. */
+  fx?: FxBacktestOptions;
   parameters: SweepParameterInput[];
   rank_by?: RankMetric;
   split_percent?: number;

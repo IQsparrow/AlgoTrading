@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiRequest, errorMessage } from "../api/client";
 import type { Instrument, StrategyDsl, StrategyVersion } from "../api/types";
+import { listFxPairs, type FxPair } from "../api/fx";
 import { createSweep, getSweepLimits, type RankMetric, type Sweep, type SweepLimits, type SweepRequest, type SweepRow, type SweepPart } from "../api/sweeps";
 import { costModelFor, istRange, tradesOptions } from "../lib/backtest";
 import { formatPercent } from "../lib/format";
+import { refusalMessage } from "../lib/legs";
 import { instrumentsUrl } from "../lib/market";
 import {
   DEFAULT_HOLDOUT_PERCENT, MAX_COMBINATIONS, MAX_PARAMETERS, applyRowValues, expandRange, gridProblem, holdsOutOfSample, parseValues, premiumBadge,
   splitPercentFromHoldout, sweepIsSynthetic, sweepableParams, type SweepableParam,
 } from "../lib/sweep";
+import { EMPTY_COSTS, costProblems, runOptions, runProblems, utcRange, type CostForm, type Problems, type RunForm } from "../lib/fx";
+import { errorText } from "../lib/connections";
+import { FxCostInputs } from "./fx/FxCostInputs";
+import { PairSelect } from "./fx/FxHeader";
 import { InstrumentPicker } from "./InstrumentPicker";
 import { Badge } from "./ui/Badge";
 import { Banner } from "./ui/Banner";
@@ -66,6 +72,11 @@ function PartCells({ part }: { part: SweepPart | null }) {
 export function SweepPanel({ versions, initialVersionId = "", onUseValues }: Props) {
   const [versionId, setVersionId] = useState(initialVersionId);
   const [instrument, setInstrument] = useState<Instrument | null>(null);
+  const [market, setMarket] = useState<"india" | "forex">("india");
+  const [pairs, setPairs] = useState<FxPair[] | null>(null);
+  const [fxForm, setFxForm] = useState({ pairId: "", currency: "USD", leverage: "30", maxLots: "", flatten: false });
+  const [costs, setCosts] = useState<CostForm>(EMPTY_COSTS);
+  const [problems, setProblems] = useState<Problems>({});
   const [contractMode, setContractMode] = useState("specific");
   const [lots, setLots] = useState("");
   const [fromDate, setFromDate] = useState("");
@@ -97,6 +108,20 @@ export function SweepPanel({ versions, initialVersionId = "", onUseValues }: Pro
       active = false;
     };
   }, []);
+
+  // Forex pairs are loaded when the Forex market is first chosen.
+  useEffect(() => {
+    if (market !== "forex" || pairs !== null) return;
+    let active = true;
+    listFxPairs()
+      .then((body) => {
+        if (!active) return;
+        setPairs(body.items);
+        setFxForm((f) => ({ ...f, pairId: f.pairId || body.items[0]?.instrument_id || "" }));
+      })
+      .catch((err: unknown) => active && setError(errorText(err)));
+    return () => { active = false; };
+  }, [market, pairs]);
 
   useEffect(() => {
     if (!versions.some((v) => v.id === versionId)) {
@@ -137,16 +162,32 @@ export function SweepPanel({ versions, initialVersionId = "", onUseValues }: Pro
     else update(row.key, { rangeError: range.error });
   };
 
+  const forex = market === "forex";
+  const setFx = (key: keyof typeof fxForm) => (value: string) => setFxForm((f) => ({ ...f, [key]: key === "currency" ? value.toUpperCase() : value }));
+  const chooseMarket = (next: "india" | "forex") => {
+    setMarket(next);
+    setCapital(next === "forex" ? "10000" : "100000");
+    setProblems({});
+    setError("");
+  };
+
   const buildRequest = (): SweepRequest | string => {
     if (!versionId) return "Save a strategy version first.";
-    if (!instrument) return "Select an instrument.";
-    const range = istRange(fromDate, toDate);
-    if (!range.ok) return range.error;
+    if (forex) {
+      const runForm: RunForm = { versionId, pairId: fxForm.pairId, fromDate, toDate, capital, currency: fxForm.currency, leverage: fxForm.leverage, maxLots: fxForm.maxLots, flatten: fxForm.flatten };
+      const found = { ...runProblems(runForm), ...costProblems(costs) };
+      setProblems(found);
+      if (Object.keys(found).length > 0) return "Fix the Forex settings marked in the form.";
+    } else {
+      if (!instrument) return "Select an instrument.";
+      const range = istRange(fromDate, toDate);
+      if (!range.ok) return range.error;
+    }
     if (grid) return grid;
     if (valueProblem) return valueProblem;
     if (missingValues) return "Enter values for every row.";
     const lotText = lots.trim();
-    if (lotText && !/^[1-9]\d*$/.test(lotText)) return "Lots must be a positive whole number.";
+    if (!forex && lotText && !/^[1-9]\d*$/.test(lotText)) return "Lots must be a positive whole number.";
     const split: Pick<SweepRequest, "split_percent" | "split_ts"> = {};
     if (splitMode === "percent") {
       const pct = splitPercentFromHoldout(holdout);
@@ -157,6 +198,15 @@ export function SweepPanel({ versions, initialVersionId = "", onUseValues }: Pro
       split.split_ts = `${splitDate}T00:00:00+05:30`;
     }
     const parameters = parsed.flatMap((p) => (p.param && p.values?.ok ? [{ path: p.param.path, values: p.values.values }] : []));
+    if (forex) {
+      const runForm: RunForm = { versionId, pairId: fxForm.pairId, fromDate, toDate, capital, currency: fxForm.currency, leverage: fxForm.leverage, maxLots: fxForm.maxLots, flatten: fxForm.flatten };
+      return {
+        strategy_version_id: versionId, instrument_id: fxForm.pairId, ...utcRange(fromDate, toDate), initial_capital: capital.trim(),
+        fx: runOptions(runForm, costs), parameters, rank_by: rankBy, ...split,
+      };
+    }
+    const range = istRange(fromDate, toDate);
+    if (!range.ok || !instrument) return "Select an instrument.";
     return {
       strategy_version_id: versionId,
       instrument_id: instrument.id,
@@ -185,7 +235,7 @@ export function SweepPanel({ versions, initialVersionId = "", onUseValues }: Pro
       setSweep(await createSweep(request));
       setUsedVersionId(versionId);
     } catch (err) {
-      setError(errorMessage(err));
+      setError(refusalMessage(err));
     } finally {
       setBusy(false);
     }
@@ -205,16 +255,38 @@ export function SweepPanel({ versions, initialVersionId = "", onUseValues }: Pro
   return (
     <div className="bt sweep">
       <section className="bt-inputs" aria-label="Sweep inputs">
+        <SelectField label="Market" value={market} onValueChange={(v) => chooseMarket(v as "india" | "forex")} disabled={busy}
+          options={[{ value: "india", label: "Indian instrument" }, { value: "forex", label: "Forex pair (simulation)" }]} />
         <SelectField label="Strategy version" value={versionId} onValueChange={setVersionId} disabled={versions.length === 0 || busy}
           options={versions.length === 0 ? [{ value: "", label: "Save a version first" }] : versions.map((v) => ({ value: v.id, label: `v${v.version_int}` }))} />
-        <InstrumentPicker label="Instrument" selected={instrument} onSelect={setInstrument} disabled={busy} />
-        <SelectField label="Contract mode" value={contractMode} onValueChange={setContractMode} disabled={busy} options={[{ value: "specific" }, { value: "continuous" }]} />
-        <FormField label="Lots" value={lots} onValueChange={setLots} hint="Optional" disabled={busy} />
-        <FormField label="From date" type="date" value={fromDate} onValueChange={setFromDate} hint="IST" disabled={busy} />
-        <FormField label="To date" type="date" value={toDate} onValueChange={setToDate} hint="IST" disabled={busy} />
-        <FormField label="Initial capital" value={capital} onValueChange={setCapital} disabled={busy} />
-        <FormField label="Slippage bps" value={slippage} onValueChange={setSlippage} disabled={busy} />
+        {forex ? (
+          pairs === null ? <p className="ui-field-hint" role="status">Loading pairs...</p>
+            : pairs.length === 0 ? <p className="ui-field-hint">No Forex pairs exist yet. Create them from Forex → Pairs and chart.</p>
+            : <PairSelect pairs={pairs} value={fxForm.pairId} onChange={setFx("pairId")} error={problems.pairId} />
+        ) : (
+          <>
+            <InstrumentPicker label="Instrument" selected={instrument} onSelect={setInstrument} disabled={busy} />
+            <SelectField label="Contract mode" value={contractMode} onValueChange={setContractMode} disabled={busy} options={[{ value: "specific" }, { value: "continuous" }]} />
+            <FormField label="Lots" value={lots} onValueChange={setLots} hint="Optional" disabled={busy} />
+          </>
+        )}
+        <FormField label={forex ? "From (UTC date)" : "From date"} type="date" value={fromDate} onValueChange={setFromDate} hint={forex ? undefined : "IST"} disabled={busy} error={problems.fromDate} />
+        <FormField label={forex ? "To (UTC date)" : "To date"} type="date" value={toDate} onValueChange={setToDate} hint={forex ? undefined : "IST"} disabled={busy} error={problems.toDate} />
+        <FormField label={forex ? "Starting capital" : "Initial capital"} value={capital} onValueChange={setCapital} disabled={busy} error={problems.capital} />
+        {forex ? (
+          <>
+            <FormField label="Account currency" value={fxForm.currency} onValueChange={setFx("currency")} maxLength={3} disabled={busy} error={problems.currency} />
+            <FormField label="Leverage" value={fxForm.leverage} onValueChange={setFx("leverage")} inputMode="decimal" hint="1 to 500" disabled={busy} error={problems.leverage} />
+            <FormField label="Largest size (lots)" value={fxForm.maxLots} onValueChange={setFx("maxLots")} inputMode="decimal" hint="Optional cap" disabled={busy} error={problems.maxLots} />
+            <label className="rates-check fx-check">
+              <input type="checkbox" checked={fxForm.flatten} disabled={busy} onChange={(e) => setFxForm((f) => ({ ...f, flatten: e.target.checked }))} /> Close positions before the weekend
+            </label>
+          </>
+        ) : (
+          <FormField label="Slippage bps" value={slippage} onValueChange={setSlippage} disabled={busy} />
+        )}
       </section>
+      {forex && <FxCostInputs value={costs} onChange={setCosts} problems={problems} />}
 
       <section className="sweep-params" aria-label="Values to sweep">
         <h3>Values to sweep</h3>
@@ -259,7 +331,7 @@ export function SweepPanel({ versions, initialVersionId = "", onUseValues }: Pro
       </section>
 
       <div className="bt-actions">
-        <Button variant="primary" onClick={() => void run()} busy={busy} busyLabel="Sweeping..." disabled={versionId === "" || instrument === null || overLimit}>Run sweep</Button>
+        <Button variant="primary" onClick={() => void run()} busy={busy} busyLabel="Sweeping..." disabled={versionId === "" || (forex ? fxForm.pairId === "" : instrument === null) || overLimit}>Run sweep</Button>
         {busy && <span className="ui-field-hint" role="status">A large grid can take a while.</span>}
       </div>
 
@@ -272,6 +344,7 @@ export function SweepPanel({ versions, initialVersionId = "", onUseValues }: Pro
             <strong>{sweep.symbol}</strong>
             <span className="ui-field-hint">{sweep.timeframe}</span>
             <Badge variant={synthetic ? "synthetic" : "real"}>{synthetic ? "SYNTHETIC" : "REAL"}</Badge>
+            {sweep.config.fx != null && <Badge variant="synthetic">GLOBAL-SIM</Badge>}
             {premium && <span title={premium.tooltip}><Badge variant={premium.real ? "real" : "synthetic"}>{premium.text}</Badge></span>}
           </div>
           <p><strong>{sweep.combinations_tried} combinations were tried</strong> · {sweep.combinations_ranked} ranked{sweep.combinations_refused > 0 ? ` · ${sweep.combinations_refused} refused` : ""} · ranked by {RANK_LABELS[sweep.rank_by] ?? sweep.rank_by}</p>
