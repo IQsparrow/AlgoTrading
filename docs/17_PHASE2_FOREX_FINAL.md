@@ -58,7 +58,7 @@ Research, backtest, and paper-trade global currency pairs with realistic bid/ask
 | Step | Deliverable | Acceptance |
 |------|-------------|------------|
 | **P2.1** | FX instrument domain + pair master + free CSV ingest | Pairs load; candles queryable; bid/ask stored — **done (D104)** |
-| **P2.2** | Spread-aware charts + bar replay for FX | FX chart renders bid/ask — **done**; bar replay on the Forex chart — **not built** |
+| **P2.2** | Spread-aware charts + bar replay for FX | FX chart renders bid/ask — **done**; bar replay on the Forex chart — **done** (B-24b) |
 | **P2.3** | Pip/lot/position-size + FX cost model | Position math correct (tested); costs = spread(+commission/swap) — **done (D104)** |
 | **P2.4** | FX sessions + weekend-gap handling | Session filters work; gaps handled in backtest/replay — **done (D105)** |
 | **P2.5** | FX backtest + paper (reusing engines) | Backtest reproducible — **done (D105)**. Paper sim — **dropped by the owner (D105)**: a broker demo account covers it |

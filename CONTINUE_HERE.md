@@ -17,7 +17,7 @@ Read in this order: `AGENTS.md` → `docs/21_DEV_OPERATING_MODEL.md` (how we wor
 | UI: Midnight design (`docs/25`), shell, shared components (UI-01..03) and every screen (B-20..B-29) | Done (frontend). Strategy import with bot analysers, parameter sweep, partial exits and option legs included; multi-leg and partial exits are backtest only |
 | Trailing stop, time exit (DSL 1.3), per-trade loss limit, manual-signals template (D99–D101) | Done (backend). Multi-leg options and partial exits deferred |
 | Market status route and owner-entered holiday calendar (D102) | Holiday calendar still empty: the owner must enter the NSE list |
-| Weekend build 28–29 Nov | Track B (frontend) finished 28 Nov; Track A items A-11 and A-12 remain: `docs/22_WEEKEND_TRACKS.md` |
+| Weekend build 28–29 Nov | Track B (frontend) finished 28 Nov; A-11 (compare) and the Forex sweep form done 29 Nov: `docs/22_WEEKEND_TRACKS.md` |
 
 - Paper only. The live runner is off (`LIVE_RUNNER_ENABLED=false`) until the owner's real checks pass.
 - Data is SYNTHETIC unless a series says REAL. Cost and margin rates are placeholders to review.

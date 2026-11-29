@@ -84,7 +84,7 @@ Agent for all: `frontend-dev`. Skill: `ui-component`. Read `docs/16_CHART_INTERA
 | B-21 | Settings: charges and margin (rate sets) | **Done** (`97b4dbe`) — contract below |
 | B-22 | Signal sources (outside signals) | **Done** (`24e1f39`) — contract below |
 | B-23 | AI assistant panel | **Done** (`84c115a`) — contract below |
-| B-24 | Forex workspace — **built by Claude at the owner's request (2026-11-28)**: pairs and chart with bid/ask, calculators, Forex backtest, sidebar group and GLOBAL-SIM badge. Not built: bar replay on the Forex chart; `market_sessions` in the strategy form editor | A-12 API |
+| B-24 | Forex workspace — **built by Claude at the owner's request (2026-11-28)**: pairs and chart with bid/ask, calculators, Forex backtest, sidebar group and GLOBAL-SIM badge. Bar replay and `market_sessions` in the strategy form editor were added in B-24b | A-12 API |
 | B-25 | Users and account screen | **Done** (`f12a2df`) — `GET /auth/me` → `{id,email,role}`; `POST /auth/password` `{current_password,new_password}` → 204; owner only: `GET /users` → `{items:[{id,email,role,is_active,created_at}]}`, `POST /users` `{email,password (≥12 chars),role?}`, `PATCH /users/{id}` `{role?,is_active?,password?}`. Hide owner-only controls (ingest, global kill switch write, test alert, live broker login/logout, Set live, Users) when `role` is `member`; a `403 FORBIDDEN` means owner only |
 | B-26 | Strategies: Import (rule document or signal list → unsaved draft); bot analysers `trade_history` and `bot_text` (D109) add options, an evidence view and a ranked-candidates table | **Done** — import drawer (`518af30`) and analysers `trade_history` and `bot_text` (options, evidence view, ranked-candidates table, AI consent, Settings → AI link and Retry); contract below |
 | B-28 | Backtests: parameter sweep (grid, in-sample / out-of-sample table) and the premium-source label on option runs | **Done** — Run / Sweep tabs, "Use these values" opens an unsaved draft in Strategies, REAL/MODEL PREMIUMS badge; Forex pairs too (Market choice with the Forex options) — contract below |
@@ -425,8 +425,8 @@ Backtest only. No new route: the rule document gains version `"1.5"` and the bac
 | A-08 ✅ | Manual paper trading = outside-signal deployment + the "Manual and outside signals" template (D101) |
 | A-09 ✅ | Telegram signal reader v1, paper only (D107, `docs/27`): Bot API reader behind a reader contract, keyword rules, signal links, message log, poller off by default (`TELEGRAM_READER_ENABLED`). Not checked against a real bot yet: owner steps in `docs/27` section 8 |
 | A-10 ✅ | AI framework (provider contract, encrypted key, logging, budget) + AI-1 idea → DSL draft with validator repair loop + AI-2 explain backtest (`docs/09` §5) |
-| A-11 | Backtest extras: real premiums when present, parameter sweep, compare |
-| A-12 | Forex simulation: P2.1, P2.3, P2.4 and the backtest half of P2.5 done (D104, D105). Paper trading dropped (D105). P2.2 and P2.6 are frontend (B-24) |
+| A-11 ✅ | Backtest extras: real premiums when present (B-28 badge), parameter sweep (B-28, Indian and Forex), compare (frontend Compare tab over stored runs: up to 3 runs, exact differences, set-up differences, result fingerprints; no new backend route) |
+| A-12 | Forex simulation: P2.1, P2.3, P2.4 and the backtest half of P2.5 done (D104, D105). Paper trading dropped (D105). P2.2 and P2.6 done in B-24 and B-24b |
 | A-13 ✅ | Strategy-import plug point (D106, `docs/26`): importer contract, registry, `rules_json` and `signal_list` importers (Indian and Forex), conformance kit, empty analyser slot for later bot analysis |
 
 ## Monday (owner)
