@@ -46,5 +46,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Secret scan (gitleaks)
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         continue-on-error: true
