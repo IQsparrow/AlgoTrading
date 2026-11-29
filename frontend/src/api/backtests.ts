@@ -28,3 +28,8 @@ export function getBacktestTrades(runId: string): Promise<BacktestTrade[]> {
 export function getBacktestReport(runId: string): Promise<BacktestReport> {
   return apiRequest<BacktestReport>(`/api/v1/backtests/${runId}/report`);
 }
+
+/** GET /api/v1/backtests: stored runs, newest first. */
+export function listBacktests(): Promise<BacktestRun[]> {
+  return apiRequest<BacktestRun[]>("/api/v1/backtests");
+}

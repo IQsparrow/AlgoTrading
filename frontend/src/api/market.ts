@@ -1,4 +1,5 @@
 import { apiRequest } from "./client";
+import type { Instrument } from "./types";
 
 /** GET /api/v1/market/status. */
 export interface MarketStatus {
@@ -38,4 +39,9 @@ export function getHolidays(): Promise<HolidayCalendar> {
 /** Owner only. Replaces the whole list. */
 export function putHolidays(body: { holidays: { day: string; name?: string }[] }): Promise<HolidayCalendar> {
   return apiRequest<HolidayCalendar>(`${BASE}/holidays`, { method: "PUT", body: JSON.stringify(body) });
+}
+
+/** GET /api/v1/instruments/{id}. */
+export function getInstrument(id: string): Promise<Instrument> {
+  return apiRequest<Instrument>(`/api/v1/instruments/${id}`);
 }

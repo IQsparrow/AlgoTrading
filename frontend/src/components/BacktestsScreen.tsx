@@ -4,6 +4,7 @@ import { listStrategies, listVersions } from "../api/strategies";
 import type { StrategySummary, StrategyVersion } from "../api/types";
 import type { StrategyDsl } from "../api/types";
 import { BacktestPanel } from "./BacktestPanel";
+import { CompareRuns } from "./CompareRuns";
 import { SweepPanel } from "./SweepPanel";
 import { Banner } from "./ui/Banner";
 import { EmptyState } from "./ui/EmptyState";
@@ -73,10 +74,11 @@ export function BacktestsScreen({ target = null, onDeploy, onOpenAiSettings, onU
       {!loading && strategies.length === 0 && !error && <EmptyState message="No strategies yet. Create one and save a version in Strategies." />}
       {strategies.length > 0 && (
         <>
-          <SelectField label="Strategy" value={strategyId} onValueChange={setStrategyId}
-            options={strategies.map((s) => ({ value: s.id, label: s.name }))} />
-          <Tabs label="Backtest mode" value={tab} onChange={setTab} items={[{ id: "run", label: "Run" }, { id: "sweep", label: "Sweep" }]} />
-          {tab === "run"
+          {tab !== "compare" && <SelectField label="Strategy" value={strategyId} onValueChange={setStrategyId}
+            options={strategies.map((s) => ({ value: s.id, label: s.name }))} />}
+          <Tabs label="Backtest mode" value={tab} onChange={setTab} items={[{ id: "run", label: "Run" }, { id: "sweep", label: "Sweep" }, { id: "compare", label: "Compare" }]} />
+          {tab === "compare" ? <CompareRuns />
+            : tab === "run"
             ? <BacktestPanel key={strategyId} versions={versions} initialVersionId={target?.strategyId === strategyId ? target.versionId : ""} onDeploy={onDeploy} onOpenAiSettings={onOpenAiSettings} />
             : <SweepPanel key={strategyId} versions={versions} initialVersionId={target?.strategyId === strategyId ? target.versionId : ""}
                 onUseValues={onUseSweepValues && ((draft) => onUseSweepValues({ strategyId, ...draft }))} />}
