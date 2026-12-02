@@ -11,9 +11,11 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
+import type { Mt5Timeframe } from "../api/mt5";
 import type { Timeframe } from "../api/types";
 import { type Bar, formatAxisTime, formatIst, isIntraday } from "../lib/candles";
 import { formatChange, formatPrice, formatVolume, legendAt } from "../lib/market";
+import { istUtcText } from "../lib/mt5Market";
 import type { OverlayLine, PaneSpec } from "../lib/indicators";
 import type { SignalMarker } from "../lib/signals";
 import type { Drawing, DrawingTool } from "../lib/drawingsStore";
@@ -44,16 +46,32 @@ function paint(color: string): string {
 /** Same price-axis width on both charts so their bars line up. */
 const PRICE_SCALE_WIDTH = 72;
 
+/** A horizontal line on the price pane (for example the broker's bid and ask). Numbers are for drawing only. */
+export interface PriceLineSpec {
+  key: string;
+  price: number;
+  title: string;
+  color: string;
+}
+
 interface Props {
   bars: Bar[];
-  timeframe: Timeframe;
+  timeframe: Timeframe | Mt5Timeframe;
   view: ChartView;
   /** True while showing the live edge; the chart then keeps the newest bar in view. */
   follow: boolean;
   /** Lines drawn on the price pane, aligned to `bars`. */
   overlays: OverlayLine[];
-  /** Oscillator pane below the price chart, or `null`. */
-  pane: PaneSpec | null;
+  /** Oscillator panes below the price chart, one chart each, top to bottom. */
+  panes: PaneSpec[];
+  /** Digits after the decimal point for prices (broker symbols); the Indian charts leave it unset. */
+  digits?: number;
+  /** Also show UTC beside IST in the hover legend. */
+  showUtc?: boolean;
+  /** Extra lines on the price pane, such as bid and ask. Leave empty while replaying. */
+  priceLines?: PriceLineSpec[];
+  /** A candle built from live quotes that has not closed: drawn hollow, apart from the closed bars. */
+  forming?: Bar | null;
   /** Strategy signal markers on the candle series. */
   markers: SignalMarker[];
   onNearStart: () => void;
@@ -106,7 +124,11 @@ export function ChartPanel({
   view,
   follow,
   overlays,
-  pane,
+  panes,
+  digits,
+  showUtc = false,
+  priceLines = [],
+  forming = null,
   markers,
   onNearStart,
   onAnchorChange,
@@ -127,15 +149,14 @@ export function ChartPanel({
   const priceLineRef = useRef<IPriceLine | null>(null);
   const appliedViewKey = useRef<number | null>(null);
   const overlayRefs = useRef<Map<string, ISeriesApi<"Line">>>(new Map());
-  const paneContainerRef = useRef<HTMLDivElement | null>(null);
-  const paneChartRef = useRef<IChartApi | null>(null);
-  const paneSeriesRef = useRef<ISeriesApi<SeriesType>[]>([]);
-  const paneOn = pane !== null;
-  const paneTitle = pane?.title ?? "";
+  const digitsRef = useRef(digits);
+  digitsRef.current = digits;
+  const formingRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const extraLinesRef = useRef<Map<string, IPriceLine>>(new Map());
 
   // Event handlers are registered once; these refs keep them pointing at current props.
   const barsRef = useRef<Bar[]>(bars);
-  const timeframeRef = useRef<Timeframe>(timeframe);
+  const timeframeRef = useRef<Timeframe | Mt5Timeframe>(timeframe);
   const followRef = useRef<boolean>(true);
   const followPropRef = useRef<boolean>(follow);
   const onNearStartRef = useRef(onNearStart);
@@ -184,6 +205,17 @@ export function ChartPanel({
       wickDownColor: paint("--down"),
       borderVisible: false,
     });
+    const formingSeries = chart.addCandlestickSeries({
+      upColor: "transparent",
+      downColor: "transparent",
+      wickUpColor: paint("--up"),
+      wickDownColor: paint("--down"),
+      borderUpColor: paint("--up"),
+      borderDownColor: paint("--down"),
+      borderVisible: true,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
     const volume = chart.addHistogramSeries({
       priceFormat: { type: "volume" },
       priceScaleId: "",
@@ -218,17 +250,21 @@ export function ChartPanel({
 
     chartRef.current = chart;
     candlesRef.current = candles;
+    formingRef.current = formingSeries;
     volumeRef.current = volume;
     setChartApi({ chart, candles });
     const overlays = overlayRefs.current;
+    const extraLines = extraLinesRef.current;
 
     return () => {
       observer.disconnect();
       chart.remove();
       chartRef.current = null;
       candlesRef.current = null;
+      formingRef.current = null;
       volumeRef.current = null;
       priceLineRef.current = null;
+      extraLines.clear();
       appliedViewKey.current = null;
       overlays.clear();
     };
@@ -271,7 +307,7 @@ export function ChartPanel({
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
-          title: "LTP",
+          title: digitsRef.current === undefined ? "LTP" : "Last close",
         });
       }
     } else if (priceLineRef.current) {
@@ -356,14 +392,98 @@ export function ChartPanel({
     }
   }, [overlays]);
 
-  // Oscillator pane: its own chart, time-synced to the price chart by logical range.
+  // Prices of broker symbols carry their own number of digits.
   useEffect(() => {
-    const main = chartRef.current;
-    const el = paneContainerRef.current;
-    if (!paneOn || !main || !el) {
-      return;
+    if (digits === undefined) return;
+    const format = { type: "price" as const, precision: digits, minMove: 1 / 10 ** digits };
+    candlesRef.current?.applyOptions({ priceFormat: format });
+    formingRef.current?.applyOptions({ priceFormat: format });
+  }, [digits, chartApi]);
+
+  // The forming candle: its own hollow series, so it never mixes with the closed bars.
+  useEffect(() => {
+    const series = formingRef.current;
+    if (!series) return;
+    const last = bars[bars.length - 1];
+    series.setData(forming && (!last || forming.time > last.time)
+      ? [{ time: forming.time, open: forming.open, high: forming.high, low: forming.low, close: forming.close }]
+      : []);
+  }, [forming, bars]);
+
+  // Extra price lines (bid and ask): created, moved or removed to match `priceLines`.
+  useEffect(() => {
+    const candles = candlesRef.current;
+    if (!candles) return;
+    const held = extraLinesRef.current;
+    const wanted = new Set(priceLines.map((l) => l.key));
+    for (const [key, line] of held) {
+      if (!wanted.has(key)) {
+        candles.removePriceLine(line);
+        held.delete(key);
+      }
     }
-    const pchart = createChart(el, {
+    for (const spec of priceLines) {
+      const options = { price: spec.price, color: paint(spec.color), title: spec.title };
+      const existing = held.get(spec.key);
+      if (existing) existing.applyOptions(options);
+      else held.set(spec.key, candles.createPriceLine({ ...options, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true }));
+    }
+  }, [priceLines, chartApi]);
+  const intraday = isIntraday(timeframe);
+  const current = legendAt(bars, null);
+  const hovered = legendAt(bars, hoverTime);
+  const hoveredBar = hoverTime === null ? undefined : bars.find((b) => b.time === hoverTime);
+  const shown = (value: number, key: "open" | "high" | "low" | "close") => hoveredBar?.texts?.[key] ?? (digits === undefined ? formatPrice(value) : value.toFixed(digits));
+  const currentClass = !current || current.changePct === null ? "" : current.changePct >= 0 ? "up" : "down";
+
+  return (
+    <div className="chart-wrap">
+      <div className="chart-legend">
+        {current ? (
+          <>
+            <span className="muted">{digits === undefined ? "LTP" : "Last close"}</span>
+            <span className={currentClass}>{digits === undefined ? formatPrice(current.close) : (bars[bars.length - 1]?.texts?.close ?? current.close.toFixed(digits))}</span>
+            <span className={currentClass}>{formatChange(current.changePct)}</span>
+          </>
+        ) : (
+          <span className="muted">No bars</span>
+        )}
+        {hovered && (
+          <>
+            <span className="muted">{formatIst(hovered.time, intraday)}</span>
+            {showUtc && <span className="muted">{istUtcText(hovered.time * 1000).utc}</span>}
+            <span>O {shown(hovered.open, "open")}</span>
+            <span>H {shown(hovered.high, "high")}</span>
+            <span>L {shown(hovered.low, "low")}</span>
+            <span>C {shown(hovered.close, "close")}</span>
+            <span className="muted">Vol {formatVolume(hovered.volume)}</span>
+          </>
+        )}
+      </div>
+      <div ref={containerRef} className="chart-canvas" />
+      <DrawingLayer host={containerRef.current} chart={chartApi?.chart ?? null} series={chartApi?.candles ?? null} bars={bars} drawings={drawings} tool={tool}
+        selectedId={selectedDrawingId} replay={replay} onChange={onDrawingsChange} onSelect={onSelectDrawing} onToolChange={onToolChange} />
+      {panes.map((pane) => (
+        <IndicatorPane key={pane.id ?? pane.title} main={chartApi?.chart ?? null} pane={pane} bars={bars} timeframe={timeframe} />
+      ))}
+    </div>
+  );
+}
+
+
+/** One oscillator pane: its own chart, kept in step with the price chart by logical range. */
+function IndicatorPane({ main, pane, bars, timeframe }: { main: IChartApi | null; pane: PaneSpec; bars: Bar[]; timeframe: Timeframe | Mt5Timeframe }) {
+  const holder = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ISeriesApi<SeriesType>[]>([]);
+  const timeframeRef = useRef(timeframe);
+  timeframeRef.current = timeframe;
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const el = holder.current;
+    if (!main || !el) return;
+    const chart = createChart(el, {
       width: el.clientWidth,
       height: el.clientHeight,
       layout: { background: { color: paint("--bg") }, textColor: paint("--text-2"), fontSize: 11, fontFamily: "IBM Plex Mono" },
@@ -374,126 +494,64 @@ export function ChartPanel({
         borderColor: paint("--border"),
         timeVisible: true,
         secondsVisible: false,
-        tickMarkFormatter: (time: Time) =>
-          formatAxisTime(asEpoch(time), isIntraday(timeframeRef.current)),
+        tickMarkFormatter: (time: Time) => formatAxisTime(asEpoch(time), isIntraday(timeframeRef.current)),
       },
     });
-    paneChartRef.current = pchart;
-
+    chartRef.current = chart;
     const sync = (range: LogicalRange | null) => {
-      if (range) {
-        pchart.timeScale().setVisibleLogicalRange(range);
-      }
+      if (range) chart.timeScale().setVisibleLogicalRange(range);
     };
     main.timeScale().subscribeVisibleLogicalRangeChange(sync);
-
-    const observer = new ResizeObserver(() =>
-      pchart.applyOptions({ width: el.clientWidth, height: el.clientHeight }),
-    );
+    const observer = new ResizeObserver(() => chart.applyOptions({ width: el.clientWidth, height: el.clientHeight }));
     observer.observe(el);
-
+    setReady(true);
     return () => {
       observer.disconnect();
-      // The main chart is removed first on unmount; it no longer needs unsubscribing.
-      if (chartRef.current) {
+      try {
         main.timeScale().unsubscribeVisibleLogicalRangeChange(sync);
+      } catch {
+        // The price chart is removed first when the whole panel unmounts.
       }
-      pchart.remove();
-      paneChartRef.current = null;
-      paneSeriesRef.current = [];
+      chart.remove();
+      chartRef.current = null;
+      seriesRef.current = [];
+      setReady(false);
     };
-    // Recreate only when the pane is shown or its kind changes, not on every data update.
-  }, [paneOn, paneTitle]);
+  }, [main]);
 
   useEffect(() => {
-    const pchart = paneChartRef.current;
-    const main = chartRef.current;
-    if (!pchart || !main || !pane) {
-      return;
-    }
-    for (const series of paneSeriesRef.current) {
-      pchart.removeSeries(series);
-    }
-    paneSeriesRef.current = [];
-
+    const chart = chartRef.current;
+    if (!chart || !main || !ready) return;
+    for (const series of seriesRef.current) chart.removeSeries(series);
+    seriesRef.current = [];
     let firstLine: ISeriesApi<"Line"> | null = null;
     for (const line of pane.lines) {
       if (line.kind === "histogram") {
-        const series = pchart.addHistogramSeries({
-          priceLineVisible: false,
-          lastValueVisible: false,
-        });
+        const series = chart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
         series.setData(line.data);
-        paneSeriesRef.current.push(series);
+        seriesRef.current.push(series);
       } else {
-        const series = pchart.addLineSeries({
-          color: paint(line.color),
-          lineWidth: 1,
-          title: line.title,
-          priceLineVisible: false,
-          lastValueVisible: true,
-          crosshairMarkerVisible: false,
+        const series = chart.addLineSeries({
+          color: paint(line.color), lineWidth: 1, title: line.title, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false,
         });
         series.setData(line.data);
-        paneSeriesRef.current.push(series);
+        seriesRef.current.push(series);
         firstLine ??= series;
       }
     }
     if (firstLine) {
       for (const level of pane.levels) {
-        firstLine.createPriceLine({
-          price: level,
-          color: paint("--border-strong"),
-          lineWidth: 1,
-          lineStyle: LineStyle.Dotted,
-          axisLabelVisible: true,
-          title: "",
-        });
+        firstLine.createPriceLine({ price: level, color: paint("--border-strong"), lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: "" });
       }
     }
     const range = main.timeScale().getVisibleLogicalRange();
-    if (range) {
-      pchart.timeScale().setVisibleLogicalRange(range);
-    }
-  }, [bars, pane]);
-
-  const intraday = isIntraday(timeframe);
-  const current = legendAt(bars, null);
-  const hovered = legendAt(bars, hoverTime);
-  const currentClass = !current || current.changePct === null ? "" : current.changePct >= 0 ? "up" : "down";
+    if (range) chart.timeScale().setVisibleLogicalRange(range);
+  }, [bars, pane, main, ready]);
 
   return (
-    <div className="chart-wrap">
-      <div className="chart-legend">
-        {current ? (
-          <>
-            <span className="muted">LTP</span>
-            <span className={currentClass}>{formatPrice(current.close)}</span>
-            <span className={currentClass}>{formatChange(current.changePct)}</span>
-          </>
-        ) : (
-          <span className="muted">No bars</span>
-        )}
-        {hovered && (
-          <>
-            <span className="muted">{formatIst(hovered.time, intraday)}</span>
-            <span>O {formatPrice(hovered.open)}</span>
-            <span>H {formatPrice(hovered.high)}</span>
-            <span>L {formatPrice(hovered.low)}</span>
-            <span>C {formatPrice(hovered.close)}</span>
-            <span className="muted">Vol {formatVolume(hovered.volume)}</span>
-          </>
-        )}
-      </div>
-      <div ref={containerRef} className="chart-canvas" />
-      <DrawingLayer host={containerRef.current} chart={chartApi?.chart ?? null} series={chartApi?.candles ?? null} bars={bars} drawings={drawings} tool={tool}
-        selectedId={selectedDrawingId} replay={replay} onChange={onDrawingsChange} onSelect={onSelectDrawing} onToolChange={onToolChange} />
-      {pane && (
-        <div className="indicator-pane">
-          <span className="pane-label">{pane.title}</span>
-          <div ref={paneContainerRef} className="pane-canvas" />
-        </div>
-      )}
+    <div className="indicator-pane">
+      <span className="pane-label">{pane.title}</span>
+      <div ref={holder} className="pane-canvas" />
     </div>
   );
 }

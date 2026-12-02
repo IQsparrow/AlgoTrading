@@ -37,6 +37,7 @@ import { RatesScreen } from "../RatesScreen";
 import { SignalsPage } from "../SignalsPage";
 import { StrategyStudio } from "../StrategyStudio";
 import { UsersScreen } from "../UsersScreen";
+import { Mt5MarketsScreen } from "../mt5/Mt5MarketsScreen";
 import { TradingScreen } from "../TradingScreen";
 import { BannerStack } from "./BannerStack";
 import { Placeholder } from "./Placeholder";
@@ -118,6 +119,8 @@ function Screen({
       return <FxBacktestScreen />;
     case "mt5":
       return <Mt5Screen />;
+    case "mt5-markets":
+      return <Mt5MarketsScreen userId={user?.id ?? null} />;
     case "connections":
       return <Connections role={role} />;
     case "alerts":

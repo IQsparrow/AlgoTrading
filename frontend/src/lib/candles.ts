@@ -9,6 +9,10 @@ export interface Bar {
   close: number;
   volume: number;
   closeText?: string;
+  /** The API's own prices as text, when the source has them (broker bars), so a legend never re-formats a float. */
+  texts?: { open: string; high: string; low: string; close: string };
+  /** A candle built from live quotes that has not closed. Display only; never used for indicators. */
+  forming?: boolean;
 }
 
 const IST_TIME_ZONE = "Asia/Kolkata";
@@ -69,8 +73,9 @@ export function mergeBars(existing: Bar[], incoming: Bar[]): Bar[] {
   return [...byTime.values()].sort((a, b) => a.time - b.time);
 }
 
-export function isIntraday(timeframe: Timeframe): boolean {
-  return timeframe !== "1d";
+/** Forex (MT5) timeframes use the broker's names; "1d" and "D1" are the only daily ones. */
+export function isIntraday(timeframe: Timeframe | "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1"): boolean {
+  return timeframe !== "1d" && timeframe !== "D1";
 }
 
 const TIMEFRAME_SECONDS: Record<Timeframe, number> = {

@@ -13,6 +13,7 @@ export type ViewId =
   | "fx-tools"
   | "fx-backtest"
   | "mt5"
+  | "mt5-markets"
   | "connections"
   | "rates"
   | "ai"
@@ -69,6 +70,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { id: "fx-chart", label: "Pairs and chart", group: "forex", comingSoon: "", ownerOnly: false },
   { id: "fx-tools", label: "Calculators", group: "forex", comingSoon: "", ownerOnly: false },
   { id: "fx-backtest", label: "Forex backtest", group: "forex", comingSoon: "", ownerOnly: false },
+  { id: "mt5-markets", label: "Markets (MT5)", group: "forex", comingSoon: "", ownerOnly: false },
   { id: "mt5", label: "MT5", group: "forex", comingSoon: "", ownerOnly: false },
   { id: "connections", label: "Connections", group: "system", comingSoon: "", ownerOnly: false },
   {
@@ -169,5 +171,5 @@ export function comingSoon(id: ViewId): string | null {
 
 /** Forex simulation screens: the shell shows GLOBAL-SIM and Forex hours for them. The MT5 screen is a demo broker link, not a simulation. */
 export function isForexView(id: ViewId): boolean {
-  return navItem(id).group === "forex" && id !== "mt5";
+  return navItem(id).group === "forex" && id !== "mt5" && id !== "mt5-markets";
 }

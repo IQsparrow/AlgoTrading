@@ -19,6 +19,8 @@ export type PaneLine =
 
 /** Oscillator pane below the price chart. */
 export interface PaneSpec {
+  /** Stable key when several panes are shown (one per indicator instance). */
+  id?: string;
   title: string;
   /** Horizontal reference levels (e.g. RSI 30 / 70). */
   levels: number[];

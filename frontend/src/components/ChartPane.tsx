@@ -10,7 +10,7 @@ import { buildOverlays, buildPane, OVERLAYS, PANES, type PaneDef } from "../lib/
 import { nextBarFromIso, replayIntervalMs, stepBackBars, type ReplaySpeed } from "../lib/replay";
 import { buildSignalMarkers } from "../lib/signals";
 import { displayBars } from "../lib/chartPresentation";
-import { announceDrawingsSaved, drawingsKey, loadDrawings, onDrawingsSaved, saveDrawings, type Drawing, type DrawingTool } from "../lib/drawingsStore";
+import { drawingsKey } from "../lib/drawingsStore";
 import type { LivePollHub } from "../lib/livePoll";
 import { Banner } from "./ui/Banner";
 import { EmptyState } from "./ui/EmptyState";
@@ -21,6 +21,7 @@ import { DrawingToolbar } from "./DrawingToolbar";
 import { IndicatorBar } from "./IndicatorBar";
 import { IngestPanel } from "./IngestPanel";
 import { ReplayBar } from "./ReplayBar";
+import { useDrawings } from "./useDrawings";
 import { StrategyBar, type StrategyPick } from "./StrategyBar";
 import { Toolbar } from "./Toolbar";
 
@@ -102,7 +103,6 @@ export function ChartPane({
   barsRef.current = bars;
 
   const instrumentId = instrument?.id ?? "";
-  const originId = useRef(`pane${Math.random().toString(36).slice(2, 8)}`);
 
   const loadWindow = useCallback(async (id: string, tf: Timeframe, range: HistoryWindow | null) => {
     const seq = ++requestSeq.current;
@@ -359,6 +359,7 @@ export function ChartPane({
 
   const overlays = useMemo(() => buildOverlays(enabledOverlays, indicatorData, bars, timeframe), [enabledOverlays, indicatorData, bars, timeframe]);
   const pane = useMemo(() => buildPane(paneId, paneId ? indicatorData[`pane:${paneId}`] : undefined, bars), [paneId, indicatorData, bars]);
+  const panes = useMemo(() => (pane ? [pane] : []), [pane]);
 
   useEffect(() => {
     if (!strategyPick || !instrumentId || !cursorIso || strategyPick.timeframe !== timeframe) {
@@ -379,54 +380,7 @@ export function ChartPane({
   }, [strategyPick, instrumentId, timeframe, cursorIso]);
 
   const drawingsStorageKey = instrumentId ? drawingsKey(instrumentId, timeframe) : null;
-  const [drawings, setDrawings] = useState<Drawing[]>([]);
-  const [tool, setTool] = useState<DrawingTool>("select");
-  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setDrawings(drawingsStorageKey ? loadDrawings(window.localStorage, drawingsStorageKey) : []);
-    setSelectedDrawingId(null);
-    setTool("select");
-  }, [drawingsStorageKey]);
-
-  // Another pane on the same instrument and timeframe saved its drawings.
-  useEffect(() => {
-    if (!drawingsStorageKey) return;
-    return onDrawingsSaved((key, origin) => {
-      if (key === drawingsStorageKey && origin !== originId.current) setDrawings(loadDrawings(window.localStorage, key));
-    });
-  }, [drawingsStorageKey]);
-
-  const changeDrawings = useCallback((next: Drawing[]) => {
-    setDrawings(next);
-    if (drawingsStorageKey) {
-      saveDrawings(window.localStorage, drawingsStorageKey, next);
-      announceDrawingsSaved(drawingsStorageKey, originId.current);
-    }
-  }, [drawingsStorageKey]);
-
-  const deleteSelected = useCallback(() => {
-    if (selectedDrawingId === null) return;
-    changeDrawings(drawings.filter((d) => d.id !== selectedDrawingId));
-    setSelectedDrawingId(null);
-  }, [changeDrawings, drawings, selectedDrawingId]);
-
-  useEffect(() => {
-    if (!active) return;
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
-      if ((event.key === "Delete" || event.key === "Backspace") && selectedDrawingId !== null) {
-        event.preventDefault();
-        deleteSelected();
-      } else if (event.key === "Escape") {
-        setTool("select");
-        setSelectedDrawingId(null);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [active, deleteSelected, selectedDrawingId]);
+  const { drawings, tool, setTool, selectedDrawingId, setSelectedDrawingId, changeDrawings, deleteSelected } = useDrawings(drawingsStorageKey, active);
 
   const signalMarkers = useMemo(() => buildSignalMarkers(contextSignals, bars), [contextSignals, bars]);
 
@@ -460,7 +414,7 @@ export function ChartPane({
           view={view}
           follow={mode === "latest" || replay}
           overlays={overlays}
-          pane={pane}
+          panes={panes}
           markers={signalMarkers}
           onNearStart={() => void loadEarlier()}
           onAnchorChange={(time) => {

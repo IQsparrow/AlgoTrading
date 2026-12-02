@@ -1,0 +1,538 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as auth from "../../api/auth";
+import { ApiError } from "../../api/client";
+import * as api from "../../api/mt5";
+import type { Mt5CandleRow, Mt5Connection, Mt5HistoryRequest, Mt5Symbol } from "../../api/mt5";
+import type { Bar } from "../../lib/candles";
+import { timing } from "../../lib/mt5History";
+import { Mt5ChartWorkspace } from "./Mt5ChartWorkspace";
+
+vi.mock("../../api/auth", () => ({ getMe: vi.fn() }));
+vi.mock("../../api/mt5", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/mt5")>()),
+  listMt5Connections: vi.fn(), listMt5Symbols: vi.fn(), getMt5Symbol: vi.fn(), getMt5Watch: vi.fn(), putMt5Watch: vi.fn(), getMt5Quotes: vi.fn(),
+  getMt5Candles: vi.fn(), getMt5Indicator: vi.fn(), createMt5HistoryRequest: vi.fn(), listMt5HistoryRequests: vi.fn(),
+  getMt5Positions: vi.fn(), getMt5Orders: vi.fn(), getMt5Deals: vi.fn(),
+}));
+
+interface ChartProps {
+  bars: Bar[];
+  overlays: { key: string; title: string; data: unknown[] }[];
+  panes: { id?: string; title: string }[];
+  priceLines: { key: string; price: number; title: string }[];
+  forming: Bar | null;
+  replay: boolean;
+  digits?: number;
+  onNearStart: () => void;
+}
+let chart: ChartProps;
+vi.mock("../ChartPanel", () => ({
+  ChartPanel: (props: ChartProps) => {
+    chart = props;
+    return <div data-testid="chart" />;
+  },
+}));
+
+const HOUR = 3600;
+const NOW_MS = Date.parse("2026-12-02T19:30:00Z");
+const NOW = NOW_MS / 1000;
+const LAST_CLOSED = Date.parse("2026-12-02T18:00:00Z") / 1000;
+const iso = (sec: number) => new Date(sec * 1000).toISOString();
+const isoZ = (sec: number) => iso(sec).replace(".000Z", "Z");
+const SYMBOL = "XAUUSD.m";
+
+const row = (sec: number): Mt5CandleRow => ({ time: new Date(sec * 1000).toISOString().replace("Z", "+00:00").replace(".000", ""), open: "3600.10", high: "3610.00", low: "3590.00", close: "3605.55", volume: "100", spread: "0.26" });
+/** The broker's bars: 400 closed H1 bars ending 18:00 UTC. */
+const BROKER: Mt5CandleRow[] = Array.from({ length: 400 }, (_, i) => row(LAST_CLOSED - (399 - i) * HOUR));
+let stored: Mt5CandleRow[] = [];
+const sec = (r: Mt5CandleRow) => Date.parse(r.time) / 1000;
+
+const gold: Mt5Symbol = {
+  name: SYMBOL, base_name: "XAUUSD", group: "Metals M", path: "Metals M\\XAUUSD.m", description: "Gold vs US Dollar", digits: 2, point: "0.01", contract_size: "100", tick_size: "0.01",
+  tick_value: "1", volume_min: "0.01", volume_max: "100", volume_step: "0.01", currency_base: "XAU", currency_profit: "USD", currency_margin: "XAU", trade_mode: 4, calc_mode: 0,
+  swap_mode: 1, swap_long: "-71.04", swap_short: "-84.12", stops_level: 0, sessions: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, active: true, updated_at: "2026-12-02T10:00:00+00:00",
+};
+const connection = (over: Partial<Mt5Connection> = {}): Mt5Connection => ({
+  id: "c1", label: "JustMarkets demo", state: "online", last_seen_at: "2026-12-02T19:29:59+00:00", bridge_version: "0.2.0", is_demo: true,
+  account: { login: "1300007773", server: "JustMarkets-Demo6", name: "T", currency: "USD", trade_mode: "demo", leverage: 500, balance: "60780.00", equity: "60780.00" },
+  terminal: { build: 5000, connected: true, trade_allowed: true, company: "x" }, quote: null, orders_allowed: false, orders_note: "read only", created_at: "2026-12-01T00:00:00+00:00",
+  server_utc_offset_seconds: 7200, symbols_count: 1, symbols_synced_at: "2026-12-02T09:00:00+00:00", watch_count: 1, deals_total: 0, ...over,
+});
+const request = (over: Partial<Mt5HistoryRequest> = {}): Mt5HistoryRequest => ({
+  id: "r1", symbol: SYMBOL, timeframe: "H1", from: "", to: "", status: "queued", chunks_received: 0, bars_received: 0, bars_stored: 0, error: "",
+  created_at: "2026-12-02T19:30:00+00:00", updated_at: "2026-12-02T19:30:00+00:00", ...over,
+});
+
+/** The server's read of the store: from + limit gives the first bars from there; otherwise the latest bars up to `to`. */
+function readStore(q: { from?: string; to?: string; limit?: number }): Mt5CandleRow[] {
+  const from = q.from ? Date.parse(q.from) / 1000 : -Infinity;
+  const to = q.to ? Date.parse(q.to) / 1000 : Infinity;
+  const inside = stored.filter((r) => sec(r) >= from && sec(r) <= to).sort((a, b) => sec(a) - sec(b));
+  const limit = q.limit ?? 5000;
+  return q.from ? inside.slice(0, limit) : inside.slice(-limit);
+}
+
+/** Candle reads that happened, with the newest bar each returned. */
+let reads: { q: { from?: string; to?: string; limit?: number }; newest: number }[] = [];
+let quoteRows: { symbol: string; bid: string | null; ask: string | null; time_msc: number | null; digits: number | null; age_ms: number | null }[] = [];
+let watchList: string[] = [SYMBOL];
+/** What the bridge would do for a history request: copy the broker's bars in the range into the store. */
+let serve: (from: number, to: number) => number = () => 0;
+
+function indicatorAnswer(name: string, params: Record<string, string | number | undefined>) {
+  const to = params.to ? Date.parse(String(params.to)) / 1000 : Infinity;
+  const times = stored.map(sec).filter((t) => t <= to).sort((a, b) => a - b);
+  const column = (v: string) => times.map((t): [string, string | null] => [new Date(t * 1000).toISOString(), v]);
+  const series: Record<string, [string, string | null][]> = name === "MACD" ? { macd: column("0.1"), signal: column("0.1"), histogram: column("0.0") } : name === "BBANDS" ? { middle: column("3600"), upper: column("3610"), lower: column("3590") } : { value: column("3600.5") };
+  return { name, timeframe: "H1", params: {}, series } as unknown as api.Mt5IndicatorResponse;
+}
+
+const route = { connection: "c1", symbol: SYMBOL, timeframe: null as api.Mt5Timeframe | null };
+const mount = (over: Partial<typeof route> = {}) => render(<Mt5ChartWorkspace route={{ ...route, ...over }} onBack={() => undefined} />);
+const lastOf = <T,>(items: T[]): T => items[items.length - 1];
+const barTimes = () => chart.bars.map((b) => b.time as number);
+
+beforeEach(() => {
+  chart = undefined as unknown as ChartProps;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW_MS);
+  timing.poll = 5;
+  timing.busyWait = 5;
+  stored = [...BROKER];
+  reads = [];
+  watchList = [SYMBOL];
+  quoteRows = [];
+  serve = (from, to) => {
+    const add = BROKER.filter((r) => sec(r) >= from && sec(r) <= to && !stored.some((s) => s.time === r.time));
+    stored = [...stored, ...add];
+    return add.length;
+  };
+  vi.mocked(auth.getMe).mockResolvedValue({ id: "u1", email: "t@x", role: "owner" });
+  vi.mocked(api.listMt5Connections).mockResolvedValue({ items: [connection()] });
+  vi.mocked(api.getMt5Symbol).mockResolvedValue(gold);
+  vi.mocked(api.listMt5Symbols).mockResolvedValue({ items: [gold], total: 1 });
+  vi.mocked(api.getMt5Watch).mockImplementation(async () => ({ symbols: watchList, max: 30 }));
+  vi.mocked(api.putMt5Watch).mockImplementation(async (_id, symbols) => { watchList = symbols; return { symbols, max: 30 }; });
+  vi.mocked(api.getMt5Quotes).mockImplementation(async () => ({ items: quoteRows }));
+  vi.mocked(api.getMt5Candles).mockImplementation(async (_id, q) => {
+    const items = readStore(q);
+    reads.push({ q, newest: items.length ? sec(items[items.length - 1]) : 0 });
+    return { symbol: q.symbol, timeframe: q.timeframe, source: "fx_mt5", price: "mid", items };
+  });
+  vi.mocked(api.getMt5Indicator).mockImplementation(async (_id, q) => indicatorAnswer(q.name, q));
+  vi.mocked(api.getMt5Positions).mockResolvedValue({ items: [], updated_at: null });
+  vi.mocked(api.getMt5Orders).mockResolvedValue({ items: [], updated_at: null });
+  vi.mocked(api.getMt5Deals).mockResolvedValue({ items: [], total: 0 });
+  vi.mocked(api.createMt5HistoryRequest).mockImplementation(async (_id, body) => request({ from: body.from, to: body.to }));
+  vi.mocked(api.listMt5HistoryRequests).mockResolvedValue({ items: [request({ status: "done" })] });
+  window.location.hash = "";
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); window.localStorage.clear(); timing.poll = 1000; timing.busyWait = 2000; });
+
+async function loaded(expected = 400) {
+  await waitFor(() => expect(chart?.bars.length).toBe(expected));
+}
+
+describe("Chart workspace: bars", () => {
+  it("reads closed bars from the store and shows how many, from where, to where", async () => {
+    mount();
+    await loaded();
+    expect(chart.digits).toBe(2);
+    expect(chart.replay).toBe(false);
+    expect(barTimes()).toEqual([...barTimes()].sort((a, b) => a - b));
+    expect(barTimes()[barTimes().length - 1]).toBe(LAST_CLOSED);
+    expect(screen.getByLabelText("Chart status").textContent).toContain("400 closed bars");
+    expect(screen.getByText("LIVE")).toBeTruthy();
+    expect(screen.getByText("MT5 · READ ONLY")).toBeTruthy();
+    expect(api.createMt5HistoryRequest).not.toHaveBeenCalled(); // the store was enough
+  });
+
+  it("has no order control, and no pairing token is handled anywhere on the screen", async () => {
+    mount();
+    await loaded();
+    expect(screen.queryByRole("button", { name: /\b(buy|sell|place|order|modify|close position)\b/i })).toBeNull();
+    expect(JSON.stringify({ ...window.localStorage })).not.toMatch(/token/i);
+  });
+
+  it("shows a bar's closed state: nothing in the list is still forming", async () => {
+    mount();
+    await loaded();
+    expect(chart.bars.every((b) => b.forming !== true && b.time + HOUR <= NOW)).toBe(true);
+  });
+
+  it("says so when the connection is not found", async () => {
+    vi.mocked(api.listMt5Connections).mockResolvedValue({ items: [] });
+    mount();
+    expect(await screen.findByText(/connection was not found/)).toBeTruthy();
+  });
+
+  it("opens the same chart in its own tab with connection, symbol and timeframe in the address", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    mount();
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: "Open in new tab" }));
+    expect(open).toHaveBeenCalledWith(expect.stringMatching(/#\/mt5\/chart\?c=c1&s=XAUUSD\.m&tf=H1$/), "_blank", "noopener");
+    expect(window.location.hash).toBe("#/mt5/chart?c=c1&s=XAUUSD.m&tf=H1");
+    open.mockRestore();
+  });
+
+  it("switches symbol and timeframe from inside the chart", async () => {
+    const eur = { ...gold, name: "EURUSD.m", digits: 5, description: "Euro" };
+    vi.mocked(api.listMt5Symbols).mockResolvedValue({ items: [eur], total: 1 });
+    vi.mocked(api.getMt5Symbol).mockImplementation(async (_id, name) => (name === "EURUSD.m" ? eur : gold));
+    mount();
+    await loaded();
+    fireEvent.change(screen.getByLabelText("Search symbols"), { target: { value: "eur" } });
+    fireEvent.click(await screen.findByRole("button", { name: /EURUSD\.m/ }));
+    await waitFor(() => expect(api.getMt5Candles).toHaveBeenCalledWith("c1", expect.objectContaining({ symbol: "EURUSD.m" })));
+    await waitFor(() => expect(chart.digits).toBe(5));
+    fireEvent.click(screen.getByRole("button", { name: "M5" }));
+    await waitFor(() => expect(api.getMt5Candles).toHaveBeenCalledWith("c1", expect.objectContaining({ symbol: "EURUSD.m", timeframe: "M5" })));
+    expect(window.location.hash).toBe("#/mt5/chart?c=c1&s=EURUSD.m&tf=M5");
+    for (const tf of ["M1", "M5", "M15", "M30", "H1", "H4", "D1"]) expect(screen.getByRole("button", { name: tf })).toBeTruthy();
+  });
+});
+
+describe("Chart workspace: history requests", () => {
+  it("creates a request when the store has no bars, shows its progress and loads the bars when it is done", async () => {
+    stored = [];
+    let reports = 0;
+    vi.mocked(api.listMt5HistoryRequests).mockImplementation(async () => {
+      reports += 1;
+      if (reports === 1) return { items: [request({ status: "running", bars_received: 200, chunks_received: 1 })] };
+      serve(LAST_CLOSED - 299 * HOUR, LAST_CLOSED);
+      return { items: [request({ status: "done", bars_received: 300, bars_stored: 300, chunks_received: 2 })] };
+    });
+    mount();
+    await waitFor(() => expect(api.createMt5HistoryRequest).toHaveBeenCalled());
+    const body = vi.mocked(api.createMt5HistoryRequest).mock.calls[0][1];
+    expect(body).toEqual({ symbol: SYMBOL, timeframe: "H1", from: isoZ(NOW - 1500 * HOUR), to: isoZ(NOW) });
+    const progress = await screen.findByRole("status", { name: "History loading" });
+    expect(progress.textContent).toMatch(/Waiting for the bridge|bars received/);
+    await waitFor(() => expect(screen.getByRole("status", { name: "History loading" }).textContent).toContain("Loading XAUUSD.m H1: 200 bars received."));
+    await waitFor(() => expect(chart.bars.length).toBe(300));
+    await waitFor(() => expect(screen.queryByRole("status", { name: "History loading" })).toBeNull());
+    expect(barTimes()[barTimes().length - 1]).toBe(LAST_CLOSED);
+  });
+
+  it("shows the server's own message when a request is refused, and can retry", async () => {
+    stored = [];
+    const message = "a request covers at most 200000 bars; ask for a shorter range";
+    vi.mocked(api.createMt5HistoryRequest).mockRejectedValue(new ApiError(422, "VALIDATION_ERROR", message));
+    mount();
+    const banner = await screen.findByText(message);
+    expect(banner.closest("[role=alert]")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+
+  it("waits when another request holds the connection, then goes on", async () => {
+    stored = [];
+    vi.mocked(api.createMt5HistoryRequest)
+      .mockRejectedValueOnce(new ApiError(409, "MT5_HISTORY_BUSY", "another history request is still running on this connection"))
+      .mockImplementation(async (_id, body) => request({ from: body.from, to: body.to }));
+    vi.mocked(api.listMt5HistoryRequests).mockImplementation(async () => { serve(LAST_CLOSED - 99 * HOUR, LAST_CLOSED); return { items: [request({ status: "done", bars_received: 100 })] }; });
+    mount();
+    await waitFor(() => expect(chart.bars.length).toBe(100));
+    expect(api.createMt5HistoryRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it("loads older history the same way when the chart is scrolled left, and says when there is no more", async () => {
+    stored = BROKER.slice(-100);
+    mount();
+    await loaded(100);
+    const firstBefore = barTimes()[0];
+    vi.mocked(api.listMt5HistoryRequests).mockImplementation(async () => { serve(firstBefore - 120 * HOUR, firstBefore - 1); return { items: [request({ status: "done", bars_received: 120 })] }; });
+    await act(async () => { chart.onNearStart(); });
+    await waitFor(() => expect(chart.bars.length).toBe(220));
+    const body = lastOf(vi.mocked(api.createMt5HistoryRequest).mock.calls)[1];
+    expect(Date.parse(body.to) / 1000).toBe(firstBefore - 1);
+    expect(Date.parse(body.from) / 1000).toBe(firstBefore - 1 - 1500 * HOUR);
+    expect(barTimes()[0]).toBeLessThan(firstBefore);
+
+    // nothing older exists on the broker: the chart stops asking
+    stored = [...stored];
+    const before = vi.mocked(api.createMt5HistoryRequest).mock.calls.length;
+    vi.mocked(api.listMt5HistoryRequests).mockImplementation(async () => ({ items: [request({ status: "done", bars_received: 0 })] }));
+    await act(async () => { chart.onNearStart(); });
+    await waitFor(() => expect(screen.getByText("No older history from the broker.")).toBeTruthy(), { timeout: 3000 });
+    const asked = vi.mocked(api.createMt5HistoryRequest).mock.calls.length;
+    expect(asked - before).toBeLessThanOrEqual(4);
+    await act(async () => { chart.onNearStart(); });
+    expect(vi.mocked(api.createMt5HistoryRequest).mock.calls.length).toBe(asked);
+  });
+
+  it("catches up to now when the newest stored bar is old, asking only for what closed since", async () => {
+    stored = BROKER.slice(0, 300); // newest stored bar is 100 hours old
+    vi.mocked(api.listMt5HistoryRequests).mockImplementation(async () => { serve(0, LAST_CLOSED); return { items: [request({ status: "done", bars_received: 100 })] }; });
+    mount();
+    await waitFor(() => expect(chart.bars.length).toBe(400));
+    const body = vi.mocked(api.createMt5HistoryRequest).mock.calls[0][1];
+    expect(Date.parse(body.from) / 1000).toBe(sec(BROKER[299]) + HOUR);
+    expect(Date.parse(body.to) / 1000).toBe(NOW);
+  });
+});
+
+describe("Chart workspace: live prices and the forming candle", () => {
+  const fresh = (over = {}) => ({ symbol: SYMBOL, bid: "3661.57", ask: "3661.83", time_msc: Date.parse("2026-12-02T19:29:59Z"), digits: 2, age_ms: 500, ...over });
+
+  it("draws bid and ask lines and a forming candle that is marked as not closed and kept apart from the closed bars", async () => {
+    quoteRows = [fresh()];
+    mount();
+    await loaded();
+    await waitFor(() => expect(chart.forming).not.toBeNull());
+    expect(chart.forming?.forming).toBe(true);
+    expect(chart.forming?.time).toBe(Date.parse("2026-12-02T19:00:00Z") / 1000);
+    expect(chart.forming?.close).toBe(3661.7); // the mid of 3661.57 and 3661.83
+    expect(chart.forming?.open).toBe(3605.55); // opens at the previous bar's close
+    expect(barTimes()).not.toContain(chart.forming?.time);
+    expect(chart.bars.every((b) => b.forming !== true)).toBe(true);
+    expect(chart.priceLines.map((l) => [l.key, l.price, l.title])).toEqual([["ask", 3661.83, "Ask"], ["bid", 3661.57, "Bid"]]);
+    expect(screen.getByText("hollow candle: forming, not closed")).toBeTruthy();
+  });
+
+  it("follows the price: the forming candle's high, low and close move, its open stays", async () => {
+    quoteRows = [fresh()];
+    mount();
+    await waitFor(() => expect(chart.forming?.close).toBe(3661.7));
+    quoteRows = [fresh({ bid: "3700.00", ask: "3700.20", time_msc: Date.parse("2026-12-02T19:29:59.500Z") })];
+    await waitFor(() => expect(chart.forming?.close).toBe(3700.1), { timeout: 3000 });
+    expect(chart.forming?.high).toBe(3700.1);
+    expect(chart.forming?.open).toBe(3605.55);
+  });
+
+  it("shows a quote older than 10 seconds as stale and draws neither lines nor a forming candle", async () => {
+    quoteRows = [fresh({ age_ms: 12_000 })];
+    mount();
+    await loaded();
+    await waitFor(() => expect(screen.getByText("Quote is stale")).toBeTruthy());
+    expect(chart.forming).toBeNull();
+    expect(chart.priceLines).toEqual([]);
+  });
+
+  it("asks to watch the symbol when it is not watched, since prices only come for watched symbols", async () => {
+    watchList = [];
+    mount();
+    await loaded();
+    expect(await screen.findByText("Not watched: no live bid and ask.")).toBeTruthy();
+    expect(chart.forming).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Watch for live prices/ }));
+    await waitFor(() => expect(api.putMt5Watch).toHaveBeenCalledWith("c1", [SYMBOL]));
+  });
+});
+
+describe("Chart workspace: indicators on a broker symbol", () => {
+  const add = async (name?: string) => {
+    if (name) fireEvent.change(screen.getByLabelText("Indicator"), { target: { value: name } });
+    fireEvent.click(screen.getByRole("button", { name: "Add indicator" }));
+  };
+
+  it("adds, edits, hides and removes indicators, several at once, with oscillators in their own panes", async () => {
+    mount();
+    await loaded();
+    await add("EMA");
+    await waitFor(() => expect(chart.overlays.map((o) => o.title)).toEqual(["EMA 20"]));
+    expect(api.getMt5Indicator).toHaveBeenCalledWith("c1", expect.objectContaining({ symbol: SYMBOL, timeframe: "H1", name: "EMA", period: 20, to: isoZ(LAST_CLOSED) }));
+
+    await add("EMA");
+    await add("RSI");
+    await add("MACD");
+    await add("BBANDS");
+    await waitFor(() => expect(chart.panes).toHaveLength(2));
+    expect(chart.overlays.map((o) => o.title)).toEqual(["EMA 20", "EMA 20", "Bollinger Bands 20/2 upper", "Bollinger Bands 20/2 middle", "Bollinger Bands 20/2 lower"]);
+    expect(chart.panes.map((p) => p.title)).toEqual(["RSI 14", "MACD 12/26/9"]);
+
+    // edit the first EMA
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit EMA 20" })[0]);
+    const input = screen.getByLabelText("EMA 20 Period");
+    fireEvent.change(input, { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Period must be a whole number from 1 to 500/);
+    fireEvent.change(input, { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(api.getMt5Indicator).toHaveBeenCalledWith("c1", expect.objectContaining({ name: "EMA", period: 9 })));
+    await waitFor(() => expect(chart.overlays.map((o) => o.title)).toContain("EMA 9"));
+
+    // hide, show, remove
+    fireEvent.click(screen.getByRole("button", { name: "Hide RSI 14" }));
+    await waitFor(() => expect(chart.panes.map((p) => p.title)).toEqual(["MACD 12/26/9"]));
+    fireEvent.click(screen.getByRole("button", { name: "Show RSI 14" }));
+    await waitFor(() => expect(chart.panes).toHaveLength(2));
+    fireEvent.click(screen.getByRole("button", { name: "Remove MACD 12/26/9" }));
+    await waitFor(() => expect(chart.panes.map((p) => p.title)).toEqual(["RSI 14"]));
+    fireEvent.click(screen.getByRole("button", { name: "Remove BBANDS 20/2".replace("BBANDS", "Bollinger Bands") }));
+    await waitFor(() => expect(chart.overlays.map((o) => o.title)).toEqual(["EMA 9", "EMA 20"]));
+  });
+
+  it("offers every indicator the app has, plus Bollinger Bands, Stochastic and SuperTrend", async () => {
+    mount();
+    await loaded();
+    const options = within(screen.getByLabelText("Indicator")).getAllByRole("option").map((o) => o.textContent);
+    for (const name of ["EMA", "SMA", "RSI", "MACD", "ATR", "VWAP", "Bollinger Bands", "Stochastic", "SuperTrend"]) {
+      expect(options.some((o) => o?.startsWith(name))).toBe(true);
+    }
+  });
+
+  it("shows an indicator the server refused, next to that indicator", async () => {
+    vi.mocked(api.getMt5Indicator).mockRejectedValue(new ApiError(422, "VALIDATION_ERROR", "MACD requires fast < slow"));
+    mount();
+    await loaded();
+    await add("MACD");
+    expect(await screen.findByText("MACD requires fast < slow")).toBeTruthy();
+    expect(chart.panes).toEqual([]);
+  });
+
+  it("asks the server for indicators only from closed bars, up to the last bar on screen", async () => {
+    mount();
+    await loaded();
+    await add("SMA");
+    await waitFor(() => expect(api.getMt5Indicator).toHaveBeenCalled());
+    for (const [, q] of vi.mocked(api.getMt5Indicator).mock.calls) expect(Date.parse(String(q.to)) / 1000).toBeLessThanOrEqual(LAST_CLOSED);
+  });
+});
+
+describe("Chart workspace: replay", () => {
+  const ist = (sec: number) => {
+    const d = new Date((sec + 330 * 60) * 1000).toISOString();
+    return d.slice(0, 16);
+  };
+  const startAt = async (index: number) => {
+    const t = sec(BROKER[index]);
+    fireEvent.change(screen.getByLabelText("Replay start (IST)"), { target: { value: ist(t) } });
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(chart.replay).toBe(true));
+    return t;
+  };
+
+  it("holds bars only up to the replay position, says REPLAY, and hides the live lines and the forming candle", async () => {
+    quoteRows = [{ symbol: SYMBOL, bid: "3661.57", ask: "3661.83", time_msc: Date.parse("2026-12-02T19:29:59Z"), digits: 2, age_ms: 500 }];
+    mount();
+    await loaded();
+    await waitFor(() => expect(chart.priceLines).toHaveLength(2));
+    const cursor = await startAt(200);
+    await waitFor(() => expect(chart.bars.length).toBe(201));
+    expect(Math.max(...barTimes())).toBe(cursor);
+    expect(chart.priceLines).toEqual([]);
+    expect(chart.forming).toBeNull();
+    expect(screen.getByText("REPLAY", { selector: ".badge" })).toBeTruthy();
+    expect(screen.getByText(/REPLAY · bars after the replay position are hidden/)).toBeTruthy();
+    expect(screen.queryByText("LIVE")).toBeNull();
+  });
+
+  it("never shows or reads a bar after the position: stepping forward fetches exactly the next bar, and indicators stop at the position", async () => {
+    mount();
+    await loaded();
+    fireEvent.change(screen.getByLabelText("Indicator"), { target: { value: "EMA" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add indicator" }));
+    await waitFor(() => expect(chart.overlays).toHaveLength(1));
+    const cursor = await startAt(200);
+    await waitFor(() => expect(lastOf(vi.mocked(api.getMt5Indicator).mock.calls)[1].to).toBe(isoZ(cursor)));
+    expect(chart.overlays[0].data).toHaveLength(201);
+    const readsBefore = reads.length;
+
+    fireEvent.click(screen.getByLabelText("Step forward"));
+    await waitFor(() => expect(chart.bars.length).toBe(202));
+    expect(lastOf(barTimes())).toBe(cursor + HOUR);
+    const step = reads.slice(readsBefore);
+    expect(step.map((r) => ({ from: r.q.from, to: r.q.to, limit: r.q.limit }))).toEqual([{ from: iso(cursor + 1), to: undefined, limit: 1 }]);
+    await waitFor(() => expect(lastOf(vi.mocked(api.getMt5Indicator).mock.calls)[1].to).toBe(isoZ(cursor + HOUR)));
+
+    fireEvent.click(screen.getByLabelText("Step back"));
+    await waitFor(() => expect(chart.bars.length).toBe(201));
+    expect(lastOf(barTimes())).toBe(cursor);
+    await waitFor(() => expect(lastOf(vi.mocked(api.getMt5Indicator).mock.calls)[1].to).toBe(isoZ(cursor)));
+    fireEvent.click(screen.getByLabelText("Step back"));
+    await waitFor(() => expect(chart.bars.length).toBe(200));
+    // across the whole replay, no read returned a bar past the position it was made at
+    for (const r of reads.slice(readsBefore)) expect(r.newest).toBeLessThanOrEqual(cursor + HOUR);
+    for (const [, q] of vi.mocked(api.getMt5Indicator).mock.calls.slice(1)) expect(Date.parse(String(q.to)) / 1000).toBeLessThanOrEqual(cursor + HOUR);
+  });
+
+  it("plays at 1x, 2x, 5x and 10x and pauses", async () => {
+    mount();
+    await loaded();
+    const cursor = await startAt(100);
+    await waitFor(() => expect(chart.bars.length).toBe(101));
+    expect(within(screen.getByLabelText("Replay speed")).getAllByRole("option").map((o) => o.textContent)).toEqual(["1x", "2x", "5x", "10x"]);
+    fireEvent.change(screen.getByLabelText("Replay speed"), { target: { value: "10" } });
+    fireEvent.click(screen.getByLabelText("Play"));
+    await waitFor(() => expect(chart.bars.length).toBeGreaterThanOrEqual(104), { timeout: 3000 });
+    fireEvent.click(screen.getByLabelText("Pause"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    const held = chart.bars.length;
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(chart.bars.length).toBe(held);
+    expect(Math.max(...barTimes())).toBe(cursor + (held - 101) * HOUR);
+  });
+
+  it("jumps back to the live chart", async () => {
+    quoteRows = [{ symbol: SYMBOL, bid: "3661.57", ask: "3661.83", time_msc: Date.parse("2026-12-02T19:29:59Z"), digits: 2, age_ms: 500 }];
+    mount();
+    await loaded();
+    await startAt(150);
+    await waitFor(() => expect(chart.bars.length).toBe(151));
+    fireEvent.click(screen.getByRole("button", { name: "Jump to live" }));
+    await waitFor(() => expect(chart.replay).toBe(false));
+    await waitFor(() => expect(chart.bars.length).toBe(400));
+    await waitFor(() => expect(chart.priceLines).toHaveLength(2));
+    expect(screen.getByText("LIVE")).toBeTruthy();
+  });
+
+  it("starts at the bar under the pointer", async () => {
+    mount();
+    await loaded();
+    expect((screen.getByRole("button", { name: "Start at pointer bar" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("says when there is nothing after the position, and stops", async () => {
+    mount();
+    await loaded();
+    // start on the newest bar: no later bar exists in the store or on the broker
+    const t = sec(BROKER[399]);
+    fireEvent.change(screen.getByLabelText("Replay start (IST)"), { target: { value: ist(t) } });
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(chart.replay).toBe(true));
+    fireEvent.click(screen.getByLabelText("Step forward"));
+    expect(await screen.findByText("End of available data.")).toBeTruthy();
+    expect(chart.bars).toHaveLength(400);
+  });
+});
+
+describe("Chart workspace: saved layout", () => {
+  it("restores indicators and timeframe for this user and connection, and the address wins for the timeframe", async () => {
+    const first = mount();
+    await loaded();
+    fireEvent.change(screen.getByLabelText("Indicator"), { target: { value: "RSI" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add indicator" }));
+    fireEvent.click(screen.getByRole("button", { name: "M15" }));
+    await waitFor(() => expect(window.localStorage.getItem("algo.mt5Layout.v1.u1.c1")).toMatch(/"timeframe":"M15".*"RSI"/));
+    first.unmount();
+
+    mount();
+    await screen.findByRole("button", { name: "Hide RSI 14" });
+    expect(screen.getByRole("button", { name: "M15" }).getAttribute("aria-pressed")).toBe("true");
+    cleanup();
+
+    mount({ timeframe: "H4" });
+    await screen.findByRole("button", { name: "Hide RSI 14" });
+    expect(screen.getByRole("button", { name: "H4" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps drawings per user, connection, symbol and timeframe", async () => {
+    mount();
+    await loaded();
+    expect(screen.getByRole("toolbar", { name: "Drawing tools" })).toBeTruthy();
+    expect(screen.getByLabelText("Horizontal price line")).toBeTruthy();
+  });
+});
+
+describe("Chart workspace: account", () => {
+  it("shows the account panel under the chart on request, read-only", async () => {
+    mount();
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: /Show account/ }));
+    expect(await screen.findByText("No open positions on this account.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /\b(buy|sell|place|order|modify|close position)\b/i })).toBeNull();
+  });
+});

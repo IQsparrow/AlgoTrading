@@ -2044,3 +2044,59 @@ body {
 .compare-best { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--accent); }
 .compare-delta { white-space: nowrap; }
 .compare-differs th, .compare-differs td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+
+/* ---- MT5 markets, chart workspace and account (docs/29 sections 10 and 11) ---- */
+.mt5-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.mt5-picker { display: grid; grid-template-columns: minmax(180px, 280px) minmax(0, 1fr); gap: 12px; align-items: end; }
+.mt5-markets-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 420px); gap: 16px; align-items: start; }
+.mt5-symbols, .mt5-watch, .mt5-account { display: grid; gap: 12px; min-width: 0; }
+.mt5-filters { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(160px, 1fr) auto; gap: 12px; align-items: end; }
+.mt5-limit { margin: 0; }
+.mt5-row-actions { display: inline-flex; gap: 4px; white-space: nowrap; }
+.mt5-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mt5-range label { display: grid; gap: 2px; font-size: 12px; color: var(--text-2); }
+.mt5-balance { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.mt5-balance dt { color: var(--text-2); font-size: 12px; }
+.mt5-balance dd { margin: 0; font-variant-numeric: tabular-nums; }
+.mt5-stale { color: var(--warn); }
+.mt5-symbol-details { display: grid; gap: 12px; }
+.mt5-workspace { display: grid; gap: 12px; padding: 12px 16px 24px; min-width: 0; max-width: 1600px; margin: 0 auto; }
+.mt5-workspace[data-mode="replay"] { box-shadow: inset 0 0 0 2px var(--warn); border-radius: 8px; }
+.mt5-ws-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.mt5-ws-head h2 { margin: 0; }
+.mt5-ws-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.mt5-search { position: relative; min-width: 220px; }
+.mt5-search label { display: grid; gap: 2px; font-size: 12px; color: var(--text-2); }
+.mt5-search-list { position: absolute; z-index: 20; left: 0; right: 0; margin: 2px 0 0; padding: 0; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; max-height: 280px; overflow: auto; }
+.mt5-search-list button { width: 100%; text-align: left; padding: 8px 10px; background: none; border: 0; color: inherit; cursor: pointer; }
+.mt5-search-list button:hover, .mt5-search-list button:focus-visible { background: var(--bg); }
+.mt5-progress { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.mt5-progress-bar { display: inline-block; width: 80px; height: 8px; }
+.mt5-ws-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 360px); gap: 12px; align-items: start; }
+.mt5-ws-main { display: grid; gap: 8px; min-width: 0; }
+.mt5-ws-side { display: grid; gap: 12px; min-width: 0; }
+.mt5-chart-box { height: var(--mt5-height, 460px); position: relative; display: flex; min-width: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg); }
+.mt5-chart-box > .chart-wrap { flex: 1; min-height: 0; min-width: 0; }
+.mt5-ws-status { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--text-2); }
+.mt5-forming-note { color: var(--info); }
+.mt5-ws-replay { min-width: 0; }
+.mt5-ws-replay .replay-bar { flex-wrap: wrap; }
+.mt5-ws-account { display: grid; gap: 8px; }
+.mt5-indicators { display: grid; gap: 8px; }
+.mt5-indicator-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.mt5-indicator-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.mt5-indicator-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.mt5-indicator-list li > p { flex-basis: 100%; margin: 0; }
+.mt5-indicator-name { font-weight: 600; margin-right: auto; }
+.mt5-indicator-hidden { opacity: 0.6; }
+.mt5-indicator-edit { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; flex-basis: 100%; }
+.mt5-indicator-edit label { display: grid; gap: 2px; font-size: 12px; color: var(--text-2); }
+.mt5-indicator-edit input { width: 80px; }
+@media (max-width: 900px) {
+  .mt5-markets-grid, .mt5-ws-grid, .mt5-picker { grid-template-columns: minmax(0, 1fr); }
+  .mt5-filters { grid-template-columns: minmax(0, 1fr); }
+  .mt5-workspace { padding: 8px; }
+  .mt5-chart-box { height: calc(var(--mt5-height, 460px) - 100px); }
+  .mt5-search { min-width: 0; flex: 1 1 100%; }
+  .mt5-ws-controls .chip-row { flex-wrap: wrap; }
+}
