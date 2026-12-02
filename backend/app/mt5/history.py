@@ -308,6 +308,46 @@ def _store(
 # ------------------------------------------------------------------ reading and clearing
 
 
+def candle_rows(
+    db: Session,
+    row: Mt5Connection,
+    *,
+    symbol: Mt5Symbol,
+    timeframe: str,
+    start: datetime | None,
+    end: datetime | None,
+    limit: int,
+) -> list[Candle]:
+    """Stored bars of this series, ascending. With a start: the first `limit` bars from it.
+    Without one: the latest `limit` bars up to `end`, so nothing after `end` is ever read."""
+    if timeframe not in TIMEFRAMES:
+        raise ValidationError(f"timeframe must be one of {', '.join(TIMEFRAMES)}")
+    if start is not None and end is not None and as_utc(start) >= as_utc(end):
+        raise ValidationError("from must be earlier than to")
+    instrument = db.scalar(
+        select(Instrument).where(
+            Instrument.exchange == MT5_EXCHANGE,
+            Instrument.instrument_token == row.id,
+            Instrument.symbol == symbol.name,
+        )
+    )
+    if instrument is None:
+        return []
+    stmt = select(Candle).where(
+        Candle.instrument_id == instrument.id, Candle.timeframe == TIMEFRAMES[timeframe][0]
+    )
+    if end is not None:
+        stmt = stmt.where(Candle.ts_utc <= as_utc(end))
+    if start is not None:
+        return list(
+            db.scalars(
+                stmt.where(Candle.ts_utc >= as_utc(start)).order_by(Candle.ts_utc).limit(limit)
+            )
+        )
+    newest = db.scalars(stmt.order_by(Candle.ts_utc.desc()).limit(limit))
+    return list(reversed(newest.all()))
+
+
 def read_candles(
     db: Session,
     row: Mt5Connection,
@@ -318,31 +358,9 @@ def read_candles(
     end: datetime | None,
     limit: int,
 ) -> dict[str, Any]:
-    if timeframe not in TIMEFRAMES:
-        raise ValidationError(f"timeframe must be one of {', '.join(TIMEFRAMES)}")
-    if start is not None and end is not None and as_utc(start) >= as_utc(end):
-        raise ValidationError("from must be earlier than to")
-    stored = TIMEFRAMES[timeframe][0]
-    instrument = db.scalar(
-        select(Instrument).where(
-            Instrument.exchange == MT5_EXCHANGE,
-            Instrument.instrument_token == row.id,
-            Instrument.symbol == symbol.name,
-        )
+    items = candle_rows(
+        db, row, symbol=symbol, timeframe=timeframe, start=start, end=end, limit=limit
     )
-    items: list[Candle] = []
-    if instrument is not None:
-        stmt = select(Candle).where(
-            Candle.instrument_id == instrument.id, Candle.timeframe == stored
-        )
-        if end is not None:
-            stmt = stmt.where(Candle.ts_utc <= as_utc(end))
-        if start is not None:
-            stmt = stmt.where(Candle.ts_utc >= as_utc(start)).order_by(Candle.ts_utc).limit(limit)
-            items = list(db.scalars(stmt))
-        else:  # no start: the latest bars up to `to`
-            newest = db.scalars(stmt.order_by(Candle.ts_utc.desc()).limit(limit))
-            items = list(reversed(newest.all()))
     return {
         "symbol": symbol.name,
         "timeframe": timeframe,

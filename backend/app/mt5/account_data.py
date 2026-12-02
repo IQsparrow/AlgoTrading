@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import ValidationError
@@ -18,7 +18,8 @@ from app.mt5 import clean, symbols
 
 DEALS_CHUNK_MAX = 500
 SNAPSHOT_MAX = 1000
-ASK_DEALS_EVERY = timedelta(seconds=10)
+DEALS_TOTAL_MAX = 100_000_000
+ASK_DEALS_AGAIN_AFTER = timedelta(minutes=5)
 
 
 @dataclass(frozen=True)
@@ -87,15 +88,28 @@ def snapshot_public(row: Mt5Connection, items: list[Any] | None) -> dict[str, An
 # ------------------------------------------------------------------ deals
 
 
-def deals_from_msc(db: Session, row: Mt5Connection, now: datetime) -> int | None:
+def deals_wanted(db: Session, row: Mt5Connection, now: datetime) -> int | None:
     """What the reply asks of the bridge: send deals from this time on (0 = all of them), or
-    null when it was asked less than 10 seconds ago. The overlap is harmless: a ticket is
-    stored once."""
-    if row.deals_asked_at is not None and now - as_utc(row.deals_asked_at) < ASK_DEALS_EVERY:
+    null. Asked only when the total the bridge reports differs from the deals stored, and only
+    once per reported total (again after 5 minutes if still short), so nothing is requested
+    while nothing is new. The overlap with stored deals is harmless: a ticket is stored once."""
+    reported = row.deals_total
+    if reported is None or reported == stored_deals(db, row):
         return None
+    if row.deals_asked_total == reported and (
+        row.deals_asked_at is not None and now - as_utc(row.deals_asked_at) < ASK_DEALS_AGAIN_AFTER
+    ):
+        return None
+    row.deals_asked_total = reported
     row.deals_asked_at = now
     latest = db.scalar(select(func.max(Mt5Deal.time_msc)).where(Mt5Deal.connection_id == row.id))
     return int(latest or 0)
+
+
+def stored_deals(db: Session, row: Mt5Connection) -> int:
+    return int(
+        db.scalar(select(func.count(Mt5Deal.id)).where(Mt5Deal.connection_id == row.id)) or 0
+    )
 
 
 def store_deals(db: Session, row: Mt5Connection, raw: list[Any]) -> dict[str, int]:
@@ -131,11 +145,6 @@ def store_deals(db: Session, row: Mt5Connection, raw: list[Any]) -> dict[str, in
     )
     db.commit()
     return {"received": len(raw), "stored": len(fresh)}
-
-
-def clear_deals(db: Session, row: Mt5Connection) -> None:
-    db.execute(delete(Mt5Deal).where(Mt5Deal.connection_id == row.id))
-    row.deals_asked_at = None
 
 
 def deal_public(d: Mt5Deal) -> dict[str, Any]:

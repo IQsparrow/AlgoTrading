@@ -18,6 +18,9 @@ DEFAULTS: dict[str, dict[str, int]] = {
     "ATR": {"period": 14},
     "MACD": {"fast": 12, "slow": 26, "signal": 9},
     "VWAP": {},
+    "BBANDS": {"period": 20, "mult": 2},
+    "STOCH": {"period": 14, "smooth": 3, "signal": 3},
+    "SUPERTREND": {"period": 10, "mult": 3},
 }
 
 
@@ -46,6 +49,8 @@ def normalize_params(name: str, supplied: Mapping[str, int]) -> dict[str, int]:
             raise ValueError(f"{key} must be between 1 and {MAX_PERIOD}")
     if name == "MACD" and params["fast"] >= params["slow"]:
         raise ValueError("MACD requires fast < slow")
+    if params.get("mult", 1) > 10:
+        raise ValueError("mult must be between 1 and 10")
     return params
 
 
@@ -63,4 +68,12 @@ def compute(name: str, params: Mapping[str, int], data: OhlcvSeries) -> dict[str
         return fn.macd(data.close, params["fast"], params["slow"], params["signal"])
     if name == "VWAP":
         return {"value": fn.vwap(data.high, data.low, data.close, data.volume, data.sessions)}
+    if name == "BBANDS":
+        return fn.bollinger(data.close, params["period"], params["mult"])
+    if name == "STOCH":
+        return fn.stochastic(
+            data.high, data.low, data.close, params["period"], params["smooth"], params["signal"]
+        )
+    if name == "SUPERTREND":
+        return fn.supertrend(data.high, data.low, data.close, params["period"], params["mult"])
     raise ValueError(f"unknown indicator {name}")

@@ -25,7 +25,7 @@ from app.indicators.registry import MAX_PERIOD, OhlcvSeries, compute, normalize_
 
 router = APIRouter(prefix="/indicators", tags=["market-data"])
 
-IndicatorName = Literal["EMA", "SMA", "RSI", "MACD", "ATR", "VWAP"]
+IndicatorName = Literal["EMA", "SMA", "RSI", "MACD", "ATR", "VWAP", "BBANDS", "STOCH", "SUPERTREND"]
 DEFAULT_LIMIT = 2000
 MAX_LIMIT = 10000
 
@@ -41,6 +41,8 @@ def get_indicator(
     fast: PositiveInt = None,
     slow: PositiveInt = None,
     signal: PositiveInt = None,
+    mult: PositiveInt = None,
+    smooth: PositiveInt = None,
     to: AwareDatetime | None = None,
     limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     _: User = Depends(get_current_user),
@@ -51,11 +53,17 @@ def get_indicator(
         raise NotFoundError("instrument not found", details={"instrument_id": instrument_id})
     ensure_market_data(db, instrument, now_utc())
 
-    supplied = {"period": period, "fast": fast, "slow": slow, "signal": signal}
-    try:
-        params = normalize_params(name, {k: v for k, v in supplied.items() if v is not None})
-    except ValueError as exc:
-        raise ValidationError(str(exc)) from exc
+    params = checked_params(
+        name,
+        {
+            "period": period,
+            "fast": fast,
+            "slow": slow,
+            "signal": signal,
+            "mult": mult,
+            "smooth": smooth,
+        },
+    )
 
     stmt = select(Candle).where(
         Candle.instrument_id == instrument_id,
@@ -65,6 +73,20 @@ def get_indicator(
         stmt = stmt.where(Candle.ts_utc <= as_utc(to))
     rows = list(reversed(db.scalars(stmt.order_by(Candle.ts_utc.desc()).limit(limit)).all()))
 
+    return series_payload(name, timeframe, params, rows)
+
+
+def checked_params(name: str, supplied: dict[str, int | None]) -> dict[str, int]:
+    try:
+        return normalize_params(name, {k: v for k, v in supplied.items() if v is not None})
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+
+def series_payload(
+    name: str, timeframe: str, params: dict[str, int], rows: list[Candle]
+) -> dict[str, Any]:
+    """The indicator over these bars (ascending). Shared with the MT5 route (docs/29)."""
     times = [as_utc(r.ts_utc) for r in rows]
     data = OhlcvSeries(
         high=[r.high for r in rows],

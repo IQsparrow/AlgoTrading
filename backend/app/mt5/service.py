@@ -52,6 +52,13 @@ class BridgeTooFast(AppError):
     http_status = 429
 
 
+class AccountMismatch(AppError):
+    """The terminal is logged in to another account than the one this connection is bound to."""
+
+    code = "MT5_ACCOUNT_MISMATCH"
+    http_status = 409
+
+
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -137,7 +144,7 @@ def clean_account(raw: dict[str, Any]) -> dict[str, Any]:
     login = clean.text(raw.get("login"), "account.login")
     if not login.isdigit():
         raise ValidationError("account.login must be digits")
-    return {
+    out = {
         "login": login,
         "server": clean.text(raw.get("server"), "account.server"),
         "name": clean.text(raw.get("name", ""), "account.name"),
@@ -147,6 +154,10 @@ def clean_account(raw: dict[str, Any]) -> dict[str, Any]:
         "balance": clean.amount(raw.get("balance"), "account.balance"),
         "equity": clean.amount(raw.get("equity"), "account.equity"),
     }
+    for key in ("margin", "margin_free", "margin_level"):  # optional: older bridges omit them
+        if raw.get(key) is not None:
+            out[key] = clean.amount(raw[key], f"account.{key}")
+    return out
 
 
 def clean_terminal(raw: dict[str, Any]) -> dict[str, Any]:
@@ -164,30 +175,17 @@ def clean_terminal(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _account_changed(old: dict[str, Any] | None, new: dict[str, Any]) -> bool:
-    return old is not None and (old.get("login"), old.get("server")) != (
-        new["login"],
-        new["server"],
-    )
-
-
-def _reset_for_new_account(db: Session, row: Mt5Connection, now: datetime) -> None:
-    """The connection now reports another account. What was stored for the old one (its
-    symbols, deals, bars and open requests) says nothing about the new one, and bars of two
-    brokers are never kept in one series."""
-    symbols.mark_all_inactive(db, row)
-    account_data.clear_deals(db, row)
-    history.clear_series(db, row)
-    for request in db.scalars(
-        select(Mt5HistoryRequest).where(
-            Mt5HistoryRequest.connection_id == row.id,
-            Mt5HistoryRequest.status.in_(history.ACTIVE),
+def _check_bound_account(row: Mt5Connection, new: dict[str, Any]) -> None:
+    """A connection belongs to the first account (login and server) that checked in. Another
+    account is refused and nothing is changed or deleted; deleting the connection is the only
+    way to remove its data."""
+    old = row.account_json
+    if old is not None and (old.get("login"), old.get("server")) != (new["login"], new["server"]):
+        raise AccountMismatch(
+            f"this connection belongs to account {old.get('login')} on {old.get('server')}; "
+            "create a new connection",
+            details={"login": old.get("login"), "server": old.get("server")},
         )
-    ):
-        request.status = "expired"
-        request.error = "the account changed"
-        request.updated_at = now
-    row.quotes_json = row.positions_json = row.orders_json = None
 
 
 def bridge_row(db: Session, token: str) -> Mt5Connection:
@@ -210,6 +208,7 @@ def check_in(
     quotes: list[Any] | None = None,
     positions: list[Any] | None = None,
     orders: list[Any] | None = None,
+    deals_total: int | None = None,
     now: datetime | None = None,
 ) -> Mt5Connection:
     """Store what the bridge reports. Nothing is taken on trust: every field is checked before
@@ -233,13 +232,18 @@ def check_in(
         )
     )
     snapshots = account_data.check_snapshots(quotes, positions, orders)
+    total = (
+        None
+        if deals_total is None
+        else clean.whole(deals_total, "deals_total", 0, account_data.DEALS_TOTAL_MAX)
+    )
 
-    if _account_changed(row.account_json, new_account):
-        _reset_for_new_account(db, row, moment)
+    _check_bound_account(row, new_account)
     row.account_json = new_account
     row.terminal_json = new_terminal
     row.quote_json = new_quote
     row.bridge_version = version
+    row.deals_total = total
     if offset is not None:
         row.server_utc_offset_seconds = offset
     account_data.store_snapshots(db, row, snapshots, moment)
@@ -258,7 +262,7 @@ def want(db: Session, row: Mt5Connection, now: datetime) -> dict[str, Any]:
         "symbols": ask_symbols,
         "watch": symbols.watch_names(db, row),
         "history": history.hand_out(db, row, now),
-        "deals_from_msc": account_data.deals_from_msc(db, row, now),
+        "deals_from_msc": account_data.deals_wanted(db, row, now),
     }
     db.commit()
     return answer
@@ -296,6 +300,7 @@ def to_public(row: Mt5Connection, now: datetime | None = None) -> dict[str, Any]
         if row.symbols_synced_at is None
         else as_utc(row.symbols_synced_at).isoformat(),
         "watch_count": row.watch_count,
+        "deals_total": row.deals_total,
         "orders_allowed": False,
         "orders_note": REAL_NOTE if demo is False else ORDERS_NOTE,
         "created_at": as_utc(row.created_at).isoformat(),

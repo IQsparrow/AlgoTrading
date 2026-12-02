@@ -170,7 +170,7 @@ Python. Times are UTC. Text from the terminal is stored as plain text, length-li
 used to build queries or commands. The token is in the request body and never in a log. Bridge
 version: 0.2.0, default interval 500 ms.
 
-### 10.1 Bridge calls (token in the body; `401` unknown token, `422` bad body, `429` too often)
+### 10.1 Bridge calls (token in the body; `401` unknown token, `409` another account, `422` bad body, `429` too often)
 
 **`POST /api/v1/mt5/bridge/check-in`** (extends section 6). The body adds:
 - `server_utc_offset_seconds`: broker server time minus UTC (whole number, within 14 hours).
@@ -180,6 +180,9 @@ version: 0.2.0, default interval 500 ms.
 - `orders`: pending orders `[{ticket,symbol,type,volume,price,sl,tp,time_setup_msc,expiration,magic,comment}]`
   with `type` one of `buy_limit sell_limit buy_stop sell_stop buy_stop_limit sell_stop_limit`;
   `expiration` is UTC milliseconds, 0 for none.
+- `deals_total`: the number of deals in the account history (whole number). The app compares it
+  with the deals it holds and asks for deals only when they differ (see `deals_from_msc`).
+- `account` adds the optional `margin`, `margin_free` and `margin_level` (strings).
 
 `quotes`, `positions` and `orders` are full snapshots: what is not in the body is closed or
 removed. A part left out of the body (an older bridge) changes nothing. One bad field refuses the
@@ -190,13 +193,22 @@ whole call and nothing is stored. The reply adds:
          "history": [{"request_id": "…", "symbol": "XAUUSD.m", "timeframe": "M5", "from": 1795000000, "to": 1795600000}],
          "deals_from_msc": 0}
 ```
-- `symbols`: send the symbol list now. Asked on first connect, when the account (login or server)
-  changes, and once a day; an unanswered ask is repeated after 20 seconds.
+- `symbols`: send the symbol list now. Asked on first connect and once a day; an unanswered ask is
+  repeated after 20 seconds.
 - `watch`: the symbols whose quotes to send (and to `SymbolSelect`).
 - `history`: at most one request at a time; it becomes `running` when handed out. `from` and `to`
   are UTC epoch seconds.
-- `deals_from_msc`: send account history from this UTC time (0 = all), or `null` (asked within
-  the last 10 seconds). Re-sending a deal is harmless.
+- `deals_from_msc`: send account history from this UTC time (0 = all), or `null`. It is a number
+  only when `deals_total` differs from the number of deals stored, and only once for each reported
+  total (asked again after 5 minutes if the deals are still short). While nothing is new it is
+  `null`, so no request is repeated. Re-sending a deal is harmless.
+
+**One account per connection (D114).** A connection is bound to the first account (login and
+server) that checks in. A check-in from another account is refused with `409` and the code
+`MT5_ACCOUNT_MISMATCH`, the message "this connection belongs to account X on SERVER; create a new
+connection", and **nothing is stored, changed or deleted**. The bridge shows that message on the
+chart. Deleting the connection is the only way to remove its data. (The calls below carry only the
+token; a bridge that never checks in cannot be told apart, so the check lives in check-in.)
 
 **`POST /api/v1/mt5/bridge/symbols`**: `{token, chunk, chunks, symbols:[…]}`, at most 200 symbols a
 chunk, chunks in order from 0 (at most 100 chunks). Each symbol:
@@ -232,9 +244,9 @@ at most 500 deals. Idempotent on `ticket`: a stored deal is never changed. `type
   `/instruments`, never gets synthetic history, and no other source may write to it. Timeframes
   map `M1 M5 M15 M30 H1 H4 D1` to `1m 5m 15m 30m 60m 240m 1d`. Loading a range again adds only
   the missing bars and never changes a stored one. Daily bars open at the broker's server
-  midnight (22:00 or 21:00 UTC). If the connection reports another account, its symbols are marked
-  inactive and its deals, bars and open requests are cleared. Deleting a connection removes
-  everything it stored.
+  midnight (22:00 or 21:00 UTC). A connection never changes account (section
+  10.1), so what it stored always belongs to one account. Deleting a connection removes everything
+  it stored.
 
 ### 10.3 App routes (login needed, own data only; another user's connection is `404`)
 
@@ -250,10 +262,12 @@ Base `/api/v1/mt5/connections/{id}`. Errors use the project's error shape.
 | `GET /deals?from=&to=&limit=&offset=` | `{items,total}`, newest first |
 | `POST /history-requests {symbol,timeframe,from,to}` | `201` the request. `422` over 200,000 bars, an unknown symbol or a time without a zone; `409 MT5_HISTORY_BUSY` while another is queued or running |
 | `GET /history-requests` | `{items}`, newest first |
+| `GET /indicators?symbol=&timeframe=&name=&period=&fast=&slow=&signal=&mult=&smooth=&to=&limit=` | The indicator over the stored `fx_mt5` bars, from closed bars at or before `to` only: `{name,timeframe,params,series:{column:[[time,value\|null]]}}`. Names: `EMA SMA RSI ATR MACD VWAP BBANDS STOCH SUPERTREND` |
 | `GET /candles?symbol=&timeframe=&from=&to=&limit=` | `{symbol,timeframe,source:"fx_mt5",price:"mid",items:[{time,open,high,low,close,volume,spread}]}`; `volume` is the tick count |
 
 The connection object (section 6) adds `symbols_count` (active symbols), `symbols_synced_at`,
-`watch_count` and `server_utc_offset_seconds`.
+`watch_count`, `deals_total` (as reported) and `server_utc_offset_seconds`. The account object may carry
+`margin`, `margin_free` and `margin_level`.
 
 ### 10.4 Checked on the owner's demo terminal (2026-12-03)
 

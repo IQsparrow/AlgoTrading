@@ -49,3 +49,6 @@ redisdata/
 # ML artifacts (later)
 mlruns/
 models/*.bin
+
+# Compiled MT5 expert (built in MetaEditor, never committed)
+*.ex5

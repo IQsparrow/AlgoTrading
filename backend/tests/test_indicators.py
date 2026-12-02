@@ -127,6 +127,9 @@ def test_outputs_are_decimal_never_float():
         "ATR": {"period": 3},
         "MACD": {"fast": 2, "slow": 4, "signal": 2},
         "VWAP": {},
+        "BBANDS": {"period": 3, "mult": 2},
+        "STOCH": {"period": 3, "smooth": 2, "signal": 2},
+        "SUPERTREND": {"period": 3, "mult": 2},
     }
     assert set(small) == set(DEFAULTS)
     for name, supplied in small.items():
@@ -155,6 +158,9 @@ def _random_bars(n: int, seed: int) -> OhlcvSeries:
         ("ATR", {"period": 6}),
         ("MACD", {"fast": 3, "slow": 7, "signal": 3}),
         ("VWAP", {}),
+        ("BBANDS", {"period": 5, "mult": 2}),
+        ("STOCH", {"period": 5, "smooth": 3, "signal": 3}),
+        ("SUPERTREND", {"period": 5, "mult": 2}),
     ],
 )
 def test_prefix_invariance_no_look_ahead(name, supplied):
@@ -188,3 +194,62 @@ def test_normalize_params_defaults_and_validation():
         normalize_params("EMA", {"period": 0})
     with pytest.raises(ValueError):
         normalize_params("NOPE", {})
+
+
+def test_bollinger_reference_values_and_constant_series():
+    # window 1,2,3: mean 2, population variance 2/3 -> sd 0.8164965809...
+    out = fn.bollinger(dec([1, 2, 3, 4]), 3, 2)
+    approx_equal(out["middle"], [None, None, 2, 3])
+    sd = (D(2) / D(3)).sqrt()
+    approx_equal(out["upper"], [None, None, 2 + 2 * sd, 3 + 2 * sd])
+    approx_equal(out["lower"], [None, None, 2 - 2 * sd, 3 - 2 * sd])
+    flat = fn.bollinger(dec([5] * 6), 3, 2)
+    assert flat["upper"][5] == flat["middle"][5] == flat["lower"][5] == D(5)
+
+
+def test_stochastic_reference_values():
+    highs = dec([10, 12, 14, 13, 15])
+    lows = dec([8, 9, 11, 10, 12])
+    closes = dec([9, 11, 13, 11, 15])
+    out = fn.stochastic(highs, lows, closes, 3, 1, 1)
+    # period 3: window high/low and the close's place in that range
+    # i=2: hh 14 ll 8 -> (13-8)/6*100 ; i=3: hh 14 ll 9 -> (11-9)/5*100 ; i=4: hh 15 ll 10 -> 100
+    approx_equal(out["k"], [None, None, D(500) / 6, 40, 100])
+    approx_equal(out["d"], out["k"])
+    smooth = fn.stochastic(highs, lows, closes, 3, 2, 2)
+    assert smooth["k"][:3] == [None, None, None] and smooth["k"][3] == (D(500) / 6 + 40) / 2
+    assert smooth["d"][:4] == [None] * 4 and smooth["d"][4] is not None
+    flat = fn.stochastic(dec([5] * 4), dec([5] * 4), dec([5] * 4), 2, 1, 1)
+    assert flat["k"][1] == D(50)  # no range: neutral
+
+
+def test_stochastic_stays_between_0_and_100():
+    data = _random_bars(80, seed=5)
+    out = fn.stochastic(data.high, data.low, data.close, 14, 3, 3)
+    for column in out.values():
+        assert all(v is None or 0 <= v <= 100 for v in column)
+
+
+def test_supertrend_follows_an_up_trend_below_price_and_flips_on_a_break():
+    highs = dec([11, 12, 13, 14, 15, 16, 17, 18, 9, 8])
+    lows = dec([9, 10, 11, 12, 13, 14, 15, 16, 7, 6])
+    closes = dec([10, 11, 12, 13, 14, 15, 16, 17, 8, 7])
+    out = fn.supertrend(highs, lows, closes, 3, 1)
+    assert out["value"][:2] == [None, None] and out["direction"][:2] == [None, None]
+    for i in range(2, 8):
+        assert out["direction"][i] == 1 and out["value"][i] < closes[i]
+    assert out["direction"][8] == -1 and out["value"][8] > closes[8]  # the break flips it
+    assert out["direction"][9] == -1 and out["value"][9] > closes[9]
+    assert out["value"][9] <= out["value"][8]  # a down trend's line only moves down
+
+
+def test_new_indicators_reject_bad_params():
+    assert normalize_params("BBANDS", {}) == {"period": 20, "mult": 2}
+    assert normalize_params("STOCH", {}) == {"period": 14, "smooth": 3, "signal": 3}
+    assert normalize_params("SUPERTREND", {}) == {"period": 10, "mult": 3}
+    with pytest.raises(ValueError):
+        normalize_params("BBANDS", {"mult": 11})
+    with pytest.raises(ValueError):
+        normalize_params("SUPERTREND", {"mult": 0})
+    with pytest.raises(ValueError):
+        normalize_params("STOCH", {"fast": 3})

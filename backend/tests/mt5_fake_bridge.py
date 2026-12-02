@@ -220,6 +220,7 @@ class FakeBridge:
             "quotes": [self.ticks[n] for n in self.watch if n in self.ticks],
             "positions": self.positions,
             "orders": self.orders,
+            "deals_total": len(self.deals),
         }
         body.update(over)
         return body

@@ -664,6 +664,8 @@ class Mt5Connection(UUIDMixin, TimestampMixin, Base):
     symbols_stamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     symbols_next_chunk: Mapped[int] = mapped_column(Integer, default=0)
     deals_asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deals_total: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # as reported
+    deals_asked_total: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
 PRICE = Numeric(28, 10)  # broker prices and symbol settings: more places than money needs

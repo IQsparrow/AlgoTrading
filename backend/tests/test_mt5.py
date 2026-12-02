@@ -88,6 +88,15 @@ def test_a_real_account_is_shown_as_not_demo_and_orders_stay_off(client, auth_he
     assert "not a demo account" in shown["orders_note"]
 
 
+def test_a_contest_account_is_flagged_as_not_demo_and_orders_stay_off(client, auth_headers):
+    made = _connect(client, auth_headers)
+    assert FakeBridge(client, made["token"], trade_mode="contest").check_in().status_code == 200
+    (shown,) = _listed(client, auth_headers)
+    assert shown["account"]["trade_mode"] == "contest"
+    assert shown["is_demo"] is False and shown["orders_allowed"] is False
+    assert "not a demo account" in shown["orders_note"]
+
+
 def test_an_unknown_or_rotated_token_is_refused_without_saying_why(client, auth_headers):
     made = _connect(client, auth_headers)
     stranger = FakeBridge(client, "x" * 43).check_in()

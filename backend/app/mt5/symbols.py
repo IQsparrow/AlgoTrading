@@ -108,15 +108,6 @@ def _count(db: Session, row: Mt5Connection, *, active: bool | None) -> int:
     return int(db.scalar(stmt) or 0)
 
 
-def mark_all_inactive(db: Session, row: Mt5Connection) -> None:
-    """The account changed: the old list says nothing about the new one."""
-    db.execute(update(Mt5Symbol).where(Mt5Symbol.connection_id == row.id).values(active=False))
-    row.symbols_count = 0
-    row.symbols_synced_at = None
-    row.symbols_asked_at = None  # the new account is asked for its list at once
-    row.symbols_next_chunk = 0
-
-
 # ------------------------------------------------------------------ reading
 
 

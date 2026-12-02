@@ -129,7 +129,39 @@ string Refusal(const string what, const int status, const string reply)
       return "calling too often: raise InpIntervalMs";
    if(status == 422)
       return what + " refused (422): " + StringSubstr(reply, 0, 160);
+   if(status == 409)
+     {
+      // the backend's own words, e.g. "this connection belongs to account X; create a new connection"
+      string key = "\"message\":\"";
+      int p = StringFind(reply, key);
+      if(p >= 0)
+        {
+         int from = p + StringLen(key);
+         int to = StringFind(reply, "\"", from);
+         if(to > from)
+            return StringSubstr(reply, from, MathMin(to - from, 200));
+        }
+     }
    return what + ": backend answered " + IntegerToString(status);
+  }
+
+//+------------------------------------------------------------------+
+//| Total number of deals in the account history. Counting needs a    |
+//| history selection, so the value is kept for 2 seconds.            |
+//+------------------------------------------------------------------+
+long g_deals_total = 0;
+ulong g_deals_total_at = 0;
+
+long DealsTotal()
+  {
+   ulong now = GetTickCount64();
+   if(g_deals_total_at == 0 || now - g_deals_total_at >= 2000)
+     {
+      if(HistorySelect(0, TimeCurrent() + 86400))
+         g_deals_total = HistoryDealsTotal();
+      g_deals_total_at = now;
+     }
+   return g_deals_total;
   }
 
 //+------------------------------------------------------------------+
@@ -366,9 +398,13 @@ string BuildBody()
    body += "\"trade_mode\":" + JsonText(TradeModeText()) + ",";
    body += "\"leverage\":" + IntegerToString(AccountInfoInteger(ACCOUNT_LEVERAGE)) + ",";
    body += "\"balance\":" + Dec(AccountInfoDouble(ACCOUNT_BALANCE), 2) + ",";
-   body += "\"equity\":" + Dec(AccountInfoDouble(ACCOUNT_EQUITY), 2);
+   body += "\"equity\":" + Dec(AccountInfoDouble(ACCOUNT_EQUITY), 2) + ",";
+   body += "\"margin\":" + Dec(AccountInfoDouble(ACCOUNT_MARGIN), 2) + ",";
+   body += "\"margin_free\":" + Dec(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2) + ",";
+   body += "\"margin_level\":" + Dec(AccountInfoDouble(ACCOUNT_MARGIN_LEVEL), 2);
    body += "},";
 
+   body += "\"deals_total\":" + IntegerToString(DealsTotal()) + ",";
    body += "\"quotes\":" + BuildQuotes(offset) + ",";
    body += "\"positions\":" + BuildPositions(offset) + ",";
    body += "\"orders\":" + BuildOrders(offset);

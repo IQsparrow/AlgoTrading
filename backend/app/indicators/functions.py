@@ -174,3 +174,91 @@ def vwap(
         cum_v += volumes[i]
         out[i] = cum_pv / cum_v if cum_v > 0 else None
     return out
+
+
+def bollinger(closes: Sequence[Decimal], period: int, mult: int) -> dict[str, Series]:
+    """Bollinger Bands: the SMA, and bands `mult` population standard deviations either side."""
+    _check_period(period)
+    n = len(closes)
+    middle = sma(closes, period)
+    upper: Series = [None] * n
+    lower: Series = [None] * n
+    for i in range(period - 1, n):
+        mean = middle[i]
+        assert mean is not None
+        window = closes[i - period + 1 : i + 1]
+        variance = sum(((v - mean) ** 2 for v in window), _ZERO) / period
+        spread = variance.sqrt() * mult
+        upper[i] = mean + spread
+        lower[i] = mean - spread
+    return {"middle": middle, "upper": upper, "lower": lower}
+
+
+def stochastic(
+    highs: Sequence[Decimal],
+    lows: Sequence[Decimal],
+    closes: Sequence[Decimal],
+    period: int,
+    smooth: int,
+    signal: int,
+) -> dict[str, Series]:
+    """Stochastic oscillator. Raw %K is the close's place in the last `period` bars' range
+    (50 when the range is zero); %K is its SMA over `smooth` bars and %D the SMA of %K."""
+    _check_period(period)
+    _check_period(smooth)
+    _check_period(signal)
+    n = len(closes)
+    raw: Series = [None] * n
+    for i in range(period - 1, n):
+        top = max(highs[i - period + 1 : i + 1])
+        bottom = min(lows[i - period + 1 : i + 1])
+        span = top - bottom
+        raw[i] = _HUNDRED * (closes[i] - bottom) / span if span > 0 else Decimal(50)
+    first = period - 1
+    k_part = sma([v for v in raw[first:] if v is not None], smooth)
+    k: Series = [None] * n
+    for j, value in enumerate(k_part):
+        k[first + j] = value
+    first_k = first + smooth - 1
+    d_part = sma([v for v in k[first_k:] if v is not None], signal)
+    d: Series = [None] * n
+    for j, value in enumerate(d_part):
+        d[first_k + j] = value
+    return {"k": k, "d": d}
+
+
+def supertrend(
+    highs: Sequence[Decimal],
+    lows: Sequence[Decimal],
+    closes: Sequence[Decimal],
+    period: int,
+    mult: int,
+) -> dict[str, Series]:
+    """SuperTrend. `value` is the stop line (below price in an up trend, above it in a down
+    trend) and `direction` is 1 for up and -1 for down. Uses Wilder's ATR."""
+    _check_period(period)
+    n = len(closes)
+    average = atr(highs, lows, closes, period)
+    line: Series = [None] * n
+    direction: Series = [None] * n
+    final_upper = final_lower = _ZERO
+    trend = 1
+    for i in range(period - 1, n):
+        a = average[i]
+        assert a is not None
+        middle = (highs[i] + lows[i]) / 2
+        upper, lower = middle + mult * a, middle - mult * a
+        if i == period - 1:
+            final_upper, final_lower = upper, lower
+            trend = 1 if closes[i] >= middle else -1
+        else:
+            prev_close = closes[i - 1]
+            final_upper = upper if upper < final_upper or prev_close > final_upper else final_upper
+            final_lower = lower if lower > final_lower or prev_close < final_lower else final_lower
+            if trend == 1 and closes[i] < final_lower:
+                trend = -1
+            elif trend == -1 and closes[i] > final_upper:
+                trend = 1
+        line[i] = final_lower if trend == 1 else final_upper
+        direction[i] = Decimal(trend)
+    return {"value": line, "direction": direction}

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from sqlalchemy.orm import Session
 
+from app.api import indicators as indicators_api
 from app.api.deps import get_current_user
 from app.core.time import now_utc
 from app.db.base import get_db
@@ -45,6 +46,7 @@ class CheckIn(BaseModel):
         default=None, max_length=account_data.SNAPSHOT_MAX
     )
     orders: list[dict[str, Any]] | None = Field(default=None, max_length=account_data.SNAPSHOT_MAX)
+    deals_total: StrictInt | None = None
 
 
 class SymbolsChunk(BaseModel):
@@ -134,6 +136,7 @@ def check_in(body: CheckIn, db: Session = Depends(get_db)) -> dict[str, Any]:
         quotes=body.quotes,
         positions=body.positions,
         orders=body.orders,
+        deals_total=body.deals_total,
         now=now,
     )
     return {
@@ -317,3 +320,46 @@ def get_candles(
         end=to,
         limit=limit,
     )
+
+
+@router.get(CONNECTION + "/indicators")
+def get_indicator(
+    connection_id: str,
+    symbol: str = Query(max_length=64),
+    timeframe: str = Query(max_length=3),
+    name: indicators_api.IndicatorName = Query(),
+    period: indicators_api.PositiveInt = None,
+    fast: indicators_api.PositiveInt = None,
+    slow: indicators_api.PositiveInt = None,
+    signal: indicators_api.PositiveInt = None,
+    mult: indicators_api.PositiveInt = None,
+    smooth: indicators_api.PositiveInt = None,
+    to: AwareDatetime | None = None,
+    limit: int = Query(5000, ge=1, le=50000),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """An indicator over this connection's stored `fx_mt5` bars. Values come from closed bars at
+    or before `to` only, so a replay position never sees a later bar."""
+    row = service.get_connection(db, user, connection_id)
+    params = indicators_api.checked_params(
+        name,
+        {
+            "period": period,
+            "fast": fast,
+            "slow": slow,
+            "signal": signal,
+            "mult": mult,
+            "smooth": smooth,
+        },
+    )
+    rows = history.candle_rows(
+        db,
+        row,
+        symbol=symbols.get_symbol(db, row, symbol),
+        timeframe=timeframe,
+        start=None,
+        end=to,
+        limit=limit,
+    )
+    return indicators_api.series_payload(name, timeframe, params, rows)

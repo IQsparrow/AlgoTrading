@@ -103,7 +103,7 @@ def test_the_first_check_in_asks_for_symbols_and_chunks_of_200_are_stored(client
     bridge, base = _setup(client, auth_headers)
     bridge.symbols = [symbol(f"SYM{i:03d}.m") for i in range(450)]
     first = bridge.check_in().json()["want"]
-    assert first == {"symbols": True, "watch": [], "history": [], "deals_from_msc": 0}
+    assert first == {"symbols": True, "watch": [], "history": [], "deals_from_msc": None}
     sent = bridge.send_symbols()
     assert [r.status_code for r in sent] == [200, 200, 200]
     assert [r.json()["stored"] for r in sent] == [200, 200, 50]
@@ -295,36 +295,52 @@ def test_symbols_are_asked_for_on_first_connect_when_the_account_changes_and_onc
     assert symbols.wants_symbols(row, now_utc() + timedelta(hours=25)) is True
 
 
-def test_a_changed_account_clears_what_belonged_to_the_old_one(client, auth_headers, db):
+def test_another_account_is_refused_and_nothing_is_deleted(client, auth_headers, db):
     bridge, base = _synced(client, auth_headers)
     bridge.deals = [deal(1), deal(2)]
     assert all(r.status_code == 200 for r in bridge.send_deals())
     client.put(f"{base}/watch", json={"symbols": ["EURUSD.m"]}, headers=auth_headers)
+    bridge.positions = [position(7)]
     start, end = "2026-01-05T00:00:00Z", "2026-01-05T01:00:00Z"
     _request(client, auth_headers, base, "EURUSD.m", "M5", start, end)
     bridge.cycle()
-    assert _candles(client, auth_headers, base, "EURUSD.m", "M5")["items"]
+    bars = _candles(client, auth_headers, base, "EURUSD.m", "M5")["items"]
+    assert bars
+    before = _shown(client, auth_headers, base)
 
-    bridge.login = "60000001"  # another account on the same connection
-    answer = bridge.check_in().json()
-    assert answer["want"]["symbols"] is True and answer["want"]["deals_from_msc"] == 0
-    assert (
-        client.get(f"{base}/symbols", params={"active": "true"}, headers=auth_headers).json()[
-            "total"
-        ]
-        == 0
+    stranger = FakeBridge(client, bridge.token)
+    stranger.login = "60000001"  # another account on the same connection
+    refused = stranger.check_in()
+    assert refused.status_code == 409, refused.text
+    error = refused.json()["error"]
+    assert error["code"] == "MT5_ACCOUNT_MISMATCH"
+    assert error["message"] == (
+        "this connection belongs to account 51234567 on VantageInternational-Demo; "
+        "create a new connection"
     )
-    assert client.get(f"{base}/deals", headers=auth_headers).json()["total"] == 0
-    assert _candles(client, auth_headers, base, "EURUSD.m", "M5")["items"] == []
-    assert db.scalar(select(func.count(Candle.id))) == 0
-    assert all(r.status_code == 200 for r in bridge.send_symbols())
+    other_server = FakeBridge(client, bridge.token)
+    other_server.server = "SomeoneElse-Live"  # the same login on another server is another account
+    assert other_server.check_in().status_code == 409
+
+    after = _shown(client, auth_headers, base)
+    assert after == before  # not even last_seen_at moved
     assert (
         client.get(f"{base}/symbols", params={"active": "true"}, headers=auth_headers).json()[
             "total"
         ]
         == 3
     )
+    assert client.get(f"{base}/deals", headers=auth_headers).json()["total"] == 2
+    assert _candles(client, auth_headers, base, "EURUSD.m", "M5")["items"] == bars
     assert client.get(f"{base}/watch", headers=auth_headers).json()["symbols"] == ["EURUSD.m"]
+    assert [
+        p["ticket"] for p in client.get(f"{base}/positions", headers=auth_headers).json()["items"]
+    ] == [7]
+    assert db.scalar(select(func.count(Candle.id))) == len(bars)
+    assert bridge.check_in().status_code == 200  # the bound account still checks in
+
+    assert client.delete(base, headers=auth_headers).status_code == 204  # the one way to remove it
+    assert db.scalar(select(func.count(Mt5Deal.id))) == 0
 
 
 # ------------------------------------------------------------------ watch list and quotes
@@ -523,7 +539,6 @@ def test_check_in_lists_have_size_limits(client, auth_headers):
 
 
 def test_deals_are_stored_once_per_ticket_and_never_changed(client, auth_headers, monkeypatch):
-    monkeypatch.setattr(account_data, "ASK_DEALS_EVERY", timedelta(0))
     bridge, base = _synced(client, auth_headers)
     minute = 60_000
     bridge.deals = [
@@ -565,14 +580,43 @@ def test_deals_are_stored_once_per_ticket_and_never_changed(client, auth_headers
     assert backwards.status_code == 422
 
 
-def test_the_reply_asks_for_deals_from_the_last_stored_one(client, auth_headers, monkeypatch):
+def test_the_reply_asks_for_deals_only_when_the_bridge_total_differs_from_what_is_stored(
+    client, auth_headers, db, monkeypatch
+):
     bridge, base = _synced(client, auth_headers)
-    assert bridge.check_in().json()["want"]["deals_from_msc"] is None  # asked a moment ago
-    monkeypatch.setattr(account_data, "ASK_DEALS_EVERY", timedelta(0))
-    assert bridge.check_in().json()["want"]["deals_from_msc"] == 0  # nothing stored yet
+    assert bridge.check_in().json()["want"]["deals_from_msc"] is None  # 0 reported, 0 stored
     bridge.deals = [deal(1), deal(2)]
+    assert bridge.check_in().json()["want"]["deals_from_msc"] == 0  # 2 reported, none stored
+    assert bridge.check_in().json()["want"]["deals_from_msc"] is None  # asked; no repeat
+    assert bridge.check_in().json()["want"]["deals_from_msc"] is None
     assert all(r.status_code == 200 for r in bridge.send_deals())
+    for _ in range(3):  # stored now equals reported: nothing is asked
+        assert bridge.check_in().json()["want"]["deals_from_msc"] is None
+
+    bridge.deals.append(deal(3))  # one new deal: asked from the last stored one
     assert bridge.check_in().json()["want"]["deals_from_msc"] == 1795850000002
+    assert bridge.check_in().json()["want"]["deals_from_msc"] is None
+    assert all(r.status_code == 200 for r in bridge.send_deals(1795850000002))
+    assert bridge.check_in().json()["want"]["deals_from_msc"] is None
+
+    bridge.deals.append(deal(4))  # the ask went unanswered: it is repeated after 5 minutes
+    assert bridge.check_in().json()["want"]["deals_from_msc"] == 1795850000003
+    assert bridge.check_in().json()["want"]["deals_from_msc"] is None
+    row = db.scalars(select(Mt5Connection)).one()
+    row.deals_asked_at = now_utc() - account_data.ASK_DEALS_AGAIN_AFTER - timedelta(seconds=1)
+    db.commit()
+    assert bridge.check_in().json()["want"]["deals_from_msc"] == 1795850000003
+    assert _shown(client, auth_headers, base)["deals_total"] == 4
+
+
+def test_a_check_in_without_a_deal_total_never_asks_for_deals(client, auth_headers):
+    bridge, base = _synced(client, auth_headers)
+    bridge.deals = [deal(1)]
+    body = bridge.body()
+    del body["deals_total"]  # an older bridge
+    assert client.post(CHECK_IN, json=body).json()["want"]["deals_from_msc"] is None
+    assert client.post(CHECK_IN, json=bridge.body(deals_total=-1)).status_code == 422
+    assert client.post(CHECK_IN, json=bridge.body(deals_total="4")).status_code == 422
 
 
 def test_deals_have_a_size_limit_and_are_checked(client, auth_headers):
@@ -1063,6 +1107,65 @@ def test_broker_bars_never_get_synthetic_history_and_stay_out_of_other_lists(
     assert fx_refusal(series, "fx_mt5") is None
 
 
+def _indicator(client, headers, base, name, **params):
+    return client.get(
+        f"{base}/indicators",
+        params={"symbol": "EURUSD.m", "timeframe": "M5", "name": name, **params},
+        headers=headers,
+    )
+
+
+def test_every_indicator_runs_on_stored_mt5_bars_and_never_reads_past_to(client, auth_headers):
+    bridge, base = _synced(client, auth_headers)
+    _request(
+        client, auth_headers, base, "EURUSD.m", "M5", "2026-01-05T00:00:00Z", "2026-01-05T08:00:00Z"
+    )
+    bridge.cycle()
+    bars = _candles(client, auth_headers, base, "EURUSD.m", "M5")["items"]
+    assert len(bars) == 97
+    cases = {
+        "EMA": ({"period": 5}, ["value"]),
+        "SMA": ({"period": 5}, ["value"]),
+        "RSI": ({"period": 5}, ["value"]),
+        "ATR": ({"period": 5}, ["value"]),
+        "MACD": ({"fast": 3, "slow": 6, "signal": 3}, ["macd", "signal", "histogram"]),
+        "VWAP": ({}, ["value"]),
+        "BBANDS": ({"period": 5, "mult": 2}, ["middle", "upper", "lower"]),
+        "STOCH": ({"period": 5, "smooth": 3, "signal": 3}, ["k", "d"]),
+        "SUPERTREND": ({"period": 5, "mult": 2}, ["value", "direction"]),
+    }
+    cut = bars[40]["time"]
+    for name, (params, keys) in cases.items():
+        full = _indicator(client, auth_headers, base, name, **params)
+        assert full.status_code == 200, (name, full.text)
+        body = full.json()
+        assert set(body["series"]) == set(keys) and body["name"] == name
+        assert all(len(column) == 97 for column in body["series"].values())
+        assert [row[0] for row in body["series"][keys[0]]] == [b["time"] for b in bars]
+        assert any(row[1] is not None for column in body["series"].values() for row in column)
+        # a replay position: nothing after `to` is read, and earlier values do not change
+        part = _indicator(client, auth_headers, base, name, to=cut, **params).json()
+        for key in keys:
+            assert part["series"][key] == body["series"][key][:41], (name, key)
+            assert part["series"][key][-1][0] == cut
+
+
+def test_an_mt5_indicator_refuses_bad_input_and_another_users_connection(client, auth_headers, db):
+    bridge, base = _synced(client, auth_headers)
+    assert _indicator(client, auth_headers, base, "NOPE").status_code == 422
+    assert _indicator(client, auth_headers, base, "MACD", fast=26, slow=12).status_code == 422
+    assert _indicator(client, auth_headers, base, "BBANDS", mult=11).status_code == 422
+    nothing = _indicator(client, auth_headers, base, "EMA", period=5)
+    assert nothing.status_code == 200 and nothing.json()["series"]["value"] == []  # no bars yet
+    unknown = client.get(
+        f"{base}/indicators",
+        params={"symbol": "NOPE.m", "timeframe": "M5", "name": "EMA"},
+        headers=auth_headers,
+    )
+    assert unknown.status_code == 404
+    assert _indicator(client, _other_user(db), base, "EMA").status_code == 404
+
+
 # ------------------------------------------------------------------ who may see what
 
 
@@ -1170,7 +1273,6 @@ def test_the_reply_never_carries_an_order_and_the_bridge_has_no_trading_code(cli
 
 
 def test_the_token_never_reaches_a_log_line_in_any_call(client, auth_headers, caplog, monkeypatch):
-    monkeypatch.setattr(account_data, "ASK_DEALS_EVERY", timedelta(0))
     made = client.post(f"{API}/connections", json={"label": "logs"}, headers=auth_headers).json()
     bridge = FakeBridge(client, made["token"])
     base = f"{API}/connections/{made['connection']['id']}"
