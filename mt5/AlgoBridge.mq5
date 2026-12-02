@@ -1,13 +1,22 @@
 //+------------------------------------------------------------------+
-//| AlgoBridge.mq5 - step 1: read-only broker data                    |
-//| (docs/29_MT5_BRIDGE.md)                                           |
+//| AlgoBridge.mq5 - step 2: read-only data, and orders on a DEMO     |
+//| account (docs/29_MT5_BRIDGE.md)                                   |
 //|                                                                  |
 //| Reports this terminal's account, prices of the watched symbols,   |
-//| open positions and pending orders to the Ragent backend about    |
-//| twice a second, and answers what the reply asks for: the symbol  |
-//| list, closed price bars, and account history.                    |
-//| THIS VERSION ONLY READS. IT HAS NO CODE THAT SENDS, CHANGES OR   |
-//| CLOSES AN ORDER.                                                 |
+//| open positions and pending orders to the Ragent backend four     |
+//| times a second, answers what the reply asks for (symbol list,    |
+//| closed price bars, account history) and carries out the orders   |
+//| the app queued, after the app's own risk checks.                 |
+//|                                                                  |
+//| SAFETY (docs/29 section 2). This bridge sends an order only when: |
+//|  - InpAllowTrading is true (off by default; the app cannot       |
+//|    change it),                                                    |
+//|  - the account is a DEMO account,                                 |
+//|  - the order has not expired (a few seconds after the app made   |
+//|    it) and its id was never carried out before,                  |
+//|  - it is within InpMaxLotsPerOrder and InpMaxOpenPositions.       |
+//| Stop loss and take profit are sent with the order, so they live  |
+//| at the broker. Only OrderSend is used (not async).               |
 //|                                                                  |
 //| Setup:                                                           |
 //|  1. Tools > Options > Expert Advisors > "Allow WebRequest for    |
@@ -16,20 +25,27 @@
 //+------------------------------------------------------------------+
 #property copyright "Ragent (personal use)"
 #property strict
-#property description "Bridge to the Ragent backend. Step 1: reads symbols, prices, positions, orders, history. Places no orders."
+#property description "Bridge to the Ragent backend. Step 2: reads data and carries out the app's orders on a demo account only."
 
-#define BRIDGE_VERSION "0.2.0"
+#define BRIDGE_VERSION "0.3.0"
+#define BRIDGE_MAGIC   20261203
+#define DONE_FILE      "AlgoBridge_done_ids.txt"
+#define MAX_DONE_IDS   5000
 #define MAX_WATCH      30
 #define MAX_ROWS       1000
 #define SYMBOL_CHUNK   200
 #define BAR_CHUNK      1000
 #define DEAL_CHUNK     500
 #define BULK_TIMEOUT   10000
+#define MAX_RESULTS    20
 
-input string InpServerUrl    = "http://127.0.0.1:8000"; // Backend address (no trailing slash)
-input string InpToken        = "";                       // Pairing token from the app
-input int    InpIntervalMs   = 500;                      // Milliseconds between check-ins (250-5000)
-input int    InpTimeoutMs    = 3000;                     // Request timeout in milliseconds
+input string InpServerUrl         = "http://127.0.0.1:8000"; // Backend address (no trailing slash)
+input string InpToken             = "";                       // Pairing token from the app
+input int    InpIntervalMs        = 250;                      // Milliseconds between check-ins (250-5000)
+input int    InpTimeoutMs         = 3000;                     // Request timeout in milliseconds
+input bool   InpAllowTrading      = false;                    // Carry out the app's orders (demo accounts only)
+input double InpMaxLotsPerOrder   = 0.10;                     // Hard limit: largest lots in one order
+input int    InpMaxOpenPositions  = 5;                        // Hard limit: positions and pending orders open together
 
 string   g_status        = "starting";
 int      g_ok_count      = 0;
@@ -42,6 +58,11 @@ long     g_bars_sent     = 0;     // bars sent since the bridge started
 long     g_deals_sent    = 0;     // deals sent since the bridge started
 datetime g_symbols_at    = 0;
 string   g_skip_request  = "";    // a history request that failed here; not tried again
+long     g_orders_done    = 0;    // orders carried out since the bridge started
+long     g_orders_refused = 0;    // orders refused or rejected since the bridge started
+string   g_last_order     = "none yet";
+string   g_done_ids[];            // ids already carried out (kept in DONE_FILE: ids only, never the token)
+string   g_results[];             // result reports not yet delivered
 
 //+------------------------------------------------------------------+
 //| A JSON string with quotes, backslashes and control chars escaped  |
@@ -422,6 +443,14 @@ string BuildBody()
       body += "\"digits\":" + IntegerToString(digits);
       body += "}";
      }
+   body += ",\"trading\":{";
+   body += "\"allowed\":" + JsonBool(InpAllowTrading) + ",";
+   body += "\"max_lots_per_order\":" + Dec(InpMaxLotsPerOrder, 4) + ",";
+   body += "\"max_open_positions\":" + IntegerToString(InpMaxOpenPositions < 0 ? 0 : InpMaxOpenPositions) + ",";
+   body += "\"done\":" + IntegerToString(g_orders_done) + ",";
+   body += "\"refused\":" + IntegerToString(g_orders_refused) + ",";
+   body += "\"last\":" + JsonText(StringSubstr(g_last_order, 0, 100));
+   body += "}";
    body += "}";
    return body;
   }
@@ -807,6 +836,437 @@ void SendDeals(const long from_msc)
   }
 
 //+------------------------------------------------------------------+
+//| Orders (docs/29 section 12). Nothing here is reached unless the   |
+//| reply carries an order AND every refusal rule below passes.       |
+//+------------------------------------------------------------------+
+bool IdWasCarriedOut(const string id)
+  {
+   for(int i = 0; i < ArraySize(g_done_ids); i++)
+      if(g_done_ids[i] == id)
+         return true;
+   return false;
+  }
+
+void LoadDoneIds()
+  {
+   ArrayResize(g_done_ids, 0);
+   int handle = FileOpen(DONE_FILE, FILE_READ | FILE_TXT | FILE_ANSI);
+   if(handle == INVALID_HANDLE)
+      return;
+   while(!FileIsEnding(handle) && ArraySize(g_done_ids) < MAX_DONE_IDS)
+     {
+      string line = FileReadString(handle);
+      StringTrimLeft(line);
+      StringTrimRight(line);
+      if(StringLen(line) >= 8 && StringLen(line) <= 64)
+        {
+         int k = ArraySize(g_done_ids);
+         ArrayResize(g_done_ids, k + 1);
+         g_done_ids[k] = line;
+        }
+     }
+   FileClose(handle);
+  }
+
+//--- remember an id before its order is sent, so a restart can never repeat it. False when it
+//--- could not be written: the order is then refused.
+bool RememberId(const string id)
+  {
+   int handle = FileOpen(DONE_FILE, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI);
+   if(handle == INVALID_HANDLE)
+      return false;
+   FileSeek(handle, 0, SEEK_END);
+   FileWriteString(handle, id + "\n");
+   FileClose(handle);
+   int k = ArraySize(g_done_ids);
+   ArrayResize(g_done_ids, k + 1);
+   g_done_ids[k] = id;
+   return true;
+  }
+
+ENUM_ORDER_TYPE_FILLING FillingFor(const string name)
+  {
+   long modes = SymbolInfoInteger(name, SYMBOL_FILLING_MODE);
+   if((modes & SYMBOL_FILLING_FOK) != 0)
+      return ORDER_FILLING_FOK;
+   if((modes & SYMBOL_FILLING_IOC) != 0)
+      return ORDER_FILLING_IOC;
+   return ORDER_FILLING_RETURN;
+  }
+
+bool OpensSomething(const string action)
+  {
+   return action == "market" || action == "limit" || action == "stop";
+  }
+
+//+------------------------------------------------------------------+
+//| Report one order's result. A report that cannot be delivered is   |
+//| kept and tried again; the app settles an order with no report.    |
+//+------------------------------------------------------------------+
+void QueueResult(const string id, const string outcome, const long retcode, const string message,
+                 const ulong order_ticket, const ulong deal_ticket, const string price, const string volume)
+  {
+   string body = "{\"token\":" + JsonText(InpToken) + ",\"id\":" + JsonText(id);
+   body += ",\"outcome\":" + JsonText(outcome);
+   body += ",\"retcode\":" + IntegerToString(retcode);
+   body += ",\"message\":" + JsonText(StringSubstr(message, 0, 190));
+   body += ",\"order_ticket\":" + IntegerToString((long)order_ticket);
+   body += ",\"deal_ticket\":" + IntegerToString((long)deal_ticket);
+   body += ",\"price\":" + JsonText(price) + ",\"volume\":" + JsonText(volume);
+   body += ",\"time_msc\":" + IntegerToString((long)TimeGMT() * 1000) + "}";
+   int k = ArraySize(g_results);
+   if(k >= MAX_RESULTS)
+     {
+      for(int i = 1; i < k; i++)
+         g_results[i - 1] = g_results[i];
+      k--;
+     }
+   ArrayResize(g_results, k + 1);
+   g_results[k] = body;
+  }
+
+void FlushResults()
+  {
+   while(ArraySize(g_results) > 0)
+     {
+      string reply = "";
+      int status = Post("/api/v1/mt5/bridge/order-results", g_results[0], reply, InpTimeoutMs);
+      if(status == -1)
+         return;                         // try again at the next check-in
+      int k = ArraySize(g_results);
+      for(int i = 1; i < k; i++)
+         g_results[i - 1] = g_results[i];
+      ArrayResize(g_results, k - 1);
+     }
+  }
+
+void Refuse(const string id, const string outcome, const string why)
+  {
+   g_orders_refused++;
+   g_last_order = "refused: " + why;
+   QueueResult(id, outcome, 0, why, 0, 0, "0", "0");
+   Print("AlgoBridge: order ", id, " refused: ", why);
+  }
+
+//--- build and send one trade request. False (with `error`) when nothing could be sent; true
+//--- when OrderSend was called, and `res` then holds the broker's answer.
+bool SendTrade(const string action, const string name_in, const string side, const double volume,
+               const double price_in, const double sl_in, const double tp_in, const long deviation,
+               const long position_ticket, const long order_ticket, const string comment,
+               MqlTradeResult &res, string &error, string &symbol_out)
+  {
+   MqlTradeRequest req;
+   ZeroMemory(req);
+   ZeroMemory(res);
+   string name = name_in;
+   req.magic = BRIDGE_MAGIC;
+   req.comment = comment;
+   req.deviation = (ulong)deviation;
+
+   if(OpensSomething(action))
+     {
+      bool buy = (side == "buy");
+      if(!buy && side != "sell")
+        {
+         error = "side must be buy or sell";
+         return false;
+        }
+      int digits = (int)SymbolInfoInteger(name, SYMBOL_DIGITS);
+      req.symbol = name;
+      req.volume = volume;
+      req.sl = NormalizeDouble(sl_in, digits);
+      req.tp = NormalizeDouble(tp_in, digits);
+      if(action == "market")
+        {
+         MqlTick tick;
+         if(!SymbolInfoTick(name, tick) || tick.bid <= 0 || tick.ask < tick.bid)
+           {
+            error = "no price for " + name;
+            return false;
+           }
+         req.action = TRADE_ACTION_DEAL;
+         req.type = buy ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+         req.price = NormalizeDouble(buy ? tick.ask : tick.bid, digits);
+         req.type_filling = FillingFor(name);
+        }
+      else
+        {
+         req.action = TRADE_ACTION_PENDING;
+         if(action == "limit")
+            req.type = buy ? ORDER_TYPE_BUY_LIMIT : ORDER_TYPE_SELL_LIMIT;
+         else
+            req.type = buy ? ORDER_TYPE_BUY_STOP : ORDER_TYPE_SELL_STOP;
+         req.price = NormalizeDouble(price_in, digits);
+         req.type_time = ORDER_TIME_GTC;
+         req.type_filling = ORDER_FILLING_RETURN;
+        }
+     }
+   else
+      if(action == "modify_position")
+        {
+         if(position_ticket <= 0 || !PositionSelectByTicket((ulong)position_ticket))
+           {
+            error = "position not found";
+            return false;
+           }
+         name = PositionGetString(POSITION_SYMBOL);
+         int digits = (int)SymbolInfoInteger(name, SYMBOL_DIGITS);
+         req.action = TRADE_ACTION_SLTP;
+         req.position = (ulong)position_ticket;
+         req.symbol = name;
+         req.sl = NormalizeDouble(sl_in, digits);
+         req.tp = NormalizeDouble(tp_in, digits);
+        }
+      else
+         if(action == "modify_order")
+           {
+            if(order_ticket <= 0 || !OrderSelect((ulong)order_ticket))
+              {
+               error = "pending order not found";
+               return false;
+              }
+            name = OrderGetString(ORDER_SYMBOL);
+            int digits = (int)SymbolInfoInteger(name, SYMBOL_DIGITS);
+            req.action = TRADE_ACTION_MODIFY;
+            req.order = (ulong)order_ticket;
+            req.symbol = name;
+            req.price = NormalizeDouble(price_in, digits);
+            req.sl = NormalizeDouble(sl_in, digits);
+            req.tp = NormalizeDouble(tp_in, digits);
+            req.type_time = ORDER_TIME_GTC;
+            req.type_filling = (ENUM_ORDER_TYPE_FILLING)OrderGetInteger(ORDER_TYPE_FILLING);
+           }
+         else
+            if(action == "cancel_order")
+              {
+               if(order_ticket <= 0 || !OrderSelect((ulong)order_ticket))
+                 {
+                  error = "pending order not found";
+                  return false;
+                 }
+               name = OrderGetString(ORDER_SYMBOL);
+               req.action = TRADE_ACTION_REMOVE;
+               req.order = (ulong)order_ticket;
+              }
+            else
+               if(action == "close_position")
+                 {
+                  if(position_ticket <= 0 || !PositionSelectByTicket((ulong)position_ticket))
+                    {
+                     error = "position not found";
+                     return false;
+                    }
+                  name = PositionGetString(POSITION_SYMBOL);
+                  bool was_buy = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY);
+                  int digits = (int)SymbolInfoInteger(name, SYMBOL_DIGITS);
+                  MqlTick tick;
+                  if(!SymbolInfoTick(name, tick) || tick.bid <= 0 || tick.ask < tick.bid)
+                    {
+                     error = "no price for " + name;
+                     return false;
+                    }
+                  req.action = TRADE_ACTION_DEAL;
+                  req.position = (ulong)position_ticket;
+                  req.symbol = name;
+                  req.volume = volume;
+                  req.type = was_buy ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
+                  req.price = NormalizeDouble(was_buy ? tick.bid : tick.ask, digits);
+                  req.type_filling = FillingFor(name);
+                 }
+               else
+                 {
+                  error = "unknown action " + action;
+                  return false;
+                 }
+   symbol_out = name;
+   ResetLastError();
+   bool sent = OrderSend(req, res);
+   if(!sent && res.retcode == 0)
+     {
+      error = "OrderSend failed, error " + IntegerToString(GetLastError());
+      return false;
+     }
+   return true;
+  }
+
+//+------------------------------------------------------------------+
+//| One order from the reply. The refusal rules come first, in the    |
+//| order of docs/29 section 12.5; the id is written down before the  |
+//| request is sent.                                                  |
+//+------------------------------------------------------------------+
+void CarryOut(const string one, const ulong arrived_ms)
+  {
+   string id = "", action = "", name = "", side = "", volume_text = "", price_text = "";
+   string sl_text = "", tp_text = "", comment = "";
+   long deviation = 20, position_ticket = 0, order_ticket = 0, expires_in_ms = 0;
+   if(!ReadStringKey(one, "id", 0, id) || !ReadStringKey(one, "action", 0, action)
+      || !ReadLongKey(one, "expires_in_ms", 0, expires_in_ms))
+     {
+      Print("AlgoBridge: an order in the reply could not be read and was ignored");
+      return;
+     }
+   ReadStringKey(one, "symbol", 0, name);
+   ReadStringKey(one, "side", 0, side);
+   ReadStringKey(one, "volume", 0, volume_text);
+   ReadStringKey(one, "price", 0, price_text);
+   ReadStringKey(one, "sl", 0, sl_text);
+   ReadStringKey(one, "tp", 0, tp_text);
+   ReadStringKey(one, "comment", 0, comment);
+   ReadLongKey(one, "deviation_points", 0, deviation);
+   ReadLongKey(one, "position_ticket", 0, position_ticket);
+   ReadLongKey(one, "order_ticket", 0, order_ticket);
+   double volume = StringToDouble(volume_text);
+
+   // 1. the trading input is off
+   if(!InpAllowTrading)
+     {
+      Refuse(id, "rejected", "trading is switched off in the bridge (InpAllowTrading)");
+      return;
+     }
+   // 2. the account is not a demo account
+   if(AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO)
+     {
+      Refuse(id, "rejected", "the account is not a demo account");
+      return;
+     }
+   // 3. the order expired: nothing fires late
+   if(expires_in_ms <= 0 || (long)(GetTickCount64() - arrived_ms) >= expires_in_ms)
+     {
+      Refuse(id, "expired", "the order expired before it could be carried out");
+      return;
+     }
+   // 4. this id was already carried out
+   if(IdWasCarriedOut(id))
+     {
+      Refuse(id, "rejected", "this order id was already carried out");
+      return;
+     }
+   // 5. a limit of the bridge itself
+   if(OpensSomething(action))
+     {
+      if(volume <= 0 || volume > InpMaxLotsPerOrder + 0.0000001)
+        {
+         Refuse(id, "rejected", "over the bridge's largest lots per order (" + DoubleToString(InpMaxLotsPerOrder, 4) + ")");
+         return;
+        }
+      if(PositionsTotal() + OrdersTotal() >= InpMaxOpenPositions)
+        {
+         Refuse(id, "rejected", "over the bridge's largest open positions (" + IntegerToString(InpMaxOpenPositions) + ")");
+         return;
+        }
+     }
+   // 6. the symbol is not found
+   if(OpensSomething(action) && (name == "" || !SymbolSelect(name, true)))
+     {
+      Refuse(id, "rejected", "symbol not found: " + name);
+      return;
+     }
+   if(StringLen(comment) < 4 || StringSubstr(comment, 0, 3) != "AB:")
+     {
+      Refuse(id, "rejected", "the order carries no id tag");
+      return;
+     }
+
+   // the id is written down first; if that fails, nothing is sent
+   if(!RememberId(id))
+     {
+      Refuse(id, "rejected", "could not record the order id; nothing was sent");
+      return;
+     }
+
+   MqlTradeResult res;
+   string error = "", symbol_used = name;
+   bool sent = SendTrade(action, name, side, volume, StringToDouble(price_text), StringToDouble(sl_text),
+                         StringToDouble(tp_text), deviation, position_ticket, order_ticket, comment,
+                         res, error, symbol_used);
+   if(!sent)
+     {
+      Refuse(id, "rejected", error);
+      return;
+     }
+   int digits = (int)SymbolInfoInteger(symbol_used, SYMBOL_DIGITS);
+   bool ok = (res.retcode == TRADE_RETCODE_DONE || res.retcode == TRADE_RETCODE_DONE_PARTIAL
+              || res.retcode == TRADE_RETCODE_PLACED);
+   string text = res.comment;
+   if(text == "")
+      text = "retcode " + IntegerToString(res.retcode);
+   if(ok)
+     {
+      g_orders_done++;
+      g_last_order = action + " " + symbol_used + " done (" + IntegerToString(res.retcode) + ")";
+      QueueResult(id, "done", res.retcode, text, res.order, res.deal, DoubleToString(res.price, digits), DoubleToString(res.volume, 4));
+     }
+   else
+     {
+      g_orders_refused++;
+      g_last_order = action + " " + symbol_used + " rejected: " + text;
+      QueueResult(id, "rejected", res.retcode, text, res.order, res.deal, "0", "0");
+     }
+  }
+
+//--- the index of the "}" that closes the object starting at `start`, or -1
+int ObjectEnd(const string text, const int start)
+  {
+   int depth = 0;
+   bool in_text = false;
+   int n = StringLen(text);
+   for(int i = start; i < n; i++)
+     {
+      ushort ch = StringGetCharacter(text, i);
+      if(in_text)
+        {
+         if(ch == '\\')
+            i++;
+         else
+            if(ch == '"')
+               in_text = false;
+         continue;
+        }
+      if(ch == '"')
+         in_text = true;
+      else
+         if(ch == '{')
+            depth++;
+         else
+            if(ch == '}')
+              {
+               depth--;
+               if(depth == 0)
+                  return i;
+              }
+     }
+   return -1;
+  }
+
+//--- the orders in the reply, each carried out in turn. This runs before anything slow, so the
+//--- 5-second expiry is spent as little as possible.
+void HandleOrders(const string reply, const ulong arrived_ms)
+  {
+   int p = JsonValueStart(reply, "orders", 0);
+   if(p < 0 || StringGetCharacter(reply, p) != '[')
+      return;
+   int n = StringLen(reply);
+   int i = p + 1;
+   while(i < n)
+     {
+      ushort ch = StringGetCharacter(reply, i);
+      if(ch == ']')
+         break;
+      if(ch == '{')
+        {
+         int end = ObjectEnd(reply, i);
+         if(end < 0)
+            break;
+         CarryOut(StringSubstr(reply, i, end - i + 1), arrived_ms);
+         i = end + 1;
+        }
+      else
+         i++;
+     }
+   FlushResults();
+  }
+
+//+------------------------------------------------------------------+
 //| What the reply asks for                                           |
 //+------------------------------------------------------------------+
 void HandleWant(const string reply)
@@ -873,9 +1333,11 @@ void CheckIn()
      }
 
    string reply = "";
+   FlushResults();                       // results not delivered earlier go first
    ulong started = GetTickCount64();
    int status = Post("/api/v1/mt5/bridge/check-in", BuildBody(), reply, InpTimeoutMs);
-   g_last_ms = GetTickCount64() - started;
+   ulong arrived = GetTickCount64();
+   g_last_ms = arrived - started;
 
    if(status == -1)
      {
@@ -887,6 +1349,7 @@ void CheckIn()
       g_ok_count++;
       g_last_ok = TimeLocal();
       g_status = "connected";
+      HandleOrders(reply, arrived);      // orders first: they expire in seconds
       HandleWant(reply);
       return;
      }
@@ -897,9 +1360,18 @@ void CheckIn()
 //+------------------------------------------------------------------+
 void ShowStatus()
   {
-   string text = "AlgoBridge " + BRIDGE_VERSION + " (step 1: reads only, no orders)\n";
+   bool demo = (AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_DEMO);
+   string trading = "OFF (InpAllowTrading is false)";
+   if(InpAllowTrading)
+      trading = demo ? "ON (demo account, limits " + DoubleToString(InpMaxLotsPerOrder, 2) + " lots, "
+                       + IntegerToString(InpMaxOpenPositions) + " open)"
+                     : "ON but REFUSED: not a demo account";
+   string text = "AlgoBridge " + BRIDGE_VERSION + " (step 2: demo orders only)\n";
    text += "Status: " + g_status + "\n";
    text += "Account: " + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + " | " + TradeModeText() + " | " + AccountInfoString(ACCOUNT_SERVER) + "\n";
+   text += "Trading: " + trading + "\n";
+   text += "Orders done/refused: " + IntegerToString(g_orders_done) + "/" + IntegerToString(g_orders_refused);
+   text += " | Last order: " + StringSubstr(g_last_order, 0, 90) + "\n";
    text += "Check-ins ok/failed: " + IntegerToString(g_ok_count) + "/" + IntegerToString(g_fail_count);
    text += " | last took " + IntegerToString((long)g_last_ms) + " ms";
    if(g_last_ok > 0)
@@ -924,8 +1396,9 @@ int OnInit()
       Print("AlgoBridge: could not start the timer, error ", GetLastError());
       return INIT_FAILED;
      }
-   if(TradeModeText() != "demo")
-      Print("AlgoBridge: this is NOT a demo account. This version only reads; later versions will refuse to trade on it.");
+   if(InpAllowTrading && TradeModeText() != "demo")
+      Print("AlgoBridge: trading is on but this is NOT a demo account. Every order will be refused.");
+   LoadDoneIds();
    CheckIn();
    ShowStatus();
    return INIT_SUCCEEDED;
