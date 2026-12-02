@@ -12,12 +12,32 @@ import { KpiCard } from "../ui/KpiCard";
 import { SelectField } from "../ui/SelectField";
 import { StatusPill } from "../ui/StatusPill";
 import { ReplayBar } from "../ReplayBar";
+import { Mt5ChartWorkspace } from "../mt5/Mt5ChartWorkspace";
+import { SourceSwitch } from "./FxBrokerSource";
+import { useBrokerConnections, useFxSource } from "./useBrokerSource";
 import { FxChart } from "./FxChart";
 import { FxHeader, PairSelect } from "./FxHeader";
 import { useFxReplay } from "./useFxReplay";
 
-/** Forex pairs and chart (B-24): the pair list, a mid-price chart with bid and ask, market hours. */
+/** Forex chart: broker symbols when a connection exists, the built-in pairs as an offline sample. */
 export function FxChartScreen({ role }: { role: string | null }) {
+  const { connections } = useBrokerConnections();
+  const { source, setSource, connectionId, setConnectionId } = useFxSource(connections);
+  if (connections === null) return <p className="ui-field-hint" role="status">Loading...</p>;
+  if (connections.length === 0) return <SampleChart role={role} />;
+  return (
+    <div className="fx-page">
+      <FxHeader title="Forex pairs and chart" text="Broker symbols from your MT5 connection, read-only." />
+      <SourceSwitch connections={connections} source={source} onSource={setSource} connectionId={connectionId} onConnection={setConnectionId} />
+      {source === "broker"
+        ? <Mt5ChartWorkspace key={connectionId} route={{ connection: connectionId, symbol: "", timeframe: null }} onBack={() => undefined} embedded />
+        : <SampleChart role={role} headless />}
+    </div>
+  );
+}
+
+/** Forex pairs and chart (B-24): the pair list, a mid-price chart with bid and ask, market hours. */
+function SampleChart({ role, headless = false }: { role: string | null; headless?: boolean }) {
   const [pairs, setPairs] = useState<FxPair[] | null>(null);
   const [market, setMarket] = useState<FxMarket | null>(null);
   const [marketFailed, setMarketFailed] = useState(false);
@@ -88,8 +108,8 @@ export function FxChartScreen({ role }: { role: string | null }) {
   const loading = rows === null && chartError === "" && pairId !== "";
 
   return (
-    <div className="fx-page">
-      <FxHeader title="Forex pairs and chart" text="Mid-price candles with the latest bid and ask. Choose UTC or IST for the time axis." />
+    <div className={headless ? "fx-sample" : "fx-page"}>
+      {!headless && <FxHeader title="Forex pairs and chart" text="Mid-price candles with the latest bid and ask. Choose UTC or IST for the time axis." />}
       <div className="fx-status"><StatusPill tone={status.tone}>{status.text}</StatusPill>{market && <span className="ui-field-hint">{market.hours}</span>}</div>
 
       {error !== "" && <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => void loadPairs() }} />}

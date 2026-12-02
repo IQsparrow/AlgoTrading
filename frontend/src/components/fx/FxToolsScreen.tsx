@@ -10,12 +10,31 @@ import { FormField } from "../ui/FormField";
 import { KpiCard } from "../ui/KpiCard";
 import { SelectField } from "../ui/SelectField";
 import { FxCostInputs } from "./FxCostInputs";
+import { FxBrokerTools } from "./FxBrokerTools";
+import { SourceSwitch } from "./FxBrokerSource";
+import { useBrokerConnections, useFxSource } from "./useBrokerSource";
 import { FxHeader, PairSelect } from "./FxHeader";
 
 const DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
-/** Forex calculators (B-24): position size from risk and stop, and the cost of one round trip. */
+/** Forex calculators: broker symbols when a connection exists, the built-in pairs as an offline sample. */
 export function FxToolsScreen() {
+  const { connections } = useBrokerConnections();
+  const { source, setSource, connectionId, setConnectionId } = useFxSource(connections);
+  if (connections === null) return <p className="ui-field-hint" role="status">Loading...</p>;
+  if (connections.length === 0) return <SampleTools />;
+  const connection = connections.find((c) => c.id === connectionId) ?? connections[0];
+  return (
+    <div className="fx-page">
+      <FxHeader title="Forex calculators" text="Work out a position size and what a trade would cost." />
+      <SourceSwitch connections={connections} source={source} onSource={setSource} connectionId={connectionId} onConnection={setConnectionId} />
+      {source === "broker" ? <FxBrokerTools key={connection.id} connection={connection} /> : <SampleTools headless />}
+    </div>
+  );
+}
+
+/** Forex calculators (B-24): position size from risk and stop, and the cost of one round trip. */
+function SampleTools({ headless = false }: { headless?: boolean }) {
   const [pairs, setPairs] = useState<FxPair[] | null>(null);
   const [pairId, setPairId] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -30,8 +49,8 @@ export function FxToolsScreen() {
   }, []);
 
   return (
-    <div className="fx-page">
-      <FxHeader title="Forex calculators" text="Work out a position size and what a trade would cost." />
+    <div className={headless ? "fx-sample" : "fx-page"}>
+      {!headless && <FxHeader title="Forex calculators" text="Work out a position size and what a trade would cost." />}
       {loadError !== "" && <Banner tone="danger" text={loadError} />}
       {pairs === null && loadError === "" && <p className="ui-field-hint" role="status">Loading pairs...</p>}
       {pairs !== null && pairs.length === 0 && <Banner tone="info" text="No Forex pairs exist yet. Create them from Forex → Pairs and chart." />}

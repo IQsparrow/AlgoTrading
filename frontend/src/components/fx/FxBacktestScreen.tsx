@@ -17,6 +17,8 @@ import { Delta } from "../ui/Money";
 import { SelectField } from "../ui/SelectField";
 import { FxCostInputs } from "./FxCostInputs";
 import { FxHeader, PairSelect } from "./FxHeader";
+import { SourceSwitch } from "./FxBrokerSource";
+import { useBrokerConnections, useFxSource } from "./useBrokerSource";
 
 const text = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value) : "");
 const dateOnly = (iso: string) => iso.slice(0, 16).replace("T", " ");
@@ -38,8 +40,39 @@ function EquityLine({ curve }: { curve: { ts: string; equity: string }[] }) {
   );
 }
 
-/** Forex backtest (B-24): run a saved strategy version on a pair and read the result. */
+/** Forex backtest: broker symbols cannot be backtested yet (see the notice), so the built-in pairs stay as an offline sample. */
 export function FxBacktestScreen() {
+  const { connections } = useBrokerConnections();
+  const { source, setSource, connectionId, setConnectionId } = useFxSource(connections);
+  if (connections === null) return <p className="ui-field-hint" role="status">Loading...</p>;
+  if (connections.length === 0) return <SampleBacktest />;
+  return (
+    <div className="fx-page">
+      <FxHeader title="Forex backtest" text="Run a saved strategy version on a pair." />
+      <SourceSwitch connections={connections} source={source} onSource={setSource} connectionId={connectionId} onConnection={setConnectionId} />
+      {source === "broker" ? <BrokerBacktestNotice /> : <SampleBacktest headless />}
+    </div>
+  );
+}
+
+/** What is missing, so the work can be planned (docs/29 section 11). Nothing here runs a backtest. */
+function BrokerBacktestNotice() {
+  return (
+    <section className="fx-card" aria-label="Broker backtest status">
+      <Banner tone="info" text="Backtests on broker symbols are not available yet. Charts, indicators and replay already use the stored broker bars." />
+      <p className="ui-field-hint">The Forex backtest engine works on the seven built-in pairs. To run it on a broker symbol it needs:</p>
+      <ul className="ui-field-hint">
+        <li>A pair record for each broker symbol, filled from its stored settings (digits, point, contract size, lot limits).</li>
+        <li>Profit and swap handled by the symbol's own calculation mode, instead of the built-in pair rules.</li>
+        <li>Conversion rates to the account currency taken from stored broker bars, not from the built-in sample rates.</li>
+      </ul>
+      <p className="ui-field-hint">Choose "Offline sample" above to backtest the built-in pairs meanwhile.</p>
+    </section>
+  );
+}
+
+/** Forex backtest (B-24): run a saved strategy version on a pair and read the result. */
+function SampleBacktest({ headless = false }: { headless?: boolean }) {
   const [pairs, setPairs] = useState<FxPair[] | null>(null);
   const [strategies, setStrategies] = useState<StrategySummary[] | null>(null);
   const [strategyId, setStrategyId] = useState("");
@@ -113,8 +146,8 @@ export function FxBacktestScreen() {
   const ratio = (key: string) => (metric(key) === null ? "--" : formatPercent(String(metric(key))));
 
   return (
-    <div className="fx-page">
-      <FxHeader title="Forex backtest" text="Run a saved strategy version on a pair. A buy fills at the ask and a sell at the bid." />
+    <div className={headless ? "fx-sample" : "fx-page"}>
+      {!headless && <FxHeader title="Forex backtest" text="Run a saved strategy version on a pair. A buy fills at the ask and a sell at the bid." />}
       {loadError !== "" && <Banner tone="danger" text={loadError} />}
       {pairs === null && loadError === "" && <p className="ui-field-hint" role="status">Loading...</p>}
       {strategies !== null && strategies.length === 0 && <Banner tone="info" text="No strategies yet. Save one under Build → Strategies first." />}

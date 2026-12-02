@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api/fx";
 import type { FxPair, FxReport, FxRun } from "../../api/fx";
 import { ApiError } from "../../api/client";
+import { listMt5Connections } from "../../api/mt5";
 import * as strategies from "../../api/strategies";
 import type { StrategyVersion } from "../../api/types";
 import { FxBacktestScreen } from "./FxBacktestScreen";
@@ -15,6 +16,8 @@ vi.mock("../../api/fx", () => ({
   estimateFxCosts: vi.fn(), listFxCandles: vi.fn(), createFxBacktest: vi.fn(), getFxReport: vi.fn(),
 }));
 vi.mock("../../api/strategies", () => ({ listStrategies: vi.fn(), listVersions: vi.fn() }));
+// No MT5 connection: these tests cover the built-in pairs; broker mode is in FxBroker.test.tsx.
+vi.mock("../../api/mt5", () => ({ listMt5Connections: vi.fn() }));
 // The chart library needs a real canvas; the screen logic is what these tests cover.
 vi.mock("./FxChart", () => ({
   FxChart: (props: { bars: unknown[]; bid: number | null; ask: number | null; label: string; zone: string }) => (
@@ -35,6 +38,7 @@ const candles: api.FxCandleRow[] = [
 ];
 
 beforeEach(() => {
+  vi.mocked(listMt5Connections).mockResolvedValue({ items: [] });
   vi.mocked(api.listFxPairs).mockResolvedValue({ badge: "GLOBAL-SIM", data_sources: [], items: pairs });
   vi.mocked(api.getFxMarket).mockResolvedValue(market);
   vi.mocked(api.listFxCandles).mockResolvedValue(candles);
