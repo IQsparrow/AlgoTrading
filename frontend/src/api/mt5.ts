@@ -48,6 +48,10 @@ export interface Mt5Connection {
   quote: Mt5Quote | null;
   orders_allowed: boolean;
   orders_note: string;
+  /** Step 2: the server switch, the kill switch and what the bridge says about its own trading input. */
+  orders_enabled?: boolean;
+  kill_switch?: boolean;
+  bridge_trading?: { allowed: boolean; max_lots_per_order: string; max_open_positions: number; done: number; refused: number; last: string } | null;
   created_at: string;
   /** Docs/29 section 10: step 1 facts. */
   server_utc_offset_seconds?: number | null;
@@ -289,3 +293,119 @@ export const getMt5Indicator = (
   id: string,
   q: { symbol: string; timeframe: Mt5Timeframe; name: Mt5IndicatorName; to?: string; limit?: number } & Record<string, string | number | undefined>,
 ): Promise<Mt5IndicatorResponse> => apiRequest(`${conn(id)}/indicators${query({ ...q })}`);
+
+// ---------------------------------------------------------------- step 2: orders on a demo account (docs/29 section 12)
+
+export type Mt5OrderAction = "market" | "limit" | "stop" | "modify_position" | "modify_order" | "cancel_order" | "close_position";
+export type Mt5OrderStatus = "queued" | "sent" | "done" | "rejected" | "expired" | "cancelled" | "unknown";
+
+/** One check the app ran before queuing an order, with its outcome. */
+export interface Mt5OrderCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+/** An order the app asked the bridge to carry out. Prices, sizes and money are strings. */
+export interface Mt5OrderRecord {
+  id: string;
+  connection_id: string;
+  source: string;
+  action: Mt5OrderAction;
+  symbol: string;
+  side: "buy" | "sell" | null;
+  volume: string | null;
+  price: string | null;
+  sl: string | null;
+  tp: string | null;
+  deviation_points: number;
+  position_ticket: number | null;
+  order_ticket: number | null;
+  comment: string;
+  status: Mt5OrderStatus;
+  reason: string;
+  checks: Mt5OrderCheck[];
+  result: {
+    retcode: number | null;
+    message: string;
+    order_ticket: number | null;
+    deal_ticket: number | null;
+    price: string | null;
+    volume: string | null;
+    bridge_time_msc: number | null;
+  };
+  created_at: string;
+  sent_at: string | null;
+  finished_at: string | null;
+  expires_at: string;
+  took_ms: number | null;
+}
+
+/** What the app sends: strings for money, prices and volumes. A stop left out of a modify stays as it is. */
+export interface Mt5OrderRequest {
+  action: Mt5OrderAction;
+  symbol?: string;
+  side?: "buy" | "sell";
+  volume?: string;
+  price?: string;
+  sl?: string;
+  tp?: string;
+  deviation_points?: number;
+  position_ticket?: number;
+  order_ticket?: number;
+}
+
+export interface Mt5Risk {
+  max_lots_per_order: string;
+  max_open_positions: number;
+  max_total_lots: string;
+  daily_loss_limit: string | null;
+  effective_daily_loss_limit: string | null;
+  daily_loss_is_default: boolean;
+  day_start_balance: string | null;
+  loss_today: string | null;
+  require_stop: boolean;
+  kill_switch: boolean;
+  allowed_symbols: string[] | null;
+  effective_allowed_symbols: string[];
+  updated_at: string | null;
+  defaults: { max_lots_per_order: string; max_open_positions: number; max_total_lots: string; daily_loss_percent: string };
+}
+
+/** A field left out stays as it is; null resets the daily loss limit or the allowed symbols to their default. */
+export type Mt5RiskChange = Partial<{
+  max_lots_per_order: string;
+  max_total_lots: string;
+  max_open_positions: number;
+  daily_loss_limit: string | null;
+  require_stop: boolean;
+  kill_switch: boolean;
+  allowed_symbols: string[] | null;
+}>;
+
+export interface Mt5OrdersLogQuery {
+  status?: Mt5OrderStatus;
+  symbol?: string;
+  action?: Mt5OrderAction;
+  from?: string;
+  to?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export const createMt5Order = (id: string, body: Mt5OrderRequest): Promise<Mt5OrderRecord> =>
+  apiRequest(`${conn(id)}/orders`, { method: "POST", body: JSON.stringify(body) });
+
+export const closeAllMt5 = (id: string): Promise<{ items: Mt5OrderRecord[] }> =>
+  apiRequest(`${conn(id)}/close-all`, { method: "POST" });
+
+export const listMt5OrdersLog = (id: string, q: Mt5OrdersLogQuery = {}): Promise<{ items: Mt5OrderRecord[]; total: number }> =>
+  apiRequest(`${conn(id)}/orders-log${query({ ...q })}`);
+
+export const getMt5OrderRecord = (id: string, orderId: string): Promise<Mt5OrderRecord> =>
+  apiRequest(`${conn(id)}/orders/${encodeURIComponent(orderId)}`);
+
+export const getMt5Risk = (id: string): Promise<Mt5Risk> => apiRequest(`${conn(id)}/risk`);
+
+export const putMt5Risk = (id: string, change: Mt5RiskChange): Promise<Mt5Risk> =>
+  apiRequest(`${conn(id)}/risk`, { method: "PUT", body: JSON.stringify(change) });

@@ -5,11 +5,13 @@ import * as api from "../../api/mt5";
 import type { Mt5Connection, Mt5Symbol } from "../../api/mt5";
 import { Mt5AccountPanel } from "./Mt5AccountPanel";
 import { Mt5MarketsScreen } from "./Mt5MarketsScreen";
+import { RISK } from "./mt5TestData";
 
 vi.mock("../../api/mt5", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/mt5")>()),
   listMt5Connections: vi.fn(), listMt5Symbols: vi.fn(), getMt5Symbol: vi.fn(), getMt5Watch: vi.fn(), putMt5Watch: vi.fn(), getMt5Quotes: vi.fn(),
   getMt5Positions: vi.fn(), getMt5Orders: vi.fn(), getMt5Deals: vi.fn(),
+  listMt5OrdersLog: vi.fn(), getMt5Risk: vi.fn(), putMt5Risk: vi.fn(), createMt5Order: vi.fn(), closeAllMt5: vi.fn(),
 }));
 
 const sessions = { mon: [["00:00", "24:00"]], tue: [["00:00", "24:00"]], wed: [["00:00", "24:00"]], thu: [["00:00", "24:00"]], fri: [["00:00", "24:00"]], sat: [], sun: [] } as Mt5Symbol["sessions"];
@@ -45,6 +47,8 @@ beforeEach(() => {
   vi.mocked(api.listMt5Connections).mockResolvedValue({ items: [conn()] });
   vi.mocked(api.getMt5Watch).mockResolvedValue({ symbols: [], max: 30 });
   vi.mocked(api.getMt5Quotes).mockResolvedValue({ items: [] });
+  vi.mocked(api.listMt5OrdersLog).mockResolvedValue({ items: [], total: 0 });
+  vi.mocked(api.getMt5Risk).mockResolvedValue(RISK);
   vi.mocked(api.getMt5Positions).mockResolvedValue({ items: [], updated_at: null });
   vi.mocked(api.getMt5Orders).mockResolvedValue({ items: [], updated_at: null });
   vi.mocked(api.getMt5Deals).mockResolvedValue({ items: [], total: 0 });
@@ -73,7 +77,7 @@ describe("Markets: symbol table", () => {
     expect(line.getByText("Online")).toBeTruthy();
     expect(line.getByText("DEMO")).toBeTruthy();
     expect(line.getByText(/1300007773 · JustMarkets-Demo6 · USD · 1:500/)).toBeTruthy();
-    expect(screen.getByText("MT5 · READ ONLY")).toBeTruthy();
+    expect(screen.getByText("MT5 \u00b7 DEMO")).toBeTruthy();
   });
 
   it("searches by name or description after a short pause, and by group", async () => {
@@ -309,5 +313,35 @@ describe("Account panel (read-only)", () => {
     await screen.findByText("No open positions on this account.");
     expect(screen.queryByRole("button", { name: /buy|sell|order|close|modify|trade/i })).toBeNull();
     expect(screen.queryByRole("textbox", { name: /lot|volume|stop|take/i })).toBeNull();
+  });
+});
+
+
+describe("Markets: order ticket", () => {
+  it("opens a ticket for the chosen symbol with its live price from the watch list", async () => {
+    vi.mocked(api.listMt5Connections).mockResolvedValue({ items: [conn({ orders_allowed: true, orders_note: "ok", orders_enabled: true, kill_switch: false,
+      bridge_trading: { allowed: true, max_lots_per_order: "0.1", max_open_positions: 5, done: 0, refused: 0, last: "" } })] });
+    vi.mocked(api.getMt5Watch).mockResolvedValue({ symbols: ["EURUSD.m"], max: 30 });
+    vi.mocked(api.getMt5Quotes).mockResolvedValue({ items: [{ symbol: "EURUSD.m", bid: "1.08012", ask: "1.08020", time_msc: Date.now(), digits: 5, age_ms: 100 }] });
+    render(<Mt5MarketsScreen userId="u1" />);
+    const table = within(await symbolsTable());
+    fireEvent.click(await table.findByRole("button", { name: "Trade EURUSD.m" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("region", { name: "Order ticket" })).toBeTruthy();
+    await waitFor(() => expect(dialog.getByLabelText("Live price").textContent).toContain("Ask 1.08020"));
+    expect(dialog.getAllByText("DEMO").length).toBeGreaterThan(0);
+    fireEvent.change(dialog.getByLabelText("Lots"), { target: { value: "0.01" } });
+    fireEvent.change(dialog.getByLabelText("Stop loss (price)"), { target: { value: "1.07900" } });
+    expect((dialog.getByRole("button", { name: "Review order" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("keeps the kill switch in the page header and disables the ticket when orders are off", async () => {
+    render(<Mt5MarketsScreen userId="u1" />);
+    expect(await screen.findByRole("button", { name: "Kill switch" })).toBeTruthy();
+    const table = within(await symbolsTable());
+    fireEvent.click(await table.findByRole("button", { name: "Trade EURUSD.m" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect((dialog.getByRole("button", { name: "Review order" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(dialog.getAllByText(/read only/).length).toBeGreaterThan(0);
   });
 });

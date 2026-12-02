@@ -8,6 +8,7 @@ import type { Mt5CandleRow, Mt5Connection, Mt5HistoryRequest, Mt5Symbol } from "
 import type { Bar } from "../../lib/candles";
 import { timing } from "../../lib/mt5History";
 import { Mt5ChartWorkspace } from "./Mt5ChartWorkspace";
+import { RISK } from "./mt5TestData";
 
 vi.mock("../../api/auth", () => ({ getMe: vi.fn() }));
 vi.mock("../../api/mt5", async (importOriginal) => ({
@@ -15,6 +16,7 @@ vi.mock("../../api/mt5", async (importOriginal) => ({
   listMt5Connections: vi.fn(), listMt5Symbols: vi.fn(), getMt5Symbol: vi.fn(), getMt5Watch: vi.fn(), putMt5Watch: vi.fn(), getMt5Quotes: vi.fn(),
   getMt5Candles: vi.fn(), getMt5Indicator: vi.fn(), createMt5HistoryRequest: vi.fn(), listMt5HistoryRequests: vi.fn(),
   getMt5Positions: vi.fn(), getMt5Orders: vi.fn(), getMt5Deals: vi.fn(),
+  listMt5OrdersLog: vi.fn(), getMt5Risk: vi.fn(), putMt5Risk: vi.fn(), createMt5Order: vi.fn(), closeAllMt5: vi.fn(),
 }));
 
 interface ChartProps {
@@ -125,6 +127,8 @@ beforeEach(() => {
   vi.mocked(api.getMt5Positions).mockResolvedValue({ items: [], updated_at: null });
   vi.mocked(api.getMt5Orders).mockResolvedValue({ items: [], updated_at: null });
   vi.mocked(api.getMt5Deals).mockResolvedValue({ items: [], total: 0 });
+  vi.mocked(api.listMt5OrdersLog).mockResolvedValue({ items: [], total: 0 });
+  vi.mocked(api.getMt5Risk).mockResolvedValue(RISK);
   vi.mocked(api.createMt5HistoryRequest).mockImplementation(async (_id, body) => request({ from: body.from, to: body.to }));
   vi.mocked(api.listMt5HistoryRequests).mockResolvedValue({ items: [request({ status: "done" })] });
   window.location.hash = "";
@@ -145,14 +149,18 @@ describe("Chart workspace: bars", () => {
     expect(barTimes()[barTimes().length - 1]).toBe(LAST_CLOSED);
     expect(screen.getByLabelText("Chart status").textContent).toContain("400 closed bars");
     expect(screen.getByText("LIVE")).toBeTruthy();
-    expect(screen.getByText("MT5 · READ ONLY")).toBeTruthy();
+    expect(screen.getByText("MT5 \u00b7 DEMO")).toBeTruthy();
     expect(api.createMt5HistoryRequest).not.toHaveBeenCalled(); // the store was enough
   });
 
-  it("has no order control, and no pairing token is handled anywhere on the screen", async () => {
+  it("shows the ticket disabled, with the reason, when the connection does not take orders; no token is handled anywhere", async () => {
     mount();
     await loaded();
-    expect(screen.queryByRole("button", { name: /\b(buy|sell|place|order|modify|close position)\b/i })).toBeNull();
+    const review = screen.getByRole("button", { name: "Review order" }) as HTMLButtonElement;
+    expect(review.disabled).toBe(true);
+    expect(screen.getAllByText(/read only/).length).toBeGreaterThan(0); // the connection's own note says why
+    expect(screen.getByRole("button", { name: "Kill switch" })).toBeTruthy(); // always visible
+    expect(api.createMt5Order).not.toHaveBeenCalled();
     expect(JSON.stringify({ ...window.localStorage })).not.toMatch(/token/i);
   });
 
@@ -348,7 +356,7 @@ describe("Chart workspace: indicators on a broker symbol", () => {
     const input = screen.getByLabelText("EMA 20 Period");
     fireEvent.change(input, { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/Period must be a whole number from 1 to 500/);
+    expect((await screen.findByText(/Period must be a whole number from 1 to 500/)).textContent).toMatch(/Period must be a whole number from 1 to 500/);
     fireEvent.change(input, { target: { value: "9" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(api.getMt5Indicator).toHaveBeenCalledWith("c1", expect.objectContaining({ name: "EMA", period: 9 })));
@@ -528,11 +536,67 @@ describe("Chart workspace: saved layout", () => {
 });
 
 describe("Chart workspace: account", () => {
-  it("shows the account panel under the chart on request, read-only", async () => {
+  it("shows the account panel under the chart on request, with no action while there is nothing to act on", async () => {
     mount();
     await loaded();
     fireEvent.click(screen.getByRole("button", { name: /Show account/ }));
     expect(await screen.findByText("No open positions on this account.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /\b(buy|sell|place|order|modify|close position)\b/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /close all positions/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(stops|close)$/i })).toBeNull();
+  });
+});
+
+
+describe("Chart workspace: orders", () => {
+  const live = (over: Partial<Mt5Connection> = {}) => vi.mocked(api.listMt5Connections).mockResolvedValue({ items: [connection({ orders_allowed: true, orders_note: "ok", orders_enabled: true, kill_switch: false,
+    bridge_trading: { allowed: true, max_lots_per_order: "0.1", max_open_positions: 5, done: 0, refused: 0, last: "" }, ...over })] });
+
+  it("draws the stops of open positions and pending orders of this symbol on the chart, and not other symbols'", async () => {
+    vi.mocked(api.getMt5Positions).mockResolvedValue({ updated_at: null, items: [
+      { ticket: 77, symbol: SYMBOL, side: "buy", volume: "0.01", price_open: "3600.00", sl: "3590.00", tp: "3620.00", price_current: "3601.00", swap: "0", profit: "1", time_msc: 1, magic: 1, comment: "" },
+      { ticket: 99, symbol: "EURUSD.m", side: "sell", volume: "0.01", price_open: "1.08", sl: "1.09", tp: "0", price_current: "1.08", swap: "0", profit: "0", time_msc: 1, magic: 1, comment: "" },
+    ] });
+    vi.mocked(api.getMt5Orders).mockResolvedValue({ updated_at: null, items: [
+      { ticket: 88, symbol: SYMBOL, type: "buy_limit", volume: "0.02", price: "3550.00", sl: "3540.00", tp: "0", time_setup_msc: 1, expiration: 0, magic: 1, comment: "" },
+    ] });
+    mount();
+    await loaded();
+    await waitFor(() => expect(chart.priceLines.map((l) => l.key)).toEqual(expect.arrayContaining(["p77", "p77-sl", "p77-tp", "o88", "o88-sl"])));
+    const keys = chart.priceLines.map((l) => l.key);
+    expect(keys).not.toContain("p99");
+    expect(keys).not.toContain("o88-tp"); // no take profit set
+    const entry = chart.priceLines.find((l) => l.key === "p77");
+    expect(entry).toMatchObject({ price: 3600, title: "BUY 0.01" });
+    expect(chart.priceLines.find((l) => l.key === "p77-sl")).toMatchObject({ price: 3590, title: "SL 77" });
+    expect(chart.priceLines.find((l) => l.key === "o88")?.title).toBe("buy limit 0.02");
+  });
+
+  it("places an order from the ticket in the workspace with the live bid and ask, after a confirm", async () => {
+    live();
+    quoteRows = [{ symbol: SYMBOL, bid: "3665.50", ask: "3665.76", time_msc: Date.now(), digits: 2, age_ms: 100 }];
+    vi.mocked(api.createMt5Order).mockResolvedValue({
+      id: "o1", connection_id: "c1", source: "manual", action: "market", symbol: SYMBOL, side: "buy", volume: "0.01", price: null, sl: "3600.00", tp: null, deviation_points: 20,
+      position_ticket: null, order_ticket: null, comment: "AB:o1", status: "queued", reason: "", checks: [], created_at: "2026-12-02T19:30:00+00:00", sent_at: null,
+      finished_at: null, expires_at: "2026-12-02T19:30:05+00:00", took_ms: null, result: { retcode: null, message: "", order_ticket: null, deal_ticket: null, price: null, volume: null, bridge_time_msc: null },
+    });
+    mount();
+    await loaded();
+    await waitFor(() => expect(screen.getByLabelText("Live price").textContent).toContain("Ask 3665.76"));
+    fireEvent.change(screen.getByLabelText("Lots"), { target: { value: "0.01" } });
+    fireEvent.change(screen.getByLabelText("Stop loss (price)"), { target: { value: "3600.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review order" }));
+    expect(screen.getByText("65.76 USD")).toBeTruthy(); // loss at the stop: (3665.76 - 3600.00) x 1 per tick x 0.01 lots x 100 ticks
+    expect(api.createMt5Order).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send order (demo)" }));
+    await waitFor(() => expect(api.createMt5Order).toHaveBeenCalledWith("c1", { action: "market", symbol: SYMBOL, side: "buy", volume: "0.01", sl: "3600.00" }));
+    expect(await screen.findByText(/Queued: waiting for the bridge/)).toBeTruthy();
+  });
+
+  it("keeps the kill switch in view and shows it as on", async () => {
+    live({ kill_switch: true, orders_allowed: false, orders_note: "The kill switch is on." });
+    mount();
+    await loaded();
+    expect(screen.getByRole("button", { name: "KILL SWITCH ON" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Review order" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

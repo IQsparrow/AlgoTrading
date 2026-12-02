@@ -25,7 +25,11 @@ import { useDrawings } from "../useDrawings";
 import { Mt5AccountPanel } from "./Mt5AccountPanel";
 import { Mt5IndicatorManager } from "./Mt5IndicatorManager";
 import { Mt5ConnectionLine } from "./Mt5ConnectionLine";
+import { Mt5OrdersLog } from "./Mt5OrdersLog";
+import { Mt5OrderTicket } from "./Mt5OrderTicket";
+import { Mt5KillSwitch, Mt5RiskPanel } from "./Mt5RiskPanel";
 import { Mt5WatchPanel } from "./Mt5WatchPanel";
+import { FAST_POLL_MS, LIVE_POLL_MS, useMt5Live, useMt5OrdersLog, useMt5Risk } from "./useMt5Orders";
 import { useMt5Quotes } from "./useMt5Quotes";
 import { MT5_REPLAY_SPEEDS, useMt5Replay } from "./useMt5Replay";
 import { useMt5Series } from "./useMt5Series";
@@ -36,6 +40,7 @@ const PRICE_PANE_PX = 440;
 const OSCILLATOR_PX = 160;
 const BID_COLOR = "#26a69a";
 const ASK_COLOR = "#ef5350";
+const ENTRY_COLOR = "#42a5f5";
 
 /** Search the connection's symbols without leaving the chart. */
 export function SymbolSearch({ connectionId, current, onPick }: { connectionId: string; current: string; onPick: (name: string) => void }) {
@@ -183,6 +188,13 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
   const quote = quotes.rows?.find((q) => q.symbol === symbol) ?? null;
   const quoteLive = quote !== null && quote.bid !== null && quote.ask !== null && quote.time_msc !== null && quoteStatus(quote.age_ms) === "live";
 
+  // Orders: the app's own log (read every second so a status changes without a reload), the terminal's
+  // positions and pending orders, and the risk settings. Reading speeds up while an order is on its way.
+  const log = useMt5OrdersLog(connectionId);
+  const live = useMt5Live(connectionId, true, log.busy ? FAST_POLL_MS : LIVE_POLL_MS);
+  const riskState = useMt5Risk(connectionId);
+  const [ordersOpen, setOrdersOpen] = useState(false);
+
   // The forming candle comes from live quotes, for display only; a replay or a stale price clears it.
   // It restarts when the newest closed bar changes, so its open is always the bar just before it.
   const lastClosed = series.bars[series.bars.length - 1] ?? null;
@@ -244,12 +256,26 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
   const layers = useMemo(() => buildIndicatorLayers(specs, responses, shown), [specs, responses, shown]);
 
   const priceLines = useMemo<PriceLineSpec[]>(() => {
-    if (replay.active || !quoteLive || quote === null || quote.bid === null || quote.ask === null) return [];
-    return [
-      { key: "ask", price: Number(quote.ask), title: "Ask", color: ASK_COLOR },
-      { key: "bid", price: Number(quote.bid), title: "Bid", color: BID_COLOR },
-    ];
-  }, [replay.active, quoteLive, quote]);
+    if (replay.active) return [];
+    const lines: PriceLineSpec[] = [];
+    if (quoteLive && quote !== null && quote.bid !== null && quote.ask !== null) {
+      lines.push({ key: "ask", price: Number(quote.ask), title: "Ask", color: ASK_COLOR }, { key: "bid", price: Number(quote.bid), title: "Bid", color: BID_COLOR });
+    }
+    // Open positions and pending orders of this symbol, with their stops. Numbers here are for drawing only.
+    for (const p of live.positions ?? []) {
+      if (p.symbol !== symbol) continue;
+      lines.push({ key: `p${p.ticket}`, price: Number(p.price_open), title: `${p.side.toUpperCase()} ${p.volume}`, color: ENTRY_COLOR });
+      if (Number(p.sl) > 0) lines.push({ key: `p${p.ticket}-sl`, price: Number(p.sl), title: `SL ${p.ticket}`, color: ASK_COLOR });
+      if (Number(p.tp) > 0) lines.push({ key: `p${p.ticket}-tp`, price: Number(p.tp), title: `TP ${p.ticket}`, color: BID_COLOR });
+    }
+    for (const o of live.orders ?? []) {
+      if (o.symbol !== symbol) continue;
+      lines.push({ key: `o${o.ticket}`, price: Number(o.price), title: `${o.type.replace(/_/g, " ")} ${o.volume}`, color: ENTRY_COLOR });
+      if (Number(o.sl) > 0) lines.push({ key: `o${o.ticket}-sl`, price: Number(o.sl), title: `SL ${o.ticket}`, color: ASK_COLOR });
+      if (Number(o.tp) > 0) lines.push({ key: `o${o.ticket}-tp`, price: Number(o.tp), title: `TP ${o.ticket}`, color: BID_COLOR });
+    }
+    return lines;
+  }, [replay.active, quoteLive, quote, live.positions, live.orders, symbol]);
 
   const user = userId ?? "anonymous";
   const drawingsStorageKey = symbol !== "" && userId !== null ? drawingsKey(drawingScope(user, connectionId, symbol), timeframe) : null;
@@ -354,7 +380,8 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
         {!embedded && <Button variant="ghost" onClick={onBack}>Back to the app</Button>}
         <h2>{symbol === "" ? "Chart" : symbol} <span className="ui-field-hint">{timeframe}</span></h2>
         {replay.active ? <Badge variant="review">REPLAY</Badge> : <Badge variant="reviewed">LIVE</Badge>}
-        <Badge variant="paper">MT5 · READ ONLY</Badge>
+        <Badge variant="paper">{connection.is_demo === false ? "MT5 · NOT DEMO" : "MT5 · DEMO"}</Badge>
+        <Mt5KillSwitch connection={connection} onChanged={() => { void refresh(); void riskState.reload(); }} />
         <Button onClick={() => window.open(chartHref({ connection: connectionId, symbol, timeframe }), "_blank", "noopener")} disabled={symbol === ""}>Open in new tab</Button>
       </header>
       <Mt5ConnectionLine connection={connection} />
@@ -443,6 +470,9 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
         </div>
 
         <aside className="mt5-ws-side" aria-label="Chart tools">
+          <Mt5OrderTicket connection={connection} symbol={info} bid={quoteLive ? quote?.bid ?? null : null} ask={quoteLive ? quote?.ask ?? null : null}
+            watched={watched} risk={riskState.risk} log={log} onWatch={() => void toggleThisWatch()}
+            onPlaced={() => { void log.reload(); void live.reload(); }} />
           <section className="ui-card" aria-label="Indicators">
             <h3>Indicators</h3>
             <Mt5IndicatorManager specs={specs} onChange={changeIndicators} errors={indicatorErrors} />
@@ -456,7 +486,18 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
         <Button aria-expanded={layout.accountOpen} onClick={() => setLayout({ ...layout, accountOpen: !layout.accountOpen })}>
           {layout.accountOpen ? "Hide account" : "Show account (positions, orders, history)"}
         </Button>
-        {layout.accountOpen && <Mt5AccountPanel connection={connection} />}
+        {layout.accountOpen && <Mt5AccountPanel connection={connection} live={live} log={log} onOrder={() => void log.reload()} />}
+      </section>
+      <section className="mt5-ws-account">
+        <Button aria-expanded={ordersOpen} onClick={() => setOrdersOpen(!ordersOpen)}>
+          {ordersOpen ? "Hide orders and risk" : `Orders log and risk settings (${log.total})`}
+        </Button>
+        {ordersOpen && (
+          <>
+            <Mt5OrdersLog log={log} />
+            <Mt5RiskPanel connection={connection} risk={riskState.risk} error={riskState.error} save={riskState.save} />
+          </>
+        )}
       </section>
     </div>
   );

@@ -1,29 +1,5 @@
 import type { Mt5Symbol } from "../api/mt5";
-
-/** An exact fraction. Every figure here is a ratio of whole numbers, so there is no float anywhere. */
-interface Ratio {
-  n: bigint;
-  d: bigint;
-}
-
-function ratio(value: string): Ratio | null {
-  const match = /^(\d+)(?:\.(\d+))?$/.exec(value.trim());
-  if (!match) return null;
-  const fraction = match[2] ?? "";
-  return { n: BigInt(match[1] + fraction), d: 10n ** BigInt(fraction.length) };
-}
-
-const times = (a: Ratio, b: Ratio): Ratio => ({ n: a.n * b.n, d: a.d * b.d });
-const over = (a: Ratio, b: Ratio): Ratio => ({ n: a.n * b.d, d: a.d * b.n });
-const isZero = (a: Ratio): boolean => a.n === 0n;
-
-/** The value rounded half up to a fixed number of decimals. */
-function fixed(value: Ratio, decimals: number): string {
-  const scale = 10n ** BigInt(decimals);
-  const units = (value.n * scale * 2n + value.d) / (value.d * 2n);
-  const digits = units.toString().padStart(decimals + 1, "0");
-  return decimals === 0 ? digits : `${digits.slice(0, -decimals)}.${digits.slice(-decimals)}`;
-}
+import { fixed, isZero, nonNegative as ratio, over, times, type Ratio } from "./decimalQ";
 
 export interface SizeInput {
   equity: string;

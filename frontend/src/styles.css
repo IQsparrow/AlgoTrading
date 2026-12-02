@@ -2100,3 +2100,38 @@ body {
   .mt5-search { min-width: 0; flex: 1 1 100%; }
   .mt5-ws-controls .chip-row { flex-wrap: wrap; }
 }
+
+
+/* MT5 orders on a demo account (docs/29 section 12) */
+.mt5-ticket-form, .mt5-risk-form, .mt5-action { display: grid; gap: 8px; }
+.mt5-quote-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-variant-numeric: tabular-nums; }
+.mt5-stop { display: grid; gap: 4px; }
+.mt5-side-buy.active { background: var(--up, #26a69a); color: #fff; }
+.mt5-side-sell.active { background: var(--down, #ef5350); color: #fff; }
+.mt5-ticket-numbers { display: grid; gap: 4px; margin: 0; }
+.mt5-ticket-numbers > div { display: flex; justify-content: space-between; gap: 12px; }
+.mt5-ticket-numbers dt { color: var(--text-2); font-size: 12px; }
+.mt5-ticket-numbers dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+.mt5-confirm { display: grid; gap: 8px; }
+.mt5-confirm-head { margin: 0; }
+.mt5-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mt5-ticket-reason { margin: 0; }
+.mt5-order-status { border-left: 3px solid var(--border, #444); padding: 4px 8px; margin-top: 8px; }
+.mt5-order-status[data-status="done"] { border-left-color: var(--up, #26a69a); }
+.mt5-order-status[data-status="rejected"], .mt5-order-status[data-status="expired"], .mt5-order-status[data-status="cancelled"] { border-left-color: var(--down, #ef5350); }
+.mt5-order-status p { margin: 2px 0 0; }
+.mt5-kill { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.mt5-kill.on { outline: 2px solid var(--down, #ef5350); outline-offset: 2px; border-radius: 6px; padding: 2px 6px; }
+.mt5-checks summary { cursor: pointer; }
+.mt5-checks ul { margin: 6px 0; padding-left: 18px; font-size: 12px; }
+.mt5-check { display: flex; align-items: center; gap: 8px; }
+.mt5-action { border: 1px solid var(--border, #444); border-radius: 8px; padding: 8px; margin: 8px 0; }
+.mt5-action h4 { margin: 0; }
+@media (max-width: 560px) {
+  .mt5-ws-head { flex-wrap: wrap; }
+  .mt5-kill { width: 100%; }
+  .mt5-ticket-numbers > div { flex-direction: column; gap: 0; }
+  .mt5-ticket-numbers dd { text-align: left; }
+  .mt5-confirm-actions > * { flex: 1 1 100%; }
+  .mt5-row-actions { flex-wrap: wrap; white-space: normal; }
+}

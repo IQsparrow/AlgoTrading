@@ -13,9 +13,14 @@ import { EmptyState } from "../ui/EmptyState";
 import { FormField } from "../ui/FormField";
 import { SelectField } from "../ui/SelectField";
 import { Mt5AccountPanel } from "./Mt5AccountPanel";
+import { Mt5OrdersLog } from "./Mt5OrdersLog";
+import { Mt5OrderTicket } from "./Mt5OrderTicket";
+import { Mt5KillSwitch, Mt5RiskPanel } from "./Mt5RiskPanel";
 import { Mt5ConnectionLine } from "./Mt5ConnectionLine";
 import { Mt5SymbolDetails } from "./Mt5SymbolDetails";
 import { Mt5WatchPanel } from "./Mt5WatchPanel";
+import { FAST_POLL_MS, LIVE_POLL_MS, useMt5Live, useMt5OrdersLog, useMt5Risk } from "./useMt5Orders";
+import { useMt5Quotes } from "./useMt5Quotes";
 
 const PAGE = 25;
 const SEARCH_DELAY_MS = 300;
@@ -47,6 +52,8 @@ export function Mt5MarketsScreen({ userId }: { userId: string | null }) {
   const [watch, setWatch] = useState<string[]>([]);
   const [watchNote, setWatchNote] = useState("");
   const [drawer, setDrawer] = useState<Mt5Symbol | null>(null);
+  const [ticket, setTicket] = useState<Mt5Symbol | null>(null);
+  const [ordersOpen, setOrdersOpen] = useState(false);
   const inFlight = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -177,14 +184,22 @@ export function Mt5MarketsScreen({ userId }: { userId: string | null }) {
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const page = Math.floor(offset / PAGE) + 1;
 
+  // Orders: the app's log (every second), the terminal's positions, the risk settings and a price for the ticket.
+  const log = useMt5OrdersLog(id, id !== "");
+  const live = useMt5Live(id, id !== "", log.busy ? FAST_POLL_MS : LIVE_POLL_MS);
+  const riskState = useMt5Risk(id);
+  const quotes = useMt5Quotes(id, id !== "", watch.join("\n"));
+  const ticketQuote = ticket ? quotes.rows?.find((q) => q.symbol === ticket.name) ?? null : null;
+
   if (connections === null && loadError === "") return <p className="ui-field-hint" role="status">Loading connections...</p>;
   return (
     <div className="connections-page mt5-page mt5-markets">
       <div className="deployment-page-head">
         <div>
-          <h2>Markets <Badge variant="paper">MT5 · READ ONLY</Badge></h2>
-          <p className="ui-field-hint">The symbols of your broker account, with their real settings and live prices. Nothing here can place an order.</p>
+          <h2>Markets <Badge variant="paper">{connection?.is_demo === false ? "MT5 · NOT DEMO" : "MT5 · DEMO"}</Badge></h2>
+          <p className="ui-field-hint">The symbols of your broker account, with their real settings and live prices. Orders go to a demo account only, after the app's risk checks.</p>
         </div>
+        {connection && <Mt5KillSwitch connection={connection} onChanged={() => { void refresh(); void riskState.reload(); }} />}
       </div>
 
       {loadError !== "" && <Banner tone="danger" text={loadError} action={{ label: "Retry", onClick: () => void refresh() }} />}
@@ -234,6 +249,7 @@ export function Mt5MarketsScreen({ userId }: { userId: string | null }) {
                     key: "actions", label: "",
                     render: (s) => (
                       <span className="mt5-row-actions">
+                        <Button variant="ghost" onClick={() => setTicket(s)} aria-label={`Trade ${s.name}`}>Trade</Button>
                         <Button variant="ghost" onClick={() => void showDetails(s.name)} aria-label={`Details of ${s.name}`}>Details</Button>
                         <Button variant="ghost" onClick={() => openChart(route(s.name), true)} aria-label={`Open ${s.name} in a new tab`}>New tab</Button>
                       </span>
@@ -247,12 +263,32 @@ export function Mt5MarketsScreen({ userId }: { userId: string | null }) {
               </div>
             </section>
 
-            <Mt5WatchPanel connectionId={connection.id} watch={watch} onRemove={(n) => void star(n)} onOpen={(n) => openChart(route(n), false)} />
+            <Mt5WatchPanel connectionId={connection.id} watch={watch} quotes={quotes} onRemove={(n) => void star(n)} onOpen={(n) => openChart(route(n), false)} />
           </div>
 
-          <Mt5AccountPanel connection={connection} />
+          <Mt5AccountPanel connection={connection} live={live} log={log} onOrder={() => void log.reload()} />
+
+          <section className="mt5-ws-account">
+            <Button aria-expanded={ordersOpen} onClick={() => setOrdersOpen(!ordersOpen)}>
+              {ordersOpen ? "Hide orders and risk" : `Orders log and risk settings (${log.total})`}
+            </Button>
+            {ordersOpen && (
+              <>
+                <Mt5OrdersLog log={log} />
+                <Mt5RiskPanel connection={connection} risk={riskState.risk} error={riskState.error} save={riskState.save} />
+              </>
+            )}
+          </section>
         </>
       )}
+
+      <Drawer open={ticket !== null} title={ticket ? `Trade ${ticket.name}` : "Trade"} onClose={() => setTicket(null)}>
+        {ticket && connection && (
+          <Mt5OrderTicket connection={connection} symbol={ticket} bid={ticketQuote?.bid ?? null} ask={ticketQuote?.ask ?? null}
+            watched={watch.includes(ticket.name)} risk={riskState.risk} log={log} onWatch={() => void star(ticket.name)}
+            onPlaced={() => { void log.reload(); void live.reload(); }} />
+        )}
+      </Drawer>
 
       <Drawer open={drawer !== null} title={drawer ? `${drawer.name} settings` : "Symbol"} onClose={() => setDrawer(null)}>
         {drawer && <Mt5SymbolDetails symbol={drawer} />}
