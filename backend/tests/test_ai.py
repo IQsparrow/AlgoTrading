@@ -29,6 +29,7 @@ from app.brokers.contract import FieldSpec, missing_required
 from app.core.security import create_access_token
 from app.db.models import AICall, AIConnection, BacktestRun, User
 from app.indicators.registry import DEFAULTS
+from app.strategies.dsl import INDICATOR_OUTPUTS
 from app.strategies.templates import list_templates
 from app.strategies.validator import validate_dsl
 
@@ -301,8 +302,11 @@ def test_extract_handles_fences_and_missing_blocks():
 
 def test_the_prompt_reference_covers_every_indicator_and_every_template_validates():
     reference = dsl_reference()
-    for name in DEFAULTS:
+    for name in INDICATOR_OUTPUTS:
         assert f"- {name}:" in reference
+    # Chart-only indicators are not part of the strategy rules, so the AI is not told to use them.
+    for name in set(DEFAULTS) - set(INDICATOR_OUTPUTS):
+        assert f"- {name}:" not in reference
     prompt = system_prompt()
     for template in list_templates():
         assert validate_dsl(template["dsl_json"]).valid

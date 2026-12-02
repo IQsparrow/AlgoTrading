@@ -40,10 +40,12 @@ _FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
 
 def dsl_reference() -> str:
     """The format description, built from the code's own constants so it cannot drift."""
+    # Strategy rules know only the indicators in INDICATOR_OUTPUTS; chart-only ones are left out.
     indicators = "\n".join(
         f"  - {name}: params {json.dumps(params) if params else '{} (none)'}; "
         f"outputs {', '.join(INDICATOR_OUTPUTS[name])}"
         for name, params in DEFAULTS.items()
+        if name in INDICATOR_OUTPUTS
     )
     return f"""Top-level keys (no others are accepted):
 - dsl_schema_version: "1.0" long-only; "1.1" when short_entry/short_exit are used; "1.2" when
