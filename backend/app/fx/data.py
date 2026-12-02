@@ -23,6 +23,7 @@ from app.data.types import FetchResult, RawBar
 from app.fx import FX_EXCHANGE
 from app.fx import sessions as fx_sessions
 from app.fx.pairs import DEFAULT_PAIRS, PairSpec
+from app.mt5 import MT5_SOURCE
 
 SYNTHETIC_SOURCE = "fx_synthetic"
 CSV_SOURCE = "fx_csv"
@@ -48,6 +49,11 @@ SEED_LEVELS: dict[str, Decimal] = {
 
 def fx_refusal(instrument: Any, adapter_name: str) -> str | None:
     """Reason this adapter may not write to this instrument, or None when allowed."""
+    if instrument.data_source == MT5_SOURCE and adapter_name != MT5_SOURCE:
+        return (
+            f"{instrument.symbol} holds broker (MT5) bars; only the MT5 bridge writes to it "
+            "(sources are not mixed in one series)"
+        )
     is_pair = instrument.exchange == FX_EXCHANGE
     if is_pair != (adapter_name in FX_SOURCES):
         if is_pair:

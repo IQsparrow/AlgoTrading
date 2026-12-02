@@ -18,6 +18,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
@@ -646,3 +647,120 @@ class Mt5Connection(UUIDMixin, TimestampMixin, Base):
     account_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     terminal_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     quote_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # Step 1 (docs/29 section 10). Latest snapshots, replaced on each check-in; times are UTC.
+    quotes_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    positions_json: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True)
+    orders_json: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True)
+    snapshot_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    server_utc_offset_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    symbols_count: Mapped[int] = mapped_column(Integer, default=0)  # active symbols
+    watch_count: Mapped[int] = mapped_column(Integer, default=0)
+    symbols_synced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    symbols_asked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    symbols_stamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    symbols_next_chunk: Mapped[int] = mapped_column(Integer, default=0)
+    deals_asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+PRICE = Numeric(28, 10)  # broker prices and symbol settings: more places than money needs
+MT5_HISTORY_STATUSES = ("queued", "running", "done", "failed", "expired")
+
+
+class Mt5Symbol(UUIDMixin, Base):
+    """One tradable symbol of a connection's broker, exactly as the broker names it. `base_name`
+    is the name cut at the first character that is not a letter or digit, upper-cased."""
+
+    __tablename__ = "mt5_symbols"
+    __table_args__ = (
+        UniqueConstraint("connection_id", "name", name="uq_mt5_symbols_name"),
+        Index("ix_mt5_symbols_base", "connection_id", "base_name"),
+    )
+    connection_id: Mapped[str] = mapped_column(ForeignKey("mt5_connections.id"))
+    name: Mapped[str] = mapped_column(String(64))
+    base_name: Mapped[str] = mapped_column(String(64))
+    path: Mapped[str] = mapped_column(String(200), default="")
+    description: Mapped[str] = mapped_column(String(200), default="")
+    digits: Mapped[int] = mapped_column(Integer)
+    point: Mapped[Decimal] = mapped_column(PRICE)
+    contract_size: Mapped[Decimal] = mapped_column(PRICE)
+    tick_size: Mapped[Decimal] = mapped_column(PRICE)
+    tick_value: Mapped[Decimal] = mapped_column(PRICE)
+    volume_min: Mapped[Decimal] = mapped_column(PRICE)
+    volume_max: Mapped[Decimal] = mapped_column(PRICE)
+    volume_step: Mapped[Decimal] = mapped_column(PRICE)
+    currency_base: Mapped[str] = mapped_column(String(16), default="")
+    currency_profit: Mapped[str] = mapped_column(String(16), default="")
+    currency_margin: Mapped[str] = mapped_column(String(16), default="")
+    trade_mode: Mapped[int] = mapped_column(Integer)  # MT5 enum value
+    calc_mode: Mapped[int] = mapped_column(Integer)  # MT5 enum value
+    swap_mode: Mapped[int] = mapped_column(Integer)  # MT5 enum value
+    swap_long: Mapped[Decimal] = mapped_column(PRICE)
+    swap_short: Mapped[Decimal] = mapped_column(PRICE)
+    stops_level: Mapped[int] = mapped_column(Integer)
+    sessions_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Mt5Watch(UUIDMixin, Base):
+    """A symbol whose quotes the bridge reports. At most 30 per connection."""
+
+    __tablename__ = "mt5_watch"
+    __table_args__ = (UniqueConstraint("connection_id", "symbol", name="uq_mt5_watch_symbol"),)
+    connection_id: Mapped[str] = mapped_column(ForeignKey("mt5_connections.id"))
+    symbol: Mapped[str] = mapped_column(String(64))
+    position: Mapped[int] = mapped_column(Integer)
+
+
+class Mt5Deal(UUIDMixin, Base):
+    """One entry of the account's history. Written once per ticket and never changed."""
+
+    __tablename__ = "mt5_deals"
+    __table_args__ = (
+        UniqueConstraint("connection_id", "ticket", name="uq_mt5_deals_ticket"),
+        Index("ix_mt5_deals_time", "connection_id", "time_msc"),
+    )
+    connection_id: Mapped[str] = mapped_column(ForeignKey("mt5_connections.id"))
+    ticket: Mapped[int] = mapped_column(BigInteger)
+    order_ticket: Mapped[int] = mapped_column(BigInteger)
+    position_id: Mapped[int] = mapped_column(BigInteger)
+    symbol: Mapped[str] = mapped_column(String(64), default="")
+    type: Mapped[str] = mapped_column(String(16))
+    entry: Mapped[str] = mapped_column(String(8))
+    volume: Mapped[Decimal] = mapped_column(VOLUME)
+    price: Mapped[Decimal] = mapped_column(PRICE)
+    commission: Mapped[Decimal] = mapped_column(MONEY)
+    swap: Mapped[Decimal] = mapped_column(MONEY)
+    profit: Mapped[Decimal] = mapped_column(MONEY)
+    time_msc: Mapped[int] = mapped_column(BigInteger)  # UTC
+    magic: Mapped[int] = mapped_column(BigInteger, default=0)
+    comment: Mapped[str] = mapped_column(String(80), default="")
+
+
+class Mt5HistoryRequest(UUIDMixin, Base):
+    """A request for the closed bars of one symbol and timeframe, carried out by the bridge."""
+
+    __tablename__ = "mt5_history_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'done', 'failed', 'expired')",
+            name="ck_mt5_history_status",
+        ),
+        Index("ix_mt5_history_connection", "connection_id", "created_at"),
+    )
+    connection_id: Mapped[str] = mapped_column(ForeignKey("mt5_connections.id"))
+    symbol: Mapped[str] = mapped_column(String(64))
+    timeframe: Mapped[str] = mapped_column(String(3))  # M1 M5 M15 M30 H1 H4 D1
+    from_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    to_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(10), default="queued")
+    chunks_received: Mapped[int] = mapped_column(Integer, default=0)
+    bars_received: Mapped[int] = mapped_column(Integer, default=0)
+    bars_stored: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

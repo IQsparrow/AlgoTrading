@@ -1,8 +1,8 @@
-"""MT5 connections and the bridge check-in (docs/29 step 0).
+"""MT5 connections and the bridge check-in (docs/29 steps 0 and 1).
 
-Step 0 proves the connection: the bridge reports account facts and one price about once a
-second, and the app shows them. No order is ever queued here. Later steps add to this module;
-the demo-only rule (docs/29 section 2, rule 1) is stated in `orders_allowed` from the start.
+The bridge reports account facts, prices, positions and pending orders about twice a second,
+and the app shows them. This step only reads: no order is ever queued, and `orders_allowed`
+(docs/29 section 2, rule 1) stays false.
 """
 
 from __future__ import annotations
@@ -10,23 +10,30 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import datetime, timedelta
-from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, NotFoundError, ValidationError
 from app.core.time import as_utc, now_utc
-from app.db.models import Mt5Connection, User
+from app.db.models import (
+    Mt5Connection,
+    Mt5Deal,
+    Mt5HistoryRequest,
+    Mt5Symbol,
+    Mt5Watch,
+    User,
+)
+from app.mt5 import account_data, clean, history, symbols
 
 ONLINE_WITHIN = timedelta(seconds=10)
 MIN_INTERVAL = timedelta(milliseconds=150)  # a bridge calling faster than this is refused
 MAX_CONNECTIONS = 5
-MAX_TEXT = 80
 TRADE_MODES = ("demo", "contest", "real")
 DEMO = "demo"
-ORDERS_NOTE = "Step 0 only proves the connection. No order can be sent yet (docs/29)."
+MAX_OFFSET_SECONDS = 14 * 3600
+ORDERS_NOTE = "This step only reads from the account. No order can be sent (docs/29)."
 REAL_NOTE = (
     "This is not a demo account. Orders will never be sent to it from this app "
     "until the owner changes that rule in docs/29."
@@ -106,31 +113,15 @@ def rotate_token(db: Session, user: User, connection_id: str) -> str:
 
 
 def delete_connection(db: Session, user: User, connection_id: str) -> None:
-    db.delete(get_connection(db, user, connection_id))
+    row = get_connection(db, user, connection_id)
+    history.clear_series(db, row)
+    for model in (Mt5Symbol, Mt5Watch, Mt5Deal, Mt5HistoryRequest):
+        db.execute(delete(model).where(model.connection_id == row.id))
+    db.delete(row)
     db.commit()
 
 
 # ------------------------------------------------------------------ what the bridge reports
-
-
-def _text(value: Any, name: str) -> str:
-    """Outside text: kept as plain text, cut to a safe length, control characters removed."""
-    if not isinstance(value, str):
-        raise ValidationError(f"{name} must be text")
-    return "".join(ch for ch in value if ch.isprintable())[:MAX_TEXT].strip()
-
-
-def _amount(value: Any, name: str) -> str:
-    """Money and prices arrive as decimal strings, never floats."""
-    if not isinstance(value, str):
-        raise ValidationError(f"{name} must be a decimal string, not a number")
-    try:
-        number = Decimal(value)
-    except InvalidOperation:
-        raise ValidationError(f"{name} is not a number") from None
-    if not number.is_finite() or len(value) > 32:
-        raise ValidationError(f"{name} is not a number")
-    return format(number, "f")
 
 
 def clean_account(raw: dict[str, Any]) -> dict[str, Any]:
@@ -140,21 +131,21 @@ def clean_account(raw: dict[str, Any]) -> dict[str, Any]:
     leverage = raw.get("leverage")
     if isinstance(leverage, bool) or not isinstance(leverage, int) or not 1 <= leverage <= 10000:
         raise ValidationError("account.leverage must be a whole number")
-    currency = _text(raw.get("currency"), "account.currency").upper()
+    currency = clean.text(raw.get("currency"), "account.currency").upper()
     if not (len(currency) == 3 and currency.isalpha()):
         raise ValidationError("account.currency must be a 3-letter code")
-    login = _text(raw.get("login"), "account.login")
+    login = clean.text(raw.get("login"), "account.login")
     if not login.isdigit():
         raise ValidationError("account.login must be digits")
     return {
         "login": login,
-        "server": _text(raw.get("server"), "account.server"),
-        "name": _text(raw.get("name", ""), "account.name"),
+        "server": clean.text(raw.get("server"), "account.server"),
+        "name": clean.text(raw.get("name", ""), "account.name"),
         "currency": currency,
         "trade_mode": mode,
         "leverage": leverage,
-        "balance": _amount(raw.get("balance"), "account.balance"),
-        "equity": _amount(raw.get("equity"), "account.equity"),
+        "balance": clean.amount(raw.get("balance"), "account.balance"),
+        "equity": clean.amount(raw.get("equity"), "account.equity"),
     }
 
 
@@ -169,24 +160,42 @@ def clean_terminal(raw: dict[str, Any]) -> dict[str, Any]:
         "build": build,
         "connected": raw["connected"],
         "trade_allowed": raw["trade_allowed"],
-        "company": _text(raw.get("company", ""), "terminal.company"),
+        "company": clean.text(raw.get("company", ""), "terminal.company"),
     }
 
 
-def clean_quote(raw: dict[str, Any]) -> dict[str, Any]:
-    digits = raw.get("digits")
-    if isinstance(digits, bool) or not isinstance(digits, int) or not 0 <= digits <= 8:
-        raise ValidationError("quote.digits must be a whole number from 0 to 8")
-    time_msc = raw.get("time_msc")
-    if isinstance(time_msc, bool) or not isinstance(time_msc, int) or time_msc < 0:
-        raise ValidationError("quote.time_msc must be a whole number")
-    symbol = _text(raw.get("symbol"), "quote.symbol")
-    if not symbol:
-        raise ValidationError("quote.symbol is required")
-    bid, ask = _amount(raw.get("bid"), "quote.bid"), _amount(raw.get("ask"), "quote.ask")
-    if Decimal(bid) <= 0 or Decimal(ask) < Decimal(bid):
-        raise ValidationError("quote must have a positive bid and an ask at or above it")
-    return {"symbol": symbol, "bid": bid, "ask": ask, "time_msc": time_msc, "digits": digits}
+def _account_changed(old: dict[str, Any] | None, new: dict[str, Any]) -> bool:
+    return old is not None and (old.get("login"), old.get("server")) != (
+        new["login"],
+        new["server"],
+    )
+
+
+def _reset_for_new_account(db: Session, row: Mt5Connection, now: datetime) -> None:
+    """The connection now reports another account. What was stored for the old one (its
+    symbols, deals, bars and open requests) says nothing about the new one, and bars of two
+    brokers are never kept in one series."""
+    symbols.mark_all_inactive(db, row)
+    account_data.clear_deals(db, row)
+    history.clear_series(db, row)
+    for request in db.scalars(
+        select(Mt5HistoryRequest).where(
+            Mt5HistoryRequest.connection_id == row.id,
+            Mt5HistoryRequest.status.in_(history.ACTIVE),
+        )
+    ):
+        request.status = "expired"
+        request.error = "the account changed"
+        request.updated_at = now
+    row.quotes_json = row.positions_json = row.orders_json = None
+
+
+def bridge_row(db: Session, token: str) -> Mt5Connection:
+    """The connection a pairing token belongs to, or 401 without saying why."""
+    row = db.scalar(select(Mt5Connection).where(Mt5Connection.token_hash == hash_token(token)))
+    if row is None:
+        raise BridgeUnknown("unknown bridge")
+    return row
 
 
 def check_in(
@@ -197,22 +206,62 @@ def check_in(
     terminal: dict[str, Any],
     account: dict[str, Any],
     quote: dict[str, Any] | None,
+    server_utc_offset_seconds: int | None = None,
+    quotes: list[Any] | None = None,
+    positions: list[Any] | None = None,
+    orders: list[Any] | None = None,
     now: datetime | None = None,
 ) -> Mt5Connection:
-    """Store what the bridge reports. Nothing is taken on trust: every field is checked."""
+    """Store what the bridge reports. Nothing is taken on trust: every field is checked before
+    anything is stored, so a refused report changes nothing."""
     moment = now or now_utc()
-    row = db.scalar(select(Mt5Connection).where(Mt5Connection.token_hash == hash_token(token)))
-    if row is None:
-        raise BridgeUnknown("unknown bridge")
+    row = bridge_row(db, token)
     if row.last_seen_at is not None and moment - as_utc(row.last_seen_at) < MIN_INTERVAL:
         raise BridgeTooFast("the bridge is calling too often")
-    row.account_json = clean_account(account)
-    row.terminal_json = clean_terminal(terminal)
-    row.quote_json = None if quote is None else clean_quote(quote)
-    row.bridge_version = _text(bridge_version, "bridge_version")[:16]
+    new_account = clean_account(account)
+    new_terminal = clean_terminal(terminal)
+    new_quote = None if quote is None else clean.clean_quote(quote)
+    version = clean.text(bridge_version, "bridge_version")[:16]
+    offset = (
+        None
+        if server_utc_offset_seconds is None
+        else clean.whole(
+            server_utc_offset_seconds,
+            "server_utc_offset_seconds",
+            -MAX_OFFSET_SECONDS,
+            MAX_OFFSET_SECONDS,
+        )
+    )
+    snapshots = account_data.check_snapshots(quotes, positions, orders)
+
+    if _account_changed(row.account_json, new_account):
+        _reset_for_new_account(db, row, moment)
+    row.account_json = new_account
+    row.terminal_json = new_terminal
+    row.quote_json = new_quote
+    row.bridge_version = version
+    if offset is not None:
+        row.server_utc_offset_seconds = offset
+    account_data.store_snapshots(db, row, snapshots, moment)
     row.last_seen_at = moment
     db.commit()
     return row
+
+
+def want(db: Session, row: Mt5Connection, now: datetime) -> dict[str, Any]:
+    """What the reply asks of the bridge next: the symbol list, the symbols to watch, at most
+    one history request, and from when to send deals."""
+    ask_symbols = symbols.wants_symbols(row, now)
+    if ask_symbols:
+        row.symbols_asked_at = now
+    answer = {
+        "symbols": ask_symbols,
+        "watch": symbols.watch_names(db, row),
+        "history": history.hand_out(db, row, now),
+        "deals_from_msc": account_data.deals_from_msc(db, row, now),
+    }
+    db.commit()
+    return answer
 
 
 def state_of(row: Mt5Connection, now: datetime | None = None) -> str:
@@ -241,6 +290,12 @@ def to_public(row: Mt5Connection, now: datetime | None = None) -> dict[str, Any]
         "account": row.account_json,
         "terminal": row.terminal_json,
         "quote": row.quote_json,
+        "server_utc_offset_seconds": row.server_utc_offset_seconds,
+        "symbols_count": row.symbols_count,
+        "symbols_synced_at": None
+        if row.symbols_synced_at is None
+        else as_utc(row.symbols_synced_at).isoformat(),
+        "watch_count": row.watch_count,
         "orders_allowed": False,
         "orders_note": REAL_NOTE if demo is False else ORDERS_NOTE,
         "created_at": as_utc(row.created_at).isoformat(),

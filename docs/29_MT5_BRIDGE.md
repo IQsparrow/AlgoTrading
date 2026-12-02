@@ -59,6 +59,10 @@ MT5 terminal (Windows PC now, a VPS later)            This app (the Mac now, a s
   untrusted network) and restart the stack. See section 8.
 - Across the public internet the address must be HTTPS. On a private network plain HTTP is
   acceptable because the network encrypts the traffic.
+- **Same machine (verified 2026-12-03):** when MT5 and the backend run on one Windows PC, the
+  bridge calls `http://127.0.0.1:8000`. The backend keeps its default bind address, nothing
+  leaves the PC, and plain HTTP is fine. This is the setup used for steps 0 and 1 on the owner's
+  PC.
 - In MT5: Tools → Options → Expert Advisors → "Allow WebRequest for listed URL" → add the
   backend's address. The bridge shows a clear message when this step is missing.
 
@@ -66,8 +70,8 @@ MT5 terminal (Windows PC now, a VPS later)            This app (the Mac now, a s
 
 | Step | What it adds | Done when |
 |---|---|---|
-| **0. Connection test** | Pairing, a check-in call carrying account facts and one price, a status view | The owner's terminal shows "connected" and the app shows the demo account |
-| **1. Read-only** | Symbol list with each symbol's real settings (digits, contract size, tick value, lot limits, trading hours, swap), live quotes for watched symbols, price-history download into the candle store, positions, orders, account history | The Forex screens run on the broker's symbols and real prices |
+| **0. Connection test** | Pairing, a check-in call carrying account facts and one price, a status view | The owner's terminal shows "connected" and the app shows the demo account. **Verified 2026-12-03** on a JustMarkets demo account (check-ins about 15 ms) |
+| **1. Read-only** | Symbol list with each symbol's real settings (digits, contract size, tick value, lot limits, trading hours, swap), live quotes for watched symbols, price-history download into the candle store, positions, orders, account history | The Forex screens run on the broker's symbols and real prices. **Backend and bridge built (section 10); checked on the demo terminal 2026-12-03; the Forex screens still use the built-in pairs (frontend task not started)** |
 | **2. Trading by hand (demo)** | Order ticket: market, limit and stop orders, stop loss and take profit, modify, partial close, close all; rules 1–4 and 7 of section 2 | An order placed in the app appears in MT5 and its result returns to the app |
 | **3. Bots (demo)** | Strategy rules on live bars, and Telegram or webhook signals, sending orders through the same path | A deployment on an MT5 symbol trades on the demo account |
 | **4. Tools** | Risk-based sizing from the stop, trade manager (breakeven, trailing, profit in steps), price-level rules, bracket orders, journal across brokers | Agreed one by one with the owner |
@@ -78,8 +82,8 @@ Each step is useful alone and is verified on the owner's demo account before the
 
 The bridge is MQL5 code. It cannot be compiled or run in this repository's test setup. The
 backend is tested with a stand-in bridge (`backend/tests/mt5_fake_bridge.py`) that makes the same
-calls. The real bridge is compiled by the owner in MetaEditor and checked on a demo account; each
-step in section 4 lists what to look for.
+calls. The real bridge is compiled in MetaEditor (the log must show 0 errors and 0 warnings) and
+checked on a demo account; each step in section 4 lists what to look for.
 
 ## 6. Step 0 contract
 
@@ -137,11 +141,123 @@ old. `orders_allowed` is always false in step 0.
 6. The chart corner shows "AlgoBridge: connected". The app's connection shows `online`, the demo
    account and a moving price.
 
+**Same machine (backend and MT5 on one Windows PC):** skip step 2, leave `BACKEND_BIND_ADDR`
+unset, and use the address `http://127.0.0.1:8000` in step 4 and in the bridge input
+`InpServerUrl` (the default since version 0.2.0). Start the backend as usual and compile the
+bridge in MetaEditor; the compiled `AlgoBridge.ex5` is not committed.
+
 ## 9. Open points
 
-- Whether WebRequest calls of about one per second are fast enough for the order path, or
-  whether step 2 needs a socket. Decide from step 0 measurements.
-- Symbol naming differs per broker (suffixes on names such as EURUSD). Step 1 stores the
-  broker's exact name and a cleaned base name beside it.
+- ~~Whether WebRequest calls of about one per second are fast enough for the order path, or
+  whether step 2 needs a socket.~~ **Decided (2026-12-03):** measured on the owner's PC, a
+  check-in over WebRequest takes about 15 ms. Step 2 uses WebRequest, polled every 500 ms
+  (the step 1 default); no socket is needed. Re-measure if the app moves to a remote server.
+- ~~Symbol naming differs per broker.~~ Done in step 1: the broker's exact name is stored, and
+  `base_name` (cut at the first character that is not a letter or digit, upper-cased) beside it.
+- **Daylight saving and old bars (open).** The bridge turns broker server time into UTC with the
+  offset it has now (`server_utc_offset_seconds`). Bars from before a daylight-saving change on
+  the broker's server were made under the other offset, so old bars can be shifted by one hour
+  in UTC. Recent bars are right. Fix later, for example by loading history in ranges and applying
+  the offset of each range, or by using the broker's own offset table.
 - Legal position for real-money trading with overseas brokers from India: the owner must check
   it before rule 1 of section 2 is ever changed. Demo accounts are not affected.
+
+## 10. Step 1 contract: read-only broker data (D113)
+
+Everything is read-only: no order is queued, `orders_allowed` stays `false`, and the reply's
+`orders` list stays empty. Money, prices and volumes are **strings** in JSON and Decimal in
+Python. Times are UTC. Text from the terminal is stored as plain text, length-limited, and never
+used to build queries or commands. The token is in the request body and never in a log. Bridge
+version: 0.2.0, default interval 500 ms.
+
+### 10.1 Bridge calls (token in the body; `401` unknown token, `422` bad body, `429` too often)
+
+**`POST /api/v1/mt5/bridge/check-in`** (extends section 6). The body adds:
+- `server_utc_offset_seconds`: broker server time minus UTC (whole number, within 14 hours).
+- `quotes`: `[{symbol,bid,ask,time_msc,digits}]` for the watched symbols, at most 30. `time_msc` is UTC.
+- `positions`: `[{ticket,symbol,side,volume,price_open,sl,tp,price_current,swap,profit,time_msc,magic,comment}]`
+  with `side` `buy` or `sell`.
+- `orders`: pending orders `[{ticket,symbol,type,volume,price,sl,tp,time_setup_msc,expiration,magic,comment}]`
+  with `type` one of `buy_limit sell_limit buy_stop sell_stop buy_stop_limit sell_stop_limit`;
+  `expiration` is UTC milliseconds, 0 for none.
+
+`quotes`, `positions` and `orders` are full snapshots: what is not in the body is closed or
+removed. A part left out of the body (an older bridge) changes nothing. One bad field refuses the
+whole call and nothing is stored. The reply adds:
+```json
+"want": {"symbols": true,
+         "watch": ["XAUUSD.m", "EURUSD.m"],
+         "history": [{"request_id": "…", "symbol": "XAUUSD.m", "timeframe": "M5", "from": 1795000000, "to": 1795600000}],
+         "deals_from_msc": 0}
+```
+- `symbols`: send the symbol list now. Asked on first connect, when the account (login or server)
+  changes, and once a day; an unanswered ask is repeated after 20 seconds.
+- `watch`: the symbols whose quotes to send (and to `SymbolSelect`).
+- `history`: at most one request at a time; it becomes `running` when handed out. `from` and `to`
+  are UTC epoch seconds.
+- `deals_from_msc`: send account history from this UTC time (0 = all), or `null` (asked within
+  the last 10 seconds). Re-sending a deal is harmless.
+
+**`POST /api/v1/mt5/bridge/symbols`**: `{token, chunk, chunks, symbols:[…]}`, at most 200 symbols a
+chunk, chunks in order from 0 (at most 100 chunks). Each symbol:
+`{name,path,description,digits,point,contract_size,tick_size,tick_value,volume_min,volume_max,volume_step,currency_base,currency_profit,currency_margin,trade_mode,calc_mode,swap_mode,swap_long,swap_short,stops_level,sessions}`
+where `sessions` is `{mon..sun:[["HH:MM","HH:MM"]]}` (UTC, `24:00` allowed as an end). A symbol
+missing from a complete set is marked inactive, never deleted. A set that is not complete changes
+no symbol's state. Reply: `{ok, stored, complete}`.
+
+**`POST /api/v1/mt5/bridge/history`**: `{token, request_id, chunk, done, bars:[{time,open,high,low,close,tick_volume,spread}]}`,
+at most 1000 bars a chunk. `time` is the bar's opening time in UTC epoch seconds; `spread` is in
+points. Timeframes: `M1 M5 M15 M30 H1 H4 D1`. Only fully closed bars are sent: a bar still forming,
+or one outside the requested range, fails the request and nothing from its chunk is stored. Chunks
+arrive in order from 0; a repeated chunk is ignored. Reply: `{ok, stored, received, status}`.
+
+**`POST /api/v1/mt5/bridge/deals`**: `{token, deals:[{ticket,order,position_id,symbol,type,entry,volume,price,commission,swap,profit,time_msc,magic,comment}]}`,
+at most 500 deals. Idempotent on `ticket`: a stored deal is never changed. `type` is a deal type
+(`buy sell balance credit …`), `entry` is `in out inout out_by`. Reply: `{ok, received, stored}`.
+
+### 10.2 Storage (migration `0020_mt5_readonly`)
+
+- `mt5_symbols`: per connection, the broker's exact `name`, `base_name` (the name cut at the
+  first character that is not a letter or digit, upper-cased: `XAUUSD.m` → `XAUUSD`; a leading
+  mark is skipped: `#US500` → `US500`), every setting above, `active`, `updated_at`.
+- `mt5_watch`: per connection, at most 30 symbols, in order.
+- Latest quotes, positions and pending orders are kept on the connection and replaced on each
+  check-in. `mt5_deals`: unique on (connection, ticket).
+- `mt5_history_requests`: status `queued | running | done | failed | expired`, chunk and bar
+  counts, error text. A request not finished within 5 minutes of being made becomes `expired`.
+- Bars go into the Forex candle store (docs/17). MT5 bars are **bid** prices, so the stored mid is
+  `bid + spread * point / 2` (Decimal, 6 places, half up) and the stored spread is
+  `spread * point`. Source `fx_mt5`. One instrument row per connection and symbol (exchange
+  `MT5`, `instrument_token` = the connection id) keeps two connections apart; it is hidden from
+  `/instruments`, never gets synthetic history, and no other source may write to it. Timeframes
+  map `M1 M5 M15 M30 H1 H4 D1` to `1m 5m 15m 30m 60m 240m 1d`. Loading a range again adds only
+  the missing bars and never changes a stored one. Daily bars open at the broker's server
+  midnight (22:00 or 21:00 UTC). If the connection reports another account, its symbols are marked
+  inactive and its deals, bars and open requests are cleared. Deleting a connection removes
+  everything it stored.
+
+### 10.3 App routes (login needed, own data only; another user's connection is `404`)
+
+Base `/api/v1/mt5/connections/{id}`. Errors use the project's error shape.
+
+| Method and path | Returns |
+|---|---|
+| `GET /symbols?search=&group=&active=&limit=&offset=` | `{items,total}`; `search` matches name, base name or description; `group` is the first part of the symbol's path |
+| `GET /symbols/{name}` | one symbol with all settings and `sessions` |
+| `GET /watch`, `PUT /watch {symbols:[…]}` | `{symbols,max}`; at most 30, each must exist and be active |
+| `GET /quotes` | `{items:[{symbol,bid,ask,time_msc,digits,age_ms}]}` for the watched symbols; nulls before the first price |
+| `GET /positions`, `GET /orders` | `{items,updated_at}` |
+| `GET /deals?from=&to=&limit=&offset=` | `{items,total}`, newest first |
+| `POST /history-requests {symbol,timeframe,from,to}` | `201` the request. `422` over 200,000 bars, an unknown symbol or a time without a zone; `409 MT5_HISTORY_BUSY` while another is queued or running |
+| `GET /history-requests` | `{items}`, newest first |
+| `GET /candles?symbol=&timeframe=&from=&to=&limit=` | `{symbol,timeframe,source:"fx_mt5",price:"mid",items:[{time,open,high,low,close,volume,spread}]}`; `volume` is the tick count |
+
+The connection object (section 6) adds `symbols_count` (active symbols), `symbols_synced_at`,
+`watch_count` and `server_utc_offset_seconds`.
+
+### 10.4 Checked on the owner's demo terminal (2026-12-03)
+
+JustMarkets-Demo6: 298 symbols synced (suffix `.m`), quotes for three watched symbols
+arrive within about a second, one week of M5 and one year of D1 for `XAUUSD.m` loaded in about
+2 and 3 seconds, a D1 bar compared by hand with the terminal's Data Window matched to the
+cent (mid = bid + 0.13). Positions and orders were empty on the account, as in the terminal.
