@@ -16,6 +16,8 @@ CHECK_IN = f"{BRIDGE}/check-in"
 SYMBOLS = f"{BRIDGE}/symbols"
 HISTORY = f"{BRIDGE}/history"
 DEALS = f"{BRIDGE}/deals"
+RESULTS = f"{BRIDGE}/order-results"
+MAGIC = 20261203
 
 TIMEFRAME_SECONDS = {
     "M1": 60,
@@ -174,6 +176,16 @@ class FakeBridge:
         self.deals: list[dict[str, Any]] = []
         self.bars_now = int(datetime.now(UTC).timestamp())
         self.sent_history: list[dict[str, Any]] = []
+        # Step 2: what the real bridge keeps for trading: its inputs, counters and carried-out ids.
+        self.trading_allowed = True
+        self.max_lots = Decimal("0.10")
+        self.max_positions = 5
+        self.done_ids: set[str] = set()
+        self.next_ticket = 9000
+        self.done = 0
+        self.refused = 0
+        self.last = ""
+        self.results: list[dict[str, Any]] = []
 
     # ---------------------------------------------------------------- check-in
 
@@ -192,7 +204,7 @@ class FakeBridge:
     def body(self, **over: Any) -> dict[str, Any]:
         body: dict[str, Any] = {
             "token": self.token,
-            "bridge_version": "0.2.0",
+            "bridge_version": "0.3.0",
             "server_utc_offset_seconds": self.offset,
             "terminal": {
                 "build": 4755,
@@ -221,6 +233,14 @@ class FakeBridge:
             "positions": self.positions,
             "orders": self.orders,
             "deals_total": len(self.deals),
+            "trading": {
+                "allowed": self.trading_allowed,
+                "max_lots_per_order": format(self.max_lots, "f"),
+                "max_open_positions": self.max_positions,
+                "done": self.done,
+                "refused": self.refused,
+                "last": self.last,
+            },
         }
         body.update(over)
         return body
@@ -284,10 +304,13 @@ class FakeBridge:
             for i in range(0, len(items), DEAL_CHUNK)
         ]
 
-    def cycle(self) -> dict[str, Any]:
-        """One timer event of the real bridge: check in, then answer what the reply wants."""
+    def cycle(self, *, carry_orders: bool = True) -> dict[str, Any]:
+        """One timer event of the real bridge: check in, carry out the orders in the reply, then
+        answer what the reply wants."""
         answer = self.check_in()
         assert answer.status_code == 200, answer.text
+        for order in answer.json()["orders"] if carry_orders else []:
+            self.carry_out(order)
         want = answer.json()["want"]
         if want["symbols"]:
             for sent in self.send_symbols():
@@ -301,3 +324,171 @@ class FakeBridge:
                 assert sent.status_code == 200, sent.text
         result: dict[str, Any] = answer.json()
         return result
+
+    # ---------------------------------------------------------------- orders (step 2)
+
+    def _digits(self, name: str) -> int:
+        return next((s["digits"] for s in self.symbols if s["name"] == name), 5)
+
+    def _text(self, value: str | None, name: str) -> str:
+        if value is None:
+            return "0"
+        digits = self._digits(name)
+        return format(Decimal(value).quantize(Decimal(1).scaleb(-digits)), "f")
+
+    def report(
+        self,
+        order_id: str,
+        outcome: str,
+        message: str,
+        *,
+        retcode: int = 10009,
+        order_ticket: int = 0,
+        deal_ticket: int = 0,
+        price: str = "0",
+        volume: str = "0",
+    ) -> Any:
+        body = {
+            "token": self.token,
+            "id": order_id,
+            "outcome": outcome,
+            "retcode": retcode,
+            "message": message,
+            "order_ticket": order_ticket,
+            "deal_ticket": deal_ticket,
+            "price": price,
+            "volume": volume,
+            "time_msc": int(datetime.now(UTC).timestamp() * 1000),
+        }
+        self.results.append(body)
+        return self.client.post(RESULTS, json=body)
+
+    def _refuse(self, order: dict[str, Any], why: str, *, outcome: str = "rejected") -> Any:
+        self.refused += 1
+        self.last = f"refused: {why}"[:100]
+        return self.report(order["id"], outcome, why, retcode=0)
+
+    def carry_out(
+        self, order: dict[str, Any], *, answer: bool = True, late_ms: int = 0
+    ) -> Any | None:
+        """What the real bridge does with an order in a reply: refuse it for the same reasons it
+        does (trading input off, account not demo, expired, id already carried out, a limit of its
+        own, symbol unknown), else apply it to this fake terminal and report the result. With
+        `answer=False` the result is never sent (the app must then settle the order itself)."""
+        name = order["symbol"]
+        if not self.trading_allowed:
+            return self._refuse(order, "trading is switched off in the bridge")
+        if self.trade_mode != "demo":
+            return self._refuse(order, "the account is not a demo account")
+        if order["expires_in_ms"] - late_ms <= 0:
+            return self._refuse(
+                order, "the order expired before it could be carried out", outcome="expired"
+            )
+        if order["id"] in self.done_ids:
+            return self._refuse(order, "this order id was already carried out")
+        if not any(s["name"] == name for s in self.symbols):
+            return self._refuse(order, "symbol not found")
+        volume = Decimal(order["volume"]) if order["volume"] else Decimal(0)
+        opening = order["action"] in ("market", "limit", "stop")
+        if opening and volume > self.max_lots:
+            return self._refuse(order, "over the bridge's largest lots per order")
+        if opening and len(self.positions) >= self.max_positions:
+            return self._refuse(order, "over the bridge's largest open positions")
+        self.done_ids.add(order["id"])
+        result = self._apply(order)
+        self.done += 1
+        self.last = f"{order['action']} {name} done"[:100]
+        if not answer:
+            return None
+        return self.report(order["id"], "done", "Request executed", **result)
+
+    def _apply(self, order: dict[str, Any]) -> dict[str, Any]:
+        action, name, tag = order["action"], order["symbol"], order["comment"]
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        tick = self.ticks.get(name, {"bid": "1.08012", "ask": "1.08020"})
+        self.next_ticket += 1
+        ticket = self.next_ticket
+        if action == "market":
+            price = tick["ask"] if order["side"] == "buy" else tick["bid"]
+            self.positions.append(
+                position(
+                    ticket,
+                    name,
+                    side=order["side"],
+                    volume=order["volume"],
+                    price_open=price,
+                    sl=self._text(order["sl"], name),
+                    tp=self._text(order["tp"], name),
+                    price_current=price,
+                    profit="0.00",
+                    time_msc=now_ms,
+                    magic=MAGIC,
+                    comment=tag,
+                )
+            )
+            return self._deal(order, ticket, "in", price, order["volume"])
+        if action in ("limit", "stop"):
+            kind = f"{order['side']}_{action}"
+            self.orders.append(
+                pending(
+                    ticket,
+                    name,
+                    type=kind,
+                    volume=order["volume"],
+                    price=self._text(order["price"], name),
+                    sl=self._text(order["sl"], name),
+                    tp=self._text(order["tp"], name),
+                    time_setup_msc=now_ms,
+                    magic=MAGIC,
+                    comment=tag,
+                )
+            )
+            return {"order_ticket": ticket, "price": order["price"], "volume": order["volume"]}
+        if action == "modify_position":
+            for p in self.positions:
+                if p["ticket"] == order["position_ticket"]:
+                    p["sl"], p["tp"] = self._text(order["sl"], name), self._text(order["tp"], name)
+            return {}
+        if action == "modify_order":
+            for o in self.orders:
+                if o["ticket"] == order["order_ticket"]:
+                    o["price"] = self._text(order["price"], name)
+                    o["sl"], o["tp"] = self._text(order["sl"], name), self._text(order["tp"], name)
+            return {}
+        if action == "cancel_order":
+            self.orders = [o for o in self.orders if o["ticket"] != order["order_ticket"]]
+            return {}
+        # close_position, whole or part
+        price = tick["bid"] if order["side"] == "sell" else tick["ask"]
+        for p in list(self.positions):
+            if p["ticket"] == order["position_ticket"]:
+                left = Decimal(p["volume"]) - Decimal(order["volume"])
+                if left > 0:
+                    p["volume"] = format(left, "f")
+                else:
+                    self.positions.remove(p)
+        return self._deal(order, ticket, "out", price, order["volume"])
+
+    def _deal(
+        self, order: dict[str, Any], ticket: int, entry: str, price: str, volume: str
+    ) -> dict[str, Any]:
+        self.deals.append(
+            deal(
+                ticket + 5000,
+                order=ticket,
+                symbol=order["symbol"],
+                type=order["side"],
+                entry=entry,
+                volume=volume,
+                price=price,
+                magic=MAGIC,
+                comment=order["comment"],
+                time_msc=int(datetime.now(UTC).timestamp() * 1000),
+            )
+        )
+        return {
+            "order_ticket": ticket,
+            "deal_ticket": ticket + 5000,
+            "price": price,
+            "volume": volume,
+        }

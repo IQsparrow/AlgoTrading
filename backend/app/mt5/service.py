@@ -1,8 +1,8 @@
-"""MT5 connections and the bridge check-in (docs/29 steps 0 and 1).
+"""MT5 connections and the bridge check-in (docs/29 steps 0 to 2).
 
-The bridge reports account facts, prices, positions and pending orders about twice a second,
-and the app shows them. This step only reads: no order is ever queued, and `orders_allowed`
-(docs/29 section 2, rule 1) stays false.
+The bridge reports account facts, prices, positions and pending orders about four times a second,
+and the app shows them. Orders (step 2) are queued by `app.mt5.orders` and only on a demo account
+with the server switch on (docs/29 section 2, rule 1); `orders_allowed` says whether one could be.
 """
 
 from __future__ import annotations
@@ -10,22 +10,26 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import AppError, NotFoundError, ValidationError
 from app.core.time import as_utc, now_utc
 from app.db.models import (
     Mt5Connection,
     Mt5Deal,
     Mt5HistoryRequest,
+    Mt5Order,
     Mt5Symbol,
     Mt5Watch,
     User,
 )
-from app.mt5 import account_data, clean, history, symbols
+from app.mt5 import account_data, clean, history, risk, symbols
+from app.mt5 import orders as order_flow
 
 ONLINE_WITHIN = timedelta(seconds=10)
 MIN_INTERVAL = timedelta(milliseconds=150)  # a bridge calling faster than this is refused
@@ -33,7 +37,11 @@ MAX_CONNECTIONS = 5
 TRADE_MODES = ("demo", "contest", "real")
 DEMO = "demo"
 MAX_OFFSET_SECONDS = 14 * 3600
-ORDERS_NOTE = "This step only reads from the account. No order can be sent (docs/29)."
+NOTE_OFF = "Orders are switched off on the server (MT5_ORDERS_ENABLED is not true)."
+NOTE_NEVER = "Waiting for the bridge's first check-in."
+NOTE_OFFLINE = "The bridge is offline. No order can be queued."
+NOTE_KILL = "The kill switch is on. New orders are refused; closing and cancelling still work."
+NOTE_ON = "Orders are carried out on this demo account, after the app's risk checks."
 REAL_NOTE = (
     "This is not a demo account. Orders will never be sent to it from this app "
     "until the owner changes that rule in docs/29."
@@ -122,7 +130,7 @@ def rotate_token(db: Session, user: User, connection_id: str) -> str:
 def delete_connection(db: Session, user: User, connection_id: str) -> None:
     row = get_connection(db, user, connection_id)
     history.clear_series(db, row)
-    for model in (Mt5Symbol, Mt5Watch, Mt5Deal, Mt5HistoryRequest):
+    for model in (Mt5Symbol, Mt5Watch, Mt5Deal, Mt5HistoryRequest, Mt5Order):
         db.execute(delete(model).where(model.connection_id == row.id))
     db.delete(row)
     db.commit()
@@ -175,6 +183,25 @@ def clean_terminal(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def clean_trading(raw: dict[str, Any]) -> dict[str, Any]:
+    """What the bridge says about its own trading inputs (version 0.3.0 and later)."""
+    if not isinstance(raw.get("allowed"), bool):
+        raise ValidationError("trading.allowed must be true or false")
+    return {
+        "allowed": raw["allowed"],
+        "max_lots_per_order": clean.positive(
+            clean.amount(raw.get("max_lots_per_order"), "trading.max_lots_per_order"),
+            "trading.max_lots_per_order",
+        ),
+        "max_open_positions": clean.whole(
+            raw.get("max_open_positions"), "trading.max_open_positions", 0, 1000
+        ),
+        "done": clean.whole(raw.get("done", 0), "trading.done", 0, 10**9),
+        "refused": clean.whole(raw.get("refused", 0), "trading.refused", 0, 10**9),
+        "last": clean.text(raw.get("last", ""), "trading.last", 120),
+    }
+
+
 def _check_bound_account(row: Mt5Connection, new: dict[str, Any]) -> None:
     """A connection belongs to the first account (login and server) that checked in. Another
     account is refused and nothing is changed or deleted; deleting the connection is the only
@@ -209,6 +236,7 @@ def check_in(
     positions: list[Any] | None = None,
     orders: list[Any] | None = None,
     deals_total: int | None = None,
+    trading: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> Mt5Connection:
     """Store what the bridge reports. Nothing is taken on trust: every field is checked before
@@ -237,18 +265,27 @@ def check_in(
         if deals_total is None
         else clean.whole(deals_total, "deals_total", 0, account_data.DEALS_TOTAL_MAX)
     )
+    new_trading = None if trading is None else clean_trading(trading)
 
     _check_bound_account(row, new_account)
+    previous_seen = row.last_seen_at
     row.account_json = new_account
     row.terminal_json = new_terminal
     row.quote_json = new_quote
     row.bridge_version = version
     row.deals_total = total
+    if new_trading is not None:
+        row.trading_json = new_trading
     if offset is not None:
         row.server_utc_offset_seconds = offset
+    risk.start_day(row, Decimal(new_account["balance"]), moment)
     account_data.store_snapshots(db, row, snapshots, moment)
     row.last_seen_at = moment
     db.commit()
+    # Orders queued while the bridge was away are cancelled, never replayed; an order the bridge
+    # never answered is settled from what this check-in shows.
+    order_flow.cancel_queue_if_offline(db, row, previous_seen, moment)
+    order_flow.settle_unknown(db, row, moment)
     return row
 
 
@@ -282,8 +319,26 @@ def is_demo(row: Mt5Connection) -> bool | None:
     return row.account_json.get("trade_mode") == DEMO
 
 
+def orders_status(row: Mt5Connection, now: datetime | None = None) -> tuple[bool, str]:
+    """Whether an order could be queued now, and why not. True only when the server switch is on,
+    the account is a demo account, the bridge is online and the kill switch is off."""
+    demo = is_demo(row)
+    if demo is None:
+        return False, NOTE_NEVER
+    if not demo:
+        return False, REAL_NOTE
+    if not get_settings().mt5_orders_enabled:
+        return False, NOTE_OFF
+    if state_of(row, now) != "online":
+        return False, NOTE_OFFLINE
+    if row.risk_kill_switch:
+        return False, NOTE_KILL
+    return True, NOTE_ON
+
+
 def to_public(row: Mt5Connection, now: datetime | None = None) -> dict[str, Any]:
     demo = is_demo(row)
+    allowed, note = orders_status(row, now)
     return {
         "id": row.id,
         "label": row.label,
@@ -301,7 +356,10 @@ def to_public(row: Mt5Connection, now: datetime | None = None) -> dict[str, Any]
         else as_utc(row.symbols_synced_at).isoformat(),
         "watch_count": row.watch_count,
         "deals_total": row.deals_total,
-        "orders_allowed": False,
-        "orders_note": REAL_NOTE if demo is False else ORDERS_NOTE,
+        "orders_allowed": allowed,
+        "orders_note": note,
+        "orders_enabled": get_settings().mt5_orders_enabled,
+        "kill_switch": row.risk_kill_switch,
+        "bridge_trading": row.trading_json,
         "created_at": as_utc(row.created_at).isoformat(),
     }

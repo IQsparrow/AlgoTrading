@@ -1249,7 +1249,11 @@ def test_a_real_account_reports_but_stays_flagged_and_orders_stay_off(client, au
     assert client.get(f"{base}/symbols", headers=auth_headers).json()["total"] == 3
 
 
-def test_the_reply_never_carries_an_order_and_the_bridge_has_no_trading_code(client, auth_headers):
+def test_with_nothing_queued_the_reply_carries_no_order_and_the_bridge_uses_only_plain_ordersend(
+    client, auth_headers
+):
+    """Step 2 (docs/29 section 12) allows OrderSend, behind the demo check and the trading input;
+    the trade class, the async call and OrderCheck stay out, and trading is off by default."""
     bridge, base = _synced(client, auth_headers)
     reply = bridge.check_in().json()
     assert reply["orders"] == [] and set(reply["want"]) == {
@@ -1261,15 +1265,11 @@ def test_the_reply_never_carries_an_order_and_the_bridge_has_no_trading_code(cli
     source = (Path(__file__).resolve().parents[2] / "mt5" / "AlgoBridge.mq5").read_text(
         encoding="utf-8"
     )
-    for forbidden in (
-        "OrderSend",
-        "OrderSendAsync",
-        "CTrade",
-        "Trade.mqh",
-        "PositionClose",
-        "OrderCheck",
-    ):
+    for forbidden in ("OrderSendAsync", "CTrade", "Trade.mqh", "PositionClose", "OrderCheck"):
         assert forbidden not in source, forbidden
+    assert "input bool   InpAllowTrading      = false;" in source
+    refuse_demo = source.index("ACCOUNT_TRADE_MODE_DEMO", source.index("void CarryOut"))
+    assert refuse_demo < source.index("SendTrade(action, name, side, volume", refuse_demo)
 
 
 def test_the_token_never_reaches_a_log_line_in_any_call(client, auth_headers, caplog, monkeypatch):

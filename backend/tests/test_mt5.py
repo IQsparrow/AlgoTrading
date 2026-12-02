@@ -55,7 +55,7 @@ def test_the_bridge_checks_in_and_the_app_shows_the_demo_account(client, auth_he
 
     (shown,) = _listed(client, auth_headers)
     assert shown["state"] == "online" and shown["is_demo"] is True
-    assert shown["bridge_version"] == "0.2.0"
+    assert shown["bridge_version"] == "0.3.0"
     assert shown["account"] == {
         "login": "51234567",
         "server": "VantageInternational-Demo",

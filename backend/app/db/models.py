@@ -24,6 +24,8 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
+    inspect,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -666,6 +668,20 @@ class Mt5Connection(UUIDMixin, TimestampMixin, Base):
     deals_asked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deals_total: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # as reported
     deals_asked_total: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Step 2 (docs/29 section 12). What the bridge says about its own trading inputs, the balance
+    # at the first check-in of the UTC day, and the risk settings the app enforces (per connection,
+    # on this row so one row lock covers them).
+    trading_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    day_start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    day_start_balance: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    risk_max_lots_per_order: Mapped[Decimal] = mapped_column(VOLUME, default=Decimal("0.10"))
+    risk_max_open_positions: Mapped[int] = mapped_column(Integer, default=3)
+    risk_max_total_lots: Mapped[Decimal] = mapped_column(VOLUME, default=Decimal("0.30"))
+    risk_daily_loss_limit: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    risk_require_stop: Mapped[bool] = mapped_column(Boolean, default=True)
+    risk_kill_switch: Mapped[bool] = mapped_column(Boolean, default=False)
+    risk_allowed_symbols: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True)
+    risk_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 PRICE = Numeric(28, 10)  # broker prices and symbol settings: more places than money needs
@@ -766,3 +782,71 @@ class Mt5HistoryRequest(UUIDMixin, Base):
     error: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+MT5_ORDER_ACTIONS = (
+    "market",
+    "limit",
+    "stop",
+    "modify_position",
+    "modify_order",
+    "cancel_order",
+    "close_position",
+)
+MT5_ORDER_STATUSES = ("queued", "sent", "done", "rejected", "expired", "cancelled", "unknown")
+MT5_ORDER_FINAL = ("done", "rejected", "expired", "cancelled")
+
+
+class Mt5Order(UUIDMixin, Base):
+    """An order the app asked the bridge to carry out on a demo account (docs/29 section 12).
+
+    The id is made here and written into the MT5 order comment (`tag`), so the order can be found
+    again and is never carried out twice. A row that has finished is never edited."""
+
+    __tablename__ = "mt5_orders"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'sent', 'done', 'rejected', 'expired', 'cancelled', 'unknown')",
+            name="ck_mt5_orders_status",
+        ),
+        Index("ix_mt5_orders_connection", "connection_id", "created_at"),
+        Index("ix_mt5_orders_status", "connection_id", "status"),
+    )
+    connection_id: Mapped[str] = mapped_column(ForeignKey("mt5_connections.id"))
+    source: Mapped[str] = mapped_column(String(16), default="manual")
+    action: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(64))
+    side: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    volume: Mapped[Decimal | None] = mapped_column(VOLUME, nullable=True)
+    price: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
+    sl: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
+    tp: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
+    deviation_points: Mapped[int] = mapped_column(Integer, default=20)
+    position_ticket: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    order_ticket: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    tag: Mapped[str] = mapped_column(String(16))  # "AB:" + the first 12 characters of the id
+    status: Mapped[str] = mapped_column(String(10), default="queued")
+    reason: Mapped[str] = mapped_column(String(200), default="")
+    checks_json: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # What the bridge reported back.
+    retcode: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    broker_message: Mapped[str] = mapped_column(String(200), default="")
+    result_order_ticket: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    result_deal_ticket: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    fill_price: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
+    filled_volume: Mapped[Decimal | None] = mapped_column(VOLUME, nullable=True)
+    bridge_time_msc: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
+@event.listens_for(Mt5Order, "before_update")
+def _finished_orders_are_not_edited(_mapper: Any, _conn: Any, target: Mt5Order) -> None:
+    """Rows are never edited after they finish (docs/29 section 12). `unknown` is not final: a
+    late result or what a later check-in shows may still settle it."""
+    state = inspect(target).attrs.status.history
+    before = state.deleted[0] if state.deleted else (state.unchanged[0] if state.unchanged else "")
+    if before in MT5_ORDER_FINAL:
+        raise ValueError("a finished MT5 order is never edited")

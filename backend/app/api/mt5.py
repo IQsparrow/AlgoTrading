@@ -1,4 +1,4 @@
-"""MT5 bridge routes (docs/29 steps 0 and 1, D112, D113).
+"""MT5 bridge routes (docs/29 steps 0 to 2, D112, D113, D115).
 
 `/mt5/bridge/*` is called by the bridge program inside the user's MT5 terminal. It has no app
 login: the pairing token in the body identifies one connection (the same idea as the signals
@@ -18,7 +18,7 @@ from app.api.deps import get_current_user
 from app.core.time import now_utc
 from app.db.base import get_db
 from app.db.models import User
-from app.mt5 import account_data, history, service, symbols
+from app.mt5 import account_data, history, orders, risk, service, symbols
 
 router = APIRouter(prefix="/mt5", tags=["mt5"])
 
@@ -47,6 +47,53 @@ class CheckIn(BaseModel):
     )
     orders: list[dict[str, Any]] | None = Field(default=None, max_length=account_data.SNAPSHOT_MAX)
     deals_total: StrictInt | None = None
+    trading: dict[str, Any] | None = None
+
+
+class OrderResultBody(BaseModel):
+    """The bridge's report for one order. Idempotent on the id."""
+
+    model_config = ConfigDict(extra="ignore")
+    token: Token
+    id: str = Field(min_length=1, max_length=64)
+    outcome: str = Field(max_length=16)
+    retcode: StrictInt = 0
+    message: str = Field(default="", max_length=400)
+    order_ticket: StrictInt = 0
+    deal_ticket: StrictInt = 0
+    price: str = Field(default="0", max_length=40)
+    volume: str = Field(default="0", max_length=40)
+    time_msc: StrictInt = 0
+
+
+class OrderBody(BaseModel):
+    """An order from the app. Money, prices and volumes are strings."""
+
+    model_config = ConfigDict(extra="forbid")
+    action: str = Field(max_length=16)
+    symbol: str | None = Field(default=None, max_length=64)
+    side: str | None = Field(default=None, max_length=4)
+    volume: str | None = Field(default=None, max_length=32)
+    price: str | None = Field(default=None, max_length=32)
+    sl: str | None = Field(default=None, max_length=32)
+    tp: str | None = Field(default=None, max_length=32)
+    deviation_points: StrictInt | None = None
+    position_ticket: StrictInt | None = None
+    order_ticket: StrictInt | None = None
+
+
+class RiskBody(BaseModel):
+    """Risk settings. A field left out stays as it is; null resets the daily loss limit to its
+    default and the allowed symbols to the watch list."""
+
+    model_config = ConfigDict(extra="forbid")
+    max_lots_per_order: str | None = Field(default=None, max_length=32)
+    max_total_lots: str | None = Field(default=None, max_length=32)
+    max_open_positions: StrictInt | None = None
+    daily_loss_limit: str | None = Field(default=None, max_length=32)
+    require_stop: StrictBool | None = None
+    kill_switch: StrictBool | None = None
+    allowed_symbols: list[str] | None = Field(default=None, max_length=200)
 
 
 class SymbolsChunk(BaseModel):
@@ -137,15 +184,24 @@ def check_in(body: CheckIn, db: Session = Depends(get_db)) -> dict[str, Any]:
         positions=body.positions,
         orders=body.orders,
         deals_total=body.deals_total,
+        trading=body.trading,
         now=now,
     )
     return {
         "ok": True,
         "server_time": now.isoformat(),
         "connection_id": row.id,
-        "orders": [],  # this step never sends an order
+        "orders": orders.hand_out(db, row, now),
         "want": service.want(db, row, now),
     }
+
+
+@router.post("/bridge/order-results")
+def bridge_order_result(body: OrderResultBody, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The bridge's report for one order, idempotent on the order id."""
+    row = service.bridge_row(db, body.token)
+    order, repeat = orders.record_result(db, row, body.model_dump(exclude={"token"}))
+    return {"ok": True, "status": order.status, "repeat": repeat}
 
 
 @router.post("/bridge/symbols")
@@ -363,3 +419,90 @@ def get_indicator(
         limit=limit,
     )
     return indicators_api.series_payload(name, timeframe, params, rows)
+
+
+# ------------------------------------------------------------------ orders and risk (step 2)
+
+
+@router.get(CONNECTION + "/risk")
+def get_risk(
+    connection_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    row = service.get_connection(db, user, connection_id)
+    return risk.to_public(db, row)
+
+
+@router.put(CONNECTION + "/risk")
+def put_risk(
+    connection_id: str,
+    body: RiskBody,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Change risk settings; the kill switch is one of them. The app's checks are the ones that
+    count: the bridge has limits of its own that this cannot raise."""
+    row = service.get_connection(db, user, connection_id)
+    with orders.connection_lock(db, row):
+        return risk.update(db, row, body.model_dump(exclude_unset=True), now_utc())
+
+
+@router.post(CONNECTION + "/orders", status_code=201)
+def create_order(
+    connection_id: str,
+    body: OrderBody,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Check an order and queue it. A refused order is stored as `rejected` with the reason and
+    the checks that ran, and is never sent."""
+    row = service.get_connection(db, user, connection_id)
+    request = orders.parse_request(body.model_dump(exclude_none=True))
+    order = orders.place(db, row, request)
+    return orders.public_many(db, row, [order])[0]
+
+
+@router.post(CONNECTION + "/close-all", status_code=201)
+def close_all(
+    connection_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """One close order per open position, each through the same checks."""
+    row = service.get_connection(db, user, connection_id)
+    return {"items": orders.public_many(db, row, orders.close_all(db, row))}
+
+
+@router.get(CONNECTION + "/orders-log")
+def list_orders_log(
+    connection_id: str,
+    status: Annotated[str | None, Query(max_length=10)] = None,
+    symbol: Annotated[str | None, Query(max_length=64)] = None,
+    action: Annotated[str | None, Query(max_length=16)] = None,
+    from_: Annotated[AwareDatetime | None, Query(alias="from")] = None,
+    to: AwareDatetime | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = service.get_connection(db, user, connection_id)
+    return orders.list_orders(
+        db,
+        row,
+        status=status,
+        symbol=symbol,
+        action=action,
+        start=from_,
+        end=to,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(CONNECTION + "/orders/{order_id}")
+def get_order(
+    connection_id: str,
+    order_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = service.get_connection(db, user, connection_id)
+    return orders.get_order(db, row, order_id)
