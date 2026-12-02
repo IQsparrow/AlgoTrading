@@ -71,8 +71,8 @@ MT5 terminal (Windows PC now, a VPS later)            This app (the Mac now, a s
 | Step | What it adds | Done when |
 |---|---|---|
 | **0. Connection test** | Pairing, a check-in call carrying account facts and one price, a status view | The owner's terminal shows "connected" and the app shows the demo account. **Verified 2026-12-03** on a JustMarkets demo account (check-ins about 15 ms) |
-| **1. Read-only** | Symbol list with each symbol's real settings (digits, contract size, tick value, lot limits, trading hours, swap), live quotes for watched symbols, price-history download into the candle store, positions, orders, account history | The Forex screens run on the broker's symbols and real prices. **Backend and bridge built (section 10); checked on the demo terminal 2026-12-03; the Forex screens still use the built-in pairs (frontend task not started)** |
-| **2. Trading by hand (demo)** | Order ticket: market, limit and stop orders, stop loss and take profit, modify, partial close, close all; rules 1–4 and 7 of section 2 | An order placed in the app appears in MT5 and its result returns to the app |
+| **1. Read-only** | Symbol list with each symbol's real settings (digits, contract size, tick value, lot limits, trading hours, swap), live quotes for watched symbols, price-history download into the candle store, positions, orders, account history | The Forex screens run on the broker's symbols and real prices. **Backend and bridge built (section 10); checked on the demo terminal 2026-12-03; the Forex screens offer the broker's symbols first (section 11)** |
+| **2. Trading by hand (demo)** | Order ticket: market, limit and stop orders, stop loss and take profit, modify, partial close, close all; rules 1–4 and 7 of section 2 | An order placed in the app appears in MT5 and its result returns to the app. **Built and walked on the demo account 2026-12-03 (section 12)** |
 | **3. Bots (demo)** | Strategy rules on live bars, and Telegram or webhook signals, sending orders through the same path | A deployment on an MT5 symbol trades on the demo account |
 | **4. Tools** | Risk-based sizing from the stop, trade manager (breakeven, trailing, profit in steps), price-level rules, bracket orders, journal across brokers | Agreed one by one with the owner |
 
@@ -115,7 +115,7 @@ App routes (login needed, own data only), base `/api/v1/mt5`:
 is_demo, account:{login, server, name, currency, trade_mode, leverage, balance, equity}|null,
 terminal:{build, connected, trade_allowed, company}|null, quote:{symbol,bid,ask,time_msc,digits}|null,
 orders_allowed:false, orders_note}`. `state` is `online` when the last check-in is under 10 seconds
-old. `orders_allowed` is always false in step 0.
+old. `orders_allowed` is always false in step 0 (from step 2 it follows section 12.7).
 
 ## 7. What happens to the earlier Forex work
 
@@ -152,6 +152,7 @@ bridge in MetaEditor; the compiled `AlgoBridge.ex5` is not committed.
   whether step 2 needs a socket.~~ **Decided (2026-12-03):** measured on the owner's PC, a
   check-in over WebRequest takes about 15 ms. Step 2 uses WebRequest, polled every 500 ms
   (the step 1 default); no socket is needed. Re-measure if the app moves to a remote server.
+  **Confirmed in step 2 (2026-12-03):** at 250 ms an order went from the click to the broker's fill in\n  130 to 560 ms; no socket is needed.
 - ~~Symbol naming differs per broker.~~ Done in step 1: the broker's exact name is stored, and
   `base_name` (cut at the first character that is not a letter or digit, upper-cased) beside it.
 - **Daylight saving and old bars (open).** The bridge turns broker server time into UTC with the
@@ -164,8 +165,8 @@ bridge in MetaEditor; the compiled `AlgoBridge.ex5` is not committed.
 
 ## 10. Step 1 contract: read-only broker data (D113)
 
-Everything is read-only: no order is queued, `orders_allowed` stays `false`, and the reply's
-`orders` list stays empty. Money, prices and volumes are **strings** in JSON and Decimal in
+This step is read-only: no order is queued, `orders_allowed` is `false`, and the reply's
+`orders` list is empty. (Step 2, section 12, changes exactly those three things.) Money, prices and volumes are **strings** in JSON and Decimal in
 Python. Times are UTC. Text from the terminal is stored as plain text, length-limited, and never
 used to build queries or commands. The token is in the request body and never in a log. Bridge
 version: 0.2.0, default interval 500 ms.
@@ -278,7 +279,7 @@ cent (mid = bid + 0.13). Positions and orders were empty on the account, as in t
 
 ## 11. Screens: markets, chart workspace, account panel (D114)
 
-All read-only: no order button, no order route, no order code. Prices, volumes and money stay
+Read-only when it was written; step 2 (section 12) adds the order ticket, the account actions, the orders log, the risk form and the kill switch to these screens. Prices, volumes and money stay
 strings and are shown with exact decimal helpers (`frontend/src/lib/mt5Market.ts`,
 `mt5Size.ts`); no float arithmetic is done on them. Times are stored in UTC and shown in IST with
 the UTC time on hover.
@@ -352,3 +353,155 @@ restored after a reload; a month of M5 for XAUUSD.m loaded by scrolling left (5,
 one D1 bar matched the terminal's Data Window exactly (mid = bid + 0.13). Not checked: the new
 bridge build (`deals_total`, margin) on the terminal, deals against the terminal's History tab,
 and the phone layout in a real browser.
+
+
+## 12. Step 2 contract: orders on a demo account (D115)
+
+Demo only (rule 1 of section 2). Two independent checks, both tested: the **app** refuses to queue
+an order unless the connection's account `trade_mode` is `demo`, and the **bridge** refuses to carry
+one out unless `ACCOUNT_TRADE_MODE` is demo. No setting turns either off. Beyond them, an order is
+queued only when the server switch `MT5_ORDERS_ENABLED` is `true` (default `false`, in
+`.env.example`; restart the backend after changing it). The app's risk checks are authoritative: no
+route, signal or AI text goes around them. Money, prices and volumes are strings in JSON and
+Decimal in Python; the bridge formats them with the symbol's digits. Times are UTC. Text from the
+terminal is data. The token travels in the body and is never in a log or a file. Bridge version
+0.3.0, check-in every 250 ms.
+
+### 12.1 Order record (`mt5_orders`, migration `0022_mt5_orders`)
+
+`id` (made by the app), `connection`, `source` (`manual`), `action` (`market limit stop
+modify_position modify_order cancel_order close_position`), `symbol`, `side`, `volume`, `price`,
+`sl`, `tp`, `deviation_points`, the position or order ticket where it applies, `status` (`queued
+sent done rejected expired cancelled unknown`), the result (`retcode`, the broker's message, order
+and deal tickets, fill price and volume, bridge time), created / sent / finished times, `comment`
+(the tag `AB:` plus the first 12 characters of the id) and **every check that ran with its
+outcome**. A row that has finished (`done rejected expired cancelled`) is never edited (a database
+event refuses it); `unknown` is not final, because what a later check-in shows may settle it.
+
+### 12.2 Risk settings (`GET` and `PUT /connections/{id}/risk`, on the connection row)
+
+| Setting | Default |
+|---|---|
+| `max_lots_per_order` | 0.10 |
+| `max_open_positions` (open positions and pending orders, plus orders on their way) | 3 |
+| `max_total_lots` (the same set, in lots) | 0.30 |
+| `daily_loss_limit` (account currency; `null` = the default) | 2% of the balance at the first check-in of the UTC day |
+| `require_stop` | true |
+| `kill_switch` | off |
+| `allowed_symbols` (`null` = the watch list) | the watch list |
+
+The daily loss is the day's starting balance minus the equity now, floating results included. The
+**kill switch** refuses every new opening order at once; closing, cancelling and changing stops
+stay allowed. A field left out of a `PUT` stays as it is. The bridge has hard limits of its own
+(section 12.5) that no setting here can raise.
+
+### 12.3 Checks before an order is queued
+
+Run in this order, one connection at a time under a lock (a lock in the process and a row lock at
+the database), so two requests arriving together cannot both pass a limit. The first check that
+fails stops the run; the order is stored as `rejected` with `reason` = `<check name>: <why>` and the
+list of checks that ran, and it is never sent. Every check is named in the stored result.
+
+All actions: `server_switch`, `account_demo`, `bridge_online` (a check-in under 3 seconds old),
+`terminal_trading_allowed`, `bridge_trading_on` (the bridge reports `InpAllowTrading` true).
+Opening orders (`market limit stop`): `kill_switch`, `symbol_known` (active), `symbol_allowed`,
+`symbol_tradable` (the broker's trade mode allows that side), `trading_hours`, `quote_fresh` (under
+3 seconds, so the symbol must be watched), `volume_valid` (min, max, step, exact), then
+`max_lots_per_order`, `bridge_max_lots`, `max_open_positions`, `bridge_max_positions`,
+`max_total_lots`, then `price_digits`, `stop_required`, `stop_loss_side` and `take_profit_side`
+(correct side and at least `stops_level` away, at least one point), `pending_price_side` (a buy
+limit below the ask, a sell limit above the bid, a buy stop above the ask, a sell stop below the bid,
+each at least the stops level away), and `daily_loss_limit`.
+
+Changing a position or pending order: `position_exists` / `order_exists`, `no_duplicate` (one order
+at a time for it), `changes_something`, `price_digits`, `stop_required` (a stop cannot be removed
+while one is required), and the same side and distance rules. Closing (whole or part):
+`position_exists`, `no_duplicate`, `close_volume` (fits the step, and what is left is zero or at
+least the minimum). Cancelling: `order_exists`, `no_duplicate`. Orders already queued or sent count
+toward every limit. A request that is malformed (a number where a string belongs, an unknown
+action, a field that does not apply) is `422` and is not stored.
+
+### 12.4 Delivery
+
+- The check-in reply's `orders` carries queued orders:
+  `{id, action, symbol, side, volume, price, sl, tp, deviation_points, position_ticket, order_ticket, comment, expires_in_ms}`,
+  at most 5 at a time, `expires_in_ms` counting down from 5000 ms after creation. An order is marked
+  `sent` by a conditional update before it is returned, so it is delivered **at most once** even
+  when two check-ins race.
+- The check-in body adds `trading: {allowed, max_lots_per_order, max_open_positions, done, refused, last}`
+  (what the bridge says about its own inputs and counters; text length-limited).
+- `POST /api/v1/mt5/bridge/order-results` `{token, id, outcome (done|rejected|expired), retcode, message, order_ticket, deal_ticket, price, volume, time_msc}`
+  is **idempotent on the order id**: a report for an order that has finished changes nothing and is
+  answered `{ok, status, repeat: true}`. A report for an order never handed out is `409`
+  `MT5_ORDER_NOT_SENT`; for another connection's order, `404`.
+- No result within 10 seconds of sending: `unknown`. The app then settles it from later check-ins and
+  **never sends it again**: the order's tag in the comment of a deal, a position or a pending order,
+  or, for a change, the state it should have produced (the stops or price now match; the pending order
+  is gone). With no trace a minute after sending and the deals in step, it is marked `expired`
+  ("not carried out"). A late result also settles an `unknown` order.
+- A queued order not collected within its 5 seconds is `expired`, or `cancelled` when the bridge has
+  not checked in since it was made. When the bridge comes back after a gap, everything queued
+  meanwhile is cancelled. Nothing is replayed.
+
+### 12.5 The bridge (`mt5/AlgoBridge.mq5` 0.3.0)
+
+Inputs the app cannot change: `InpAllowTrading` (default **false**), `InpMaxLotsPerOrder` (0.10),
+`InpMaxOpenPositions` (5; counts positions plus pending orders). Before `OrderSend` it refuses and
+reports, in this order: trading input off, account not demo, order expired, id already carried out,
+a bridge limit exceeded, symbol not found (also a missing `AB:` tag). The order id is written to
+`MQL5\Files\AlgoBridge_done_ids.txt` (ids only, never the token) **before** the request is sent, so
+a restart cannot repeat an order; if it cannot be written, nothing is sent. It uses `MqlTradeRequest`
+with `OrderSend` (not async), the filling mode from `SYMBOL_FILLING_MODE`, the fixed magic number
+20261203 and the comment `AB:` plus the short id, and sends stop loss and take profit with the order
+(rule 7). It supports every action in 12.1, including partial close. The chart text shows trading on
+or off, orders done / refused and the last result. A result that cannot be delivered is kept and
+tried again at the next check-in.
+
+### 12.6 App routes (login needed, own data only; another user's connection is `404`)
+
+| Method and path | Returns |
+|---|---|
+| `POST /connections/{id}/orders` | `201` the stored order, `queued` or `rejected` |
+| `GET /connections/{id}/orders-log?status=&symbol=&action=&from=&to=&limit=&offset=` | `{items,total}`, newest first |
+| `GET /connections/{id}/orders/{order_id}` | one order with its checks |
+| `POST /connections/{id}/close-all` | `{items}`: one close order per open position, each through the checks |
+| `GET`, `PUT /connections/{id}/risk` | section 12.2, with `effective_daily_loss_limit`, `day_start_balance`, `loss_today` and the defaults |
+
+An order's `took_ms` is the time from creation to the result. Reading an order or the log also
+expires or settles what is overdue, so a status is right without a bridge call.
+
+### 12.7 `orders_allowed`
+
+True only when the server switch is on, the account is demo, the connection is online and the kill
+switch is off; `orders_note` says why otherwise. The connection object also carries `orders_enabled`,
+`kill_switch` and `bridge_trading`. A real or contest account reports as before and is flagged: its
+note says orders are never sent to it.
+
+### 12.8 Screens
+
+The order ticket sits in the chart workspace and in a drawer on the Markets screen (Trade): buy or
+sell, market / limit / stop, lots, stop loss and take profit by price or by distance in points, and a
+confirm step that shows lots, value per point, the loss at the stop, the profit at the target (all in
+the account currency, exact decimal arithmetic) and the margin estimate where it is exact enough. A
+DEMO badge is always shown; Review is disabled with the reason when the app would refuse. Open
+positions and pending orders are drawn on the chart with their stops. The account panel changes
+stops, part-closes, closes, cancels, and closes all (each with a confirm). The orders log shows each
+order's status, the broker's message and every check that ran. The risk form and a kill switch that
+is always visible (one click on, a confirm off). The orders log is read every second and positions
+every two seconds (every second while an order is on its way), only while the tab is visible, so a
+status changes without a reload. The screen is built for phone width; this was not checked on a phone.
+
+### 12.9 Checked on the owner's demo account (2026-12-03, JustMarkets-Demo6)
+
+`MT5_ORDERS_ENABLED=true` and `InpAllowTrading=true` were on **only for this walk** and were turned
+off afterwards. 0.01 lots on EURUSD.m unless noted; times are from the click to the result shown
+in the app (`took_ms`). Market buy 0.01 with stop and target: 166 ms. Modify the stop: 190 ms.
+Market buy 0.02: 217 ms; close half (0.01): 130 ms; close the rest of that position (0.01): 453 ms.
+Close all (one position left): 521 ms. Buy limit 0.01 at 1.08000: 560 ms; cancel it: 393 ms.
+Refused by the app, never sent: 0.11 lots (`max_lots_per_order`, 613 ms to answer), a market buy
+with the kill switch on (`kill_switch`, 302 ms), and with the switch on the server off (`server_switch`).
+The terminal's Trade and History tabs and the stored deals matched: position 206512341, 0.02 lots,
+SL 1.08245, closed in two parts at 1.08380 for -0.30; position 206512301, SL moved to 1.08275, TP
+1.08695, closed at 1.08380 for -0.15; the cancelled limit left no pending order. Not walked on the
+terminal: modifying a pending order, an order that expires, the `unknown` path, the bridge's own
+refusals (they are mirrored in the stand-in and tested there), a non-demo account.
