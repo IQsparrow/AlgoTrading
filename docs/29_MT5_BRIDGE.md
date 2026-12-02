@@ -275,3 +275,80 @@ JustMarkets-Demo6: 298 symbols synced (suffix `.m`), quotes for three watched sy
 arrive within about a second, one week of M5 and one year of D1 for `XAUUSD.m` loaded in about
 2 and 3 seconds, a D1 bar compared by hand with the terminal's Data Window matched to the
 cent (mid = bid + 0.13). Positions and orders were empty on the account, as in the terminal.
+
+## 11. Screens: markets, chart workspace, account panel (D114)
+
+All read-only: no order button, no order route, no order code. Prices, volumes and money stay
+strings and are shown with exact decimal helpers (`frontend/src/lib/mt5Market.ts`,
+`mt5Size.ts`); no float arithmetic is done on them. Times are stored in UTC and shown in IST with
+the UTC time on hover.
+
+### 11.1 Forex → Markets (MT5)
+
+- Connection picker (the last one is remembered), online/offline badge, account line with a DEMO
+  badge (a non-demo account is flagged).
+- Groups come from the broker's path; search matches name or description. The paged table shows
+  symbol, description, digits, contract size, lot min / step / max, swap long / short and today's
+  trading hours (IST). A drawer shows every stored setting.
+- A star adds or removes a symbol from the watch list (at most 30; the limit is shown).
+- The watch panel shows bid, ask, spread in points and the quote's age. A quote older than 10
+  seconds is marked **stale**. It polls once a second, only while the tab is visible.
+- Clicking a symbol opens it in the chart workspace; "Open in new tab" opens it in its own tab.
+
+### 11.2 Chart workspace
+
+- Own route: `#/mt5/chart?c=<connection>&s=<symbol>&tf=<M1..D1>`, so a tab can be reloaded or
+  bookmarked. It renders outside the app shell. Inside Forex → Pairs and chart the same workspace
+  is embedded (it does not rewrite the address there).
+- Bars come from `GET /candles`. When the visible range has no stored bars the screen creates a
+  history request, shows its progress and loads the bars when it is done. Scrolling left asks for
+  older history the same way (windows of 1,500 bars; after four empty windows it says "No older
+  history from the broker"). One request runs at a time (`409 MT5_HISTORY_BUSY` is waited out);
+  a refusal (for example over 200,000 bars) is shown with the server's message.
+- Live: bid and ask lines from the watch quotes (they need the symbol to be watched), and a
+  forming candle built from live quotes. The forming candle is **display only**: it is drawn
+  hollow and labelled "not closed", it is never stored, and no indicator uses it. It is hidden
+  when the quote is stale or while replaying.
+- Indicators: EMA, SMA, VWAP, Bollinger Bands, SuperTrend on the price; RSI, MACD, ATR,
+  Stochastic each in their own pane. Several at once, add / edit / hide / remove. They are computed
+  by `GET /indicators` from closed bars at or before the last bar shown.
+- Drawings: the existing set, saved per user, symbol and timeframe.
+- Bar replay: choose a start time (IST) or the pointer bar, step forward and back one bar, play
+  and pause at 1x / 2x / 5x / 10x, jump to live. The header shows REPLAY. While replaying no bar
+  after the replay position is fetched into view or given to any indicator, and the live lines
+  are hidden.
+- Layout (indicators, timeframe, panes) and drawings are saved **in the browser's local storage**,
+  keyed by user id and connection (`algo.mt5Layout.v1.<user>.<connection>`). No token or secret
+  is stored there. This is per browser, not synced between devices; moving it to the server is an
+  open point.
+
+### 11.3 Account panel
+
+Balance, equity and, when the bridge reports them, margin and margin level. Tabs: positions,
+pending orders and history (deals with a date range), each with an empty state. It updates with
+the check-in data.
+
+### 11.4 Existing Forex screens
+
+When a connection exists, the Forex chart and tools screens offer the connection's symbols first.
+The seven built-in pairs stay as an **offline sample**, labelled so, with their synthetic prices.
+- **Chart:** the embedded workspace above.
+- **Tools:** an exact position-size calculator from the symbol's own settings (a tick of
+  `tick_size` is worth `tick_value` per lot in the account currency; the stop is in points; lots
+  are rounded down to the volume step and held between the broker's minimum and maximum), the cost
+  of the current spread, and the swap rule with its unit. Margin and commission are not shown:
+  margin depends on the broker's calculation mode and commission is not a symbol setting.
+- **Backtest: not built for broker symbols.** The engine needs (1) an `FxPair` record per broker
+  symbol filled from the stored settings, (2) profit and swap by the symbol's calculation mode
+  instead of the built-in pair rules, and (3) conversion rates to the account currency taken from
+  stored broker bars instead of the built-in sample rates. That is more than a small change, so the
+  screen says so and keeps the built-in pairs as an offline sample.
+
+### 11.5 Checked on the owner's demo terminal (2026-12-03)
+
+XAUUSD.m, BTCUSD.m and EURUSD.m opened in the workspace; EMA, RSI and Bollinger Bands added and
+restored after a reload; a month of M5 for XAUUSD.m loaded by scrolling left (5,772 closed bars,
+03 Nov 18:00 UTC to 02 Dec 20:40 UTC); 50 bars replayed (04:30 → 08:40 UTC). One M5, one H1 and
+one D1 bar matched the terminal's Data Window exactly (mid = bid + 0.13). Not checked: the new
+bridge build (`deals_total`, margin) on the terminal, deals against the terminal's History tab,
+and the phone layout in a real browser.
