@@ -64,8 +64,7 @@ def store_snapshots(db: Session, row: Mt5Connection, snap: Snapshots, now: datet
 def quotes_public(db: Session, row: Mt5Connection, now: datetime) -> list[dict[str, Any]]:
     """The watched symbols in watch order. A symbol with no price yet is listed with nulls."""
     held = row.quotes_json or {}
-    # Ticks are stamped in broker server time: UTC plus the server's offset.
-    now_ms = int(now.timestamp() * 1000) + (row.server_utc_offset_seconds or 0) * 1000
+    now_ms = int(now.timestamp() * 1000)
     out: list[dict[str, Any]] = []
     for name in symbols.watch_names(db, row):
         quote = held.get(name)

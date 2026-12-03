@@ -201,13 +201,12 @@ def _price_text(value: Decimal | None, digits: int) -> str | None:
     return format(value.quantize(Decimal(1).scaleb(-digits)), "f")
 
 
-def quote_age(time_msc: Any, offset_seconds: int | None, now: datetime) -> timedelta | None:
-    """How old a tick is by its own time. The terminal stamps ticks in broker server time, which
-    is UTC plus the server's offset; without the offset the age cannot be told."""
-    if not isinstance(time_msc, int) or offset_seconds is None:
+def quote_age(time_msc: Any, now: datetime) -> timedelta | None:
+    """How old a tick is by its own time. The bridge turns the terminal's server-time stamp into
+    UTC with the server's offset before it reports it, so `time_msc` is UTC milliseconds."""
+    if not isinstance(time_msc, int):
         return None
-    tick_utc_ms = time_msc - offset_seconds * 1000
-    return timedelta(milliseconds=int(now.timestamp() * 1000) - tick_utc_ms)
+    return timedelta(milliseconds=int(now.timestamp() * 1000) - time_msc)
 
 
 def _minutes(clock: str) -> int:
@@ -377,7 +376,7 @@ class _Checker:
         )
         assert held is not None
         if self.req.action in OPENING:
-            age = quote_age(held.get("time_msc"), self.row.server_utc_offset_seconds, self.now)
+            age = quote_age(held.get("time_msc"), self.now)
             self.need(
                 "quote_tick_fresh",
                 age is None or age <= QUOTE_TICK_MAX,

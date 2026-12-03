@@ -272,9 +272,7 @@ def test_the_time_left_is_counted_when_the_reply_is_built_after_the_tick(
 
 
 def _tick_aged(bridge, name, bid, ask, seconds, digits=5):
-    bridge.tick(
-        name, bid, ask, digits, bridge.now_ms() + bridge.offset * 1000 - int(seconds * 1000)
-    )
+    bridge.tick(name, bid, ask, digits, bridge.now_ms() - int(seconds * 1000))
 
 
 def test_an_opening_order_is_refused_on_a_tick_older_than_10_seconds_by_its_own_time(
@@ -298,12 +296,12 @@ def test_a_stale_tick_does_not_stop_a_close(client, auth_headers, clock, switch_
     assert _queued(_place(client, auth_headers, base, action="close_position", position_ticket=7))
 
 
-def test_the_age_of_a_quote_is_counted_through_the_server_offset(client, auth_headers, clock):
+def test_the_age_of_a_quote_is_counted_from_its_own_utc_time(client, auth_headers, clock):
     now = clock.now
-    ms = int(now.timestamp() * 1000)
-    assert order_flow.quote_age(ms + 7_200_000, 7200, now) == timedelta(0)
-    assert order_flow.quote_age(ms + 7_200_000 - 12_000, 7200, now) == timedelta(seconds=12)
-    assert order_flow.quote_age(ms, None, now) is None  # no offset known: cannot say
+    ms = int(now.timestamp() * 1000)  # the bridge reports tick times in UTC
+    assert order_flow.quote_age(ms, now) == timedelta(0)
+    assert order_flow.quote_age(ms - 12_000, now) == timedelta(seconds=12)
+    assert order_flow.quote_age(None, now) is None  # no time: only the receipt check applies
 
 
 # ------------------------------------------------------------------ 6. amounts, unreadable results

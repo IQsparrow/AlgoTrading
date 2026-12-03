@@ -211,8 +211,8 @@ class FakeBridge:
             "symbol": name,
             "bid": bid,
             "ask": ask,
-            # The terminal stamps ticks in broker server time: UTC plus the offset.
-            "time_msc": now_ms + self.offset * 1000 if time_msc is None else time_msc,
+            # The bridge reports tick times in UTC (it applies the server offset itself).
+            "time_msc": now_ms if time_msc is None else time_msc,
             "digits": digits,
         }
         if time_msc is None:
@@ -227,7 +227,7 @@ class FakeBridge:
                 continue
             tick = dict(self.ticks[name])
             if name in self.live_ticks:
-                tick["time_msc"] = self.now_ms() + self.offset * 1000
+                tick["time_msc"] = self.now_ms()
             out.append(tick)
         return out
 
