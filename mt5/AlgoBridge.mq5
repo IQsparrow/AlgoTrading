@@ -29,7 +29,7 @@
 #property strict
 #property description "Bridge to the Ragent backend. Step 2: reads data and carries out the app's orders on a demo account only."
 
-#define BRIDGE_VERSION "0.4.0"
+#define BRIDGE_VERSION "0.4.1"
 #define BRIDGE_MAGIC   20261203
 #define DONE_FILE      "AlgoBridge_done_ids.txt"
 #define MAX_DONE_IDS   5000
@@ -40,6 +40,9 @@
 #define DEAL_CHUNK     500
 #define BULK_TIMEOUT   10000
 #define MAX_RESULTS    20
+#define LIVE_BARS_MAX  10
+#define MIN_ID_LENGTH  8
+#define MAX_ID_LENGTH  64
 
 input string InpServerUrl         = "http://127.0.0.1:8000"; // Backend address (no trailing slash)
 input string InpToken             = "";                       // Pairing token from the app
@@ -65,6 +68,8 @@ long     g_orders_refused = 0;    // orders refused or rejected since the bridge
 string   g_last_order     = "none yet";
 string   g_done_ids[];            // ids already carried out (kept in DONE_FILE: ids only, never the token)
 string   g_results[];             // result reports not yet delivered
+int      g_reply_base     = 0;    // positions and pending orders when the orders of one reply began
+int      g_reply_opened   = 0;    // opening orders carried out since, counted from their trade results
 
 //+------------------------------------------------------------------+
 //| A JSON string with quotes, backslashes and control chars escaped  |
@@ -158,25 +163,15 @@ int Post(const string path, const string body, string &reply, const int timeout_
 //+------------------------------------------------------------------+
 string Refusal(const string what, const int status, const string reply)
   {
+   // Text from the server is never copied into the chart: only the status code and a fixed message.
    if(status == 401)
-      return "the backend does not know this token: create or rotate it in the app";
+      return "the backend does not know this token (401): create or rotate it in the app";
    if(status == 429)
-      return "calling too often: raise InpIntervalMs";
+      return "calling too often (429): raise InpIntervalMs";
    if(status == 422)
-      return what + " refused (422): " + StringSubstr(reply, 0, 160);
+      return what + " refused (422): the backend did not accept the request";
    if(status == 409)
-     {
-      // the backend's own words, e.g. "this connection belongs to account X; create a new connection"
-      string key = "\"message\":\"";
-      int p = StringFind(reply, key);
-      if(p >= 0)
-        {
-         int from = p + StringLen(key);
-         int to = StringFind(reply, "\"", from);
-         if(to > from)
-            return StringSubstr(reply, from, MathMin(to - from, 200));
-        }
-     }
+      return what + " refused (409): the backend reports a conflict; see the app";
    return what + ": backend answered " + IntegerToString(status);
   }
 
@@ -580,54 +575,70 @@ string SymbolJson(const string name, const long offset)
    return out + "}";
   }
 
-//--- send every usable symbol of the broker, in chunks of 200
-bool SendSymbols()
+//--- start sending the broker's usable symbols: the names are collected now and the chunks of 200
+//--- go out one a timer tick (StepSymbols), with a check-in between them
+string g_sym_names[];
+int    g_sym_next = 0;            // the next chunk to send
+int    g_sym_chunks = 0;          // 0: no list is being sent
+
+void StartSymbols()
   {
-   long offset = ServerOffsetSeconds();
+   if(g_sym_chunks > 0)
+      return;                         // already sending
    int total = SymbolsTotal(false);
-   string names[];
-   ArrayResize(names, 0, total);
+   ArrayResize(g_sym_names, 0, total);
    for(int i = 0; i < total; i++)
      {
       string name = SymbolName(i, false);
       if(!SymbolUsable(name))
          continue;
-      int k = ArraySize(names);
-      ArrayResize(names, k + 1, total);
-      names[k] = name;
+      int k = ArraySize(g_sym_names);
+      ArrayResize(g_sym_names, k + 1, total);
+      g_sym_names[k] = name;
      }
-   int usable = ArraySize(names);
+   int usable = ArraySize(g_sym_names);
    if(usable == 0)
      {
       g_status = "the terminal reports no usable symbols";
-      return false;
+      return;
      }
-   int chunks = (usable + SYMBOL_CHUNK - 1) / SYMBOL_CHUNK;
-   for(int c = 0; c < chunks; c++)
+   g_sym_chunks = (usable + SYMBOL_CHUNK - 1) / SYMBOL_CHUNK;
+   g_sym_next = 0;
+  }
+
+void StepSymbols()
+  {
+   long offset = ServerOffsetSeconds();
+   int usable = ArraySize(g_sym_names);
+   int c = g_sym_next;
+   string body = "{\"token\":" + JsonText(InpToken) + ",\"chunk\":" + IntegerToString(c);
+   body += ",\"chunks\":" + IntegerToString(g_sym_chunks) + ",\"symbols\":[";
+   int last = MathMin(usable, (c + 1) * SYMBOL_CHUNK);
+   for(int i = c * SYMBOL_CHUNK; i < last; i++)
      {
-      string body = "{\"token\":" + JsonText(InpToken) + ",\"chunk\":" + IntegerToString(c);
-      body += ",\"chunks\":" + IntegerToString(chunks) + ",\"symbols\":[";
-      int last = MathMin(usable, (c + 1) * SYMBOL_CHUNK);
-      for(int i = c * SYMBOL_CHUNK; i < last; i++)
-        {
-         if(i > c * SYMBOL_CHUNK)
-            body += ",";
-         body += SymbolJson(names[i], offset);
-        }
-      body += "]}";
-      string reply = "";
-      int status = Post("/api/v1/mt5/bridge/symbols", body, reply, BULK_TIMEOUT);
-      if(status == -1)
-         return false;
-      if(status != 200)
-        {
-         g_status = Refusal("symbol list", status, reply);
-         return false;
-        }
+      if(i > c * SYMBOL_CHUNK)
+         body += ",";
+      body += SymbolJson(g_sym_names[i], offset);
      }
-   g_symbols_sent = usable;
-   g_symbols_at = TimeLocal();
-   return true;
+   body += "]}";
+   string reply = "";
+   int status = Post("/api/v1/mt5/bridge/symbols", body, reply, BULK_TIMEOUT);
+   if(status == -1)
+      return;                         // the same chunk again at the next tick
+   if(status != 200)
+     {
+      g_status = Refusal("symbol list", status, reply);
+      g_sym_chunks = 0;               // given up; the app asks again
+      return;
+     }
+   g_sym_next++;
+   if(g_sym_next >= g_sym_chunks)
+     {
+      g_symbols_sent = usable;
+      g_symbols_at = TimeLocal();
+      g_sym_chunks = 0;
+      ArrayResize(g_sym_names, 0);
+     }
   }
 
 //+------------------------------------------------------------------+
@@ -645,26 +656,40 @@ ENUM_TIMEFRAMES TimeframeOf(const string text)
    return PERIOD_CURRENT;
   }
 
-bool SendBarChunk(const string request_id, const int chunk, const bool done, const string bars)
+//--- one chunk of bars. The HTTP status, -1 when the backend could not be reached.
+int SendBarChunk(const string request_id, const int chunk, const bool done, const string bars)
   {
    string body = "{\"token\":" + JsonText(InpToken) + ",\"request_id\":" + JsonText(request_id);
    body += ",\"chunk\":" + IntegerToString(chunk) + ",\"done\":" + JsonBool(done);
    body += ",\"bars\":[" + bars + "]}";
    string reply = "";
    int status = Post("/api/v1/mt5/bridge/history", body, reply, BULK_TIMEOUT);
-   if(status == -1)
-      return false;
-   if(status != 200)
-     {
+   if(status != -1 && status != 200)
       g_status = Refusal("price history", status, reply);
-      return false;
-     }
-   return true;
+   return status;
   }
 
-//--- carry out one history request. Only fully closed bars are sent; time is UTC.
-void SendHistory(const string request_id, const string name, const string timeframe, const long from_utc, const long to_utc)
+//--- a history request: the closed bars are read once and kept (g_hist_rates), then sent in chunks
+//--- of 1000, one chunk a timer tick (StepHistory), so check-ins and orders go on during a long
+//--- load. Only fully closed bars are sent; time is UTC.
+MqlRates g_hist_rates[];
+bool   g_hist_active = false;
+string g_hist_id = "";
+int    g_hist_count = 0;          // bars read
+int    g_hist_index = 0;          // the next bar to look at
+int    g_hist_chunk = 0;
+int    g_hist_digits = 0;
+long   g_hist_from = 0;
+long   g_hist_to = 0;
+long   g_hist_offset = 0;
+long   g_hist_period = 0;
+long   g_hist_now = 0;
+long   g_hist_sent = 0;
+
+void StartHistory(const string request_id, const string name, const string timeframe, const long from_utc, const long to_utc)
   {
+   if(g_hist_active)
+      return;
    ENUM_TIMEFRAMES tf = TimeframeOf(timeframe);
    if(tf == PERIOD_CURRENT)
      {
@@ -681,12 +706,11 @@ void SendHistory(const string request_id, const string name, const string timefr
    long offset = ServerOffsetSeconds();
    datetime from_server = (datetime)(from_utc + offset);
    datetime to_server = (datetime)(to_utc + offset);
-   MqlRates rates[];
    int copied = -1;
    for(int attempt = 0; attempt < 50 && copied < 0; attempt++)
      {
       ResetLastError();
-      copied = CopyRates(name, tf, from_server, to_server, rates);
+      copied = CopyRates(name, tf, from_server, to_server, g_hist_rates);
       if(copied < 0)
          Sleep(100);              // the terminal may still be loading this history
      }
@@ -696,50 +720,71 @@ void SendHistory(const string request_id, const string name, const string timefr
       g_skip_request = request_id;
       return;
      }
-   int digits = (int)SymbolInfoInteger(name, SYMBOL_DIGITS);
-   long period = (long)PeriodSeconds(tf);
-   long now_server = (long)TimeTradeServer();
+   g_hist_id = request_id;
+   g_hist_count = copied;
+   g_hist_index = 0;
+   g_hist_chunk = 0;
+   g_hist_digits = (int)SymbolInfoInteger(name, SYMBOL_DIGITS);
+   g_hist_from = from_utc;
+   g_hist_to = to_utc;
+   g_hist_offset = offset;
+   g_hist_period = (long)PeriodSeconds(tf);
+   g_hist_now = (long)TimeTradeServer();
+   g_hist_sent = 0;
+   g_hist_active = true;
+  }
+
+void EndHistory()
+  {
+   g_skip_request = g_hist_id;       // done or refused: never carried out twice
+   g_hist_active = false;
+   ArrayFree(g_hist_rates);
+  }
+
+void StepHistory()
+  {
+   int from_index = g_hist_index;
    string bars = "";
-   int in_chunk = 0, chunk = 0;
-   long sent = 0;
-   for(int i = 0; i < copied; i++)
+   int in_chunk = 0;
+   while(g_hist_index < g_hist_count && in_chunk < BAR_CHUNK)
      {
-      long opens = (long)rates[i].time;
-      if(opens + period + 10 > now_server)
+      int i = g_hist_index++;
+      long opens = (long)g_hist_rates[i].time;
+      if(opens + g_hist_period + 10 > g_hist_now)
          continue;                // still forming, or closed a moment ago: not sent
-      long utc = opens - offset;
-      if(utc < from_utc || utc > to_utc)
+      long utc = opens - g_hist_offset;
+      if(utc < g_hist_from || utc > g_hist_to)
          continue;
       if(in_chunk > 0)
          bars += ",";
       bars += "{\"time\":" + IntegerToString(utc) + ",";
-      bars += "\"open\":" + Dec(rates[i].open, digits) + ",";
-      bars += "\"high\":" + Dec(rates[i].high, digits) + ",";
-      bars += "\"low\":" + Dec(rates[i].low, digits) + ",";
-      bars += "\"close\":" + Dec(rates[i].close, digits) + ",";
-      bars += "\"tick_volume\":" + IntegerToString(rates[i].tick_volume) + ",";
-      bars += "\"spread\":" + IntegerToString(rates[i].spread) + "}";
+      bars += "\"open\":" + Dec(g_hist_rates[i].open, g_hist_digits) + ",";
+      bars += "\"high\":" + Dec(g_hist_rates[i].high, g_hist_digits) + ",";
+      bars += "\"low\":" + Dec(g_hist_rates[i].low, g_hist_digits) + ",";
+      bars += "\"close\":" + Dec(g_hist_rates[i].close, g_hist_digits) + ",";
+      bars += "\"tick_volume\":" + IntegerToString(g_hist_rates[i].tick_volume) + ",";
+      bars += "\"spread\":" + IntegerToString(g_hist_rates[i].spread) + "}";
       in_chunk++;
-      sent++;
-      if(in_chunk == BAR_CHUNK)
-        {
-         if(!SendBarChunk(request_id, chunk, false, bars))
-           {
-            g_skip_request = request_id;
-            return;
-           }
-         chunk++;
-         in_chunk = 0;
-         bars = "";
-        }
      }
-   if(!SendBarChunk(request_id, chunk, true, bars))
+   bool finished = (g_hist_index >= g_hist_count);
+   int status = SendBarChunk(g_hist_id, g_hist_chunk, finished, bars);
+   if(status == -1)
      {
-      g_skip_request = request_id;
+      g_hist_index = from_index;     // the backend was not reachable: the same chunk again
       return;
      }
-   g_bars_sent += sent;
-   g_skip_request = request_id;   // done: never carried out twice
+   if(status != 200)
+     {
+      EndHistory();                  // refused: not tried again
+      return;
+     }
+   g_hist_sent += in_chunk;
+   g_hist_chunk++;
+   if(finished)
+     {
+      g_bars_sent += g_hist_sent;
+      EndHistory();
+     }
   }
 
 //+------------------------------------------------------------------+
@@ -769,8 +814,11 @@ int LiveSlot(const string name, const string timeframe)
 void ReadLiveWant(const string reply, const int want)
   {
    string names[], frames[];
+   long lasts[];
    ArrayResize(names, 0);
    ArrayResize(frames, 0);
+   ArrayResize(lasts, 0);
+   long offset = ServerOffsetSeconds();
    int p = JsonValueStart(reply, "bars", want);
    if(p >= 0 && StringGetCharacter(reply, p) == '[')
      {
@@ -794,8 +842,11 @@ void ReadLiveWant(const string reply, const int want)
                int k = ArraySize(names);
                ArrayResize(names, k + 1);
                ArrayResize(frames, k + 1);
+               ArrayResize(lasts, k + 1);
                names[k] = name;
                frames[k] = frame;
+               long last_utc = 0;     // the latest bar the app holds, UTC: where to start after a restart
+               lasts[k] = ReadLongKey(one, "last", 0, last_utc) && last_utc > 0 ? last_utc + offset : 0;
               }
             i = end + 1;
            }
@@ -816,7 +867,7 @@ void ReadLiveWant(const string reply, const int want)
       keep_symbol[k] = names[k];
       keep_timeframe[k] = frames[k];
       int old = LiveSlot(names[k], frames[k]);
-      keep_last[k] = old >= 0 ? g_live_last[old] : 0;
+      keep_last[k] = old >= 0 ? g_live_last[old] : lasts[k];
       keep_retry[k] = old >= 0 ? g_live_retry_ms[old] : 0;
      }
    ArrayResize(g_live_symbol, count);
@@ -859,7 +910,11 @@ void SendLiveBars()
       if(!SymbolSelect(g_live_symbol[s], true))
          continue;
       MqlRates rates[];
-      int copied = CopyRates(g_live_symbol[s], tf, 0, 12, rates);
+      int copied;
+      if(g_live_last[s] > 0)
+         copied = CopyRates(g_live_symbol[s], tf, (datetime)(g_live_last[s] + period), (datetime)now_server, rates);
+      else
+         copied = CopyRates(g_live_symbol[s], tf, 0, 12, rates);
       if(copied <= 0)
          continue;
       int digits = (int)SymbolInfoInteger(g_live_symbol[s], SYMBOL_DIGITS);
@@ -888,6 +943,8 @@ void SendLiveBars()
          bars += BarJson(rates[i], digits, offset);
          newest = opens;
          count++;
+         if(count == LIVE_BARS_MAX)
+            break;                    // oldest first, at most 10 a call; the rest follows on the next timer
         }
       if(count == 0)
          continue;
@@ -950,42 +1007,52 @@ string DealEntryText(const long entry)
    return "in";
   }
 
-bool SendDealChunk(const string deals)
+//--- one chunk of deals. The HTTP status, -1 when the backend could not be reached.
+int SendDealChunk(const string deals)
   {
    string body = "{\"token\":" + JsonText(InpToken) + ",\"deals\":[" + deals + "]}";
    string reply = "";
    int status = Post("/api/v1/mt5/bridge/deals", body, reply, BULK_TIMEOUT);
-   if(status == -1)
-      return false;
-   if(status != 200)
-     {
+   if(status != -1 && status != 200)
       g_status = Refusal("account history", status, reply);
-      return false;
-     }
-   return true;
+   return status;
   }
 
-//--- send the deals from `from_msc` (UTC milliseconds, 0 = all), oldest first, 500 at a time
-void SendDeals(const long from_msc)
+//--- the deals from `from_msc` (UTC milliseconds, 0 = all), oldest first, 500 a timer tick
+bool   g_deals_active = false;
+long   g_deals_from = 0;
+int    g_deals_index = 0;
+
+void StartDeals(const long from_msc)
+  {
+   if(g_deals_active)
+      return;
+   g_deals_from = from_msc;
+   g_deals_index = 0;
+   g_deals_active = true;
+  }
+
+void StepDeals()
   {
    long offset = ServerOffsetSeconds();
-   datetime from_server = from_msc > 0 ? (datetime)(from_msc / 1000 + offset) : 0;
+   datetime from_server = g_deals_from > 0 ? (datetime)(g_deals_from / 1000 + offset) : 0;
    if(!HistorySelect(from_server, TimeCurrent() + 86400))
      {
       g_status = "could not read the account history";
+      g_deals_active = false;
       return;
      }
    int total = HistoryDealsTotal();
+   int from_index = g_deals_index;
    string deals = "";
    int in_chunk = 0;
-   long sent = 0;
-   for(int i = 0; i < total; i++)
+   while(g_deals_index < total && in_chunk < DEAL_CHUNK)
      {
-      ulong ticket = HistoryDealGetTicket(i);
+      ulong ticket = HistoryDealGetTicket(g_deals_index++);
       if(ticket == 0)
          continue;
       long utc_ms = HistoryDealGetInteger(ticket, DEAL_TIME_MSC) - offset * 1000;
-      if(utc_ms < from_msc)
+      if(utc_ms < g_deals_from)
          continue;
       if(in_chunk > 0)
          deals += ",";
@@ -1004,18 +1071,24 @@ void SendDeals(const long from_msc)
       deals += "\"magic\":" + IntegerToString(HistoryDealGetInteger(ticket, DEAL_MAGIC)) + ",";
       deals += "\"comment\":" + JsonText(HistoryDealGetString(ticket, DEAL_COMMENT)) + "}";
       in_chunk++;
-      sent++;
-      if(in_chunk == DEAL_CHUNK)
-        {
-         if(!SendDealChunk(deals))
-            return;
-         in_chunk = 0;
-         deals = "";
-        }
      }
-   if(in_chunk > 0 && !SendDealChunk(deals))
-      return;
-   g_deals_sent += sent;
+   if(in_chunk > 0)
+     {
+      int status = SendDealChunk(deals);
+      if(status == -1)
+        {
+         g_deals_index = from_index;     // the backend was not reachable: the same chunk again
+         return;
+        }
+      if(status != 200)
+        {
+         g_deals_active = false;         // refused: the app asks again later
+         return;
+        }
+      g_deals_sent += in_chunk;
+     }
+   if(g_deals_index >= total)
+      g_deals_active = false;
   }
 
 //+------------------------------------------------------------------+
@@ -1030,37 +1103,93 @@ bool IdWasCarriedOut(const string id)
    return false;
   }
 
+//--- an id is 8 to 64 characters; anything else is neither written nor read back
+bool ValidId(const string id)
+  {
+   int n = StringLen(id);
+   return n >= MIN_ID_LENGTH && n <= MAX_ID_LENGTH;
+  }
+
+//--- the file again, from the ids held in memory (oldest first). False when it could not be written.
+bool WriteDoneFile()
+  {
+   int handle = FileOpen(DONE_FILE, FILE_WRITE | FILE_TXT | FILE_ANSI);
+   if(handle == INVALID_HANDLE)
+      return false;
+   bool ok = true;
+   for(int i = 0; i < ArraySize(g_done_ids) && ok; i++)
+      ok = (FileWriteString(handle, g_done_ids[i] + "\n") >= (uint)StringLen(g_done_ids[i]));
+   FileFlush(handle);
+   FileClose(handle);
+   return ok;
+  }
+
+//--- the ids carried out before, the NEWEST kept if the file holds more than the limit; a file that
+//--- was too long or had a bad line is written again, so it never stays over the limit
 void LoadDoneIds()
   {
    ArrayResize(g_done_ids, 0);
    int handle = FileOpen(DONE_FILE, FILE_READ | FILE_TXT | FILE_ANSI);
    if(handle == INVALID_HANDLE)
       return;
-   while(!FileIsEnding(handle) && ArraySize(g_done_ids) < MAX_DONE_IDS)
+   string all[];
+   int count = 0;
+   bool tidy = true;
+   while(!FileIsEnding(handle))
      {
       string line = FileReadString(handle);
       StringTrimLeft(line);
       StringTrimRight(line);
-      if(StringLen(line) >= 8 && StringLen(line) <= 64)
+      if(!ValidId(line))
         {
-         int k = ArraySize(g_done_ids);
-         ArrayResize(g_done_ids, k + 1);
-         g_done_ids[k] = line;
+         if(line != "")
+            tidy = false;
+         continue;
         }
+      ArrayResize(all, count + 1, 1024);
+      all[count] = line;
+      count++;
      }
    FileClose(handle);
+   int first = 0;
+   if(count > MAX_DONE_IDS)
+     {
+      first = count - MAX_DONE_IDS;
+      tidy = false;
+     }
+   ArrayResize(g_done_ids, count - first);
+   for(int i = first; i < count; i++)
+      g_done_ids[i - first] = all[i];
+   if(!tidy)
+      WriteDoneFile();
   }
 
-//--- remember an id before its order is sent, so a restart can never repeat it. False when it
-//--- could not be written: the order is then refused.
+//--- remember an id before its order is sent, so a restart can never repeat it. False when it could
+//--- not be written down (the write is checked and flushed): the order is then refused.
 bool RememberId(const string id)
   {
+   if(!ValidId(id))
+      return false;
+   if(ArraySize(g_done_ids) >= MAX_DONE_IDS)
+     {
+      // the file never grows past the limit: the oldest tenth goes and the file is written again
+      int drop = MAX_DONE_IDS / 10;
+      int keep = ArraySize(g_done_ids) - drop;
+      for(int i = 0; i < keep; i++)
+         g_done_ids[i] = g_done_ids[i + drop];
+      ArrayResize(g_done_ids, keep);
+      if(!WriteDoneFile())
+         return false;
+     }
    int handle = FileOpen(DONE_FILE, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI);
    if(handle == INVALID_HANDLE)
       return false;
    FileSeek(handle, 0, SEEK_END);
-   FileWriteString(handle, id + "\n");
+   uint written = FileWriteString(handle, id + "\n");
+   FileFlush(handle);
    FileClose(handle);
+   if(written < (uint)StringLen(id))
+      return false;
    int k = ArraySize(g_done_ids);
    ArrayResize(g_done_ids, k + 1);
    g_done_ids[k] = id;
@@ -1080,6 +1209,24 @@ ENUM_ORDER_TYPE_FILLING FillingFor(const string name)
 bool OpensSomething(const string action)
   {
    return action == "market" || action == "limit" || action == "stop";
+  }
+
+//--- a price or stop the app did not send is EMPTY_VALUE; "0" is sent only to remove a stop
+bool Given(const double value)
+  {
+   return value != EMPTY_VALUE;
+  }
+
+//--- the volume rounded DOWN to the symbol's volume step, so an order is never larger than asked
+double StepVolume(const string name, const double volume)
+  {
+   double step = SymbolInfoDouble(name, SYMBOL_VOLUME_STEP);
+   if(step <= 0)
+      return volume;
+   int places = 0;
+   while(places < 8 && MathAbs(step * MathPow(10.0, places) - MathRound(step * MathPow(10.0, places))) > 0.000000001)
+      places++;
+   return NormalizeDouble(MathFloor(volume / step + 0.000000001) * step, places);
   }
 
 //+------------------------------------------------------------------+
@@ -1114,8 +1261,8 @@ void FlushResults()
      {
       string reply = "";
       int status = Post("/api/v1/mt5/bridge/order-results", g_results[0], reply, InpTimeoutMs);
-      if(status == -1)
-         return;                         // try again at the next check-in
+      if(status == -1 || status >= 500)
+         return;                         // not delivered (or the server failed): tried again at the next check-in
       int k = ArraySize(g_results);
       for(int i = 1; i < k; i++)
          g_results[i - 1] = g_results[i];
@@ -1156,9 +1303,9 @@ bool SendTrade(const string action, const string name_in, const string side, con
         }
       int digits = (int)SymbolInfoInteger(name, SYMBOL_DIGITS);
       req.symbol = name;
-      req.volume = volume;
-      req.sl = NormalizeDouble(sl_in, digits);
-      req.tp = NormalizeDouble(tp_in, digits);
+      req.volume = StepVolume(name, volume);
+      req.sl = Given(sl_in) ? NormalizeDouble(sl_in, digits) : 0.0;
+      req.tp = Given(tp_in) ? NormalizeDouble(tp_in, digits) : 0.0;
       if(action == "market")
         {
          MqlTick tick;
@@ -1179,7 +1326,7 @@ bool SendTrade(const string action, const string name_in, const string side, con
             req.type = buy ? ORDER_TYPE_BUY_LIMIT : ORDER_TYPE_SELL_LIMIT;
          else
             req.type = buy ? ORDER_TYPE_BUY_STOP : ORDER_TYPE_SELL_STOP;
-         req.price = NormalizeDouble(price_in, digits);
+         req.price = Given(price_in) ? NormalizeDouble(price_in, digits) : 0.0;
          req.type_time = ORDER_TIME_GTC;
          req.type_filling = ORDER_FILLING_RETURN;
         }
@@ -1197,8 +1344,9 @@ bool SendTrade(const string action, const string name_in, const string side, con
          req.action = TRADE_ACTION_SLTP;
          req.position = (ulong)position_ticket;
          req.symbol = name;
-         req.sl = NormalizeDouble(sl_in, digits);
-         req.tp = NormalizeDouble(tp_in, digits);
+         // a stop the app did not send stays as it is; only an explicit "0" removes one
+         req.sl = Given(sl_in) ? NormalizeDouble(sl_in, digits) : PositionGetDouble(POSITION_SL);
+         req.tp = Given(tp_in) ? NormalizeDouble(tp_in, digits) : PositionGetDouble(POSITION_TP);
         }
       else
          if(action == "modify_order")
@@ -1213,9 +1361,9 @@ bool SendTrade(const string action, const string name_in, const string side, con
             req.action = TRADE_ACTION_MODIFY;
             req.order = (ulong)order_ticket;
             req.symbol = name;
-            req.price = NormalizeDouble(price_in, digits);
-            req.sl = NormalizeDouble(sl_in, digits);
-            req.tp = NormalizeDouble(tp_in, digits);
+            req.price = Given(price_in) ? NormalizeDouble(price_in, digits) : OrderGetDouble(ORDER_PRICE_OPEN);
+            req.sl = Given(sl_in) ? NormalizeDouble(sl_in, digits) : OrderGetDouble(ORDER_SL);
+            req.tp = Given(tp_in) ? NormalizeDouble(tp_in, digits) : OrderGetDouble(ORDER_TP);
             req.type_time = ORDER_TIME_GTC;
             req.type_filling = (ENUM_ORDER_TYPE_FILLING)OrderGetInteger(ORDER_TYPE_FILLING);
            }
@@ -1241,6 +1389,17 @@ bool SendTrade(const string action, const string name_in, const string side, con
                     }
                   name = PositionGetString(POSITION_SYMBOL);
                   bool was_buy = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY);
+                  // A close is never larger than the position. On a netting or exchange account a
+                  // larger deal would open the opposite position instead of closing this one.
+                  double have = PositionGetDouble(POSITION_VOLUME);
+                  double close_volume = StepVolume(name, volume);
+                  if(close_volume <= 0 || close_volume > have + 0.0000001)
+                    {
+                     error = "the close volume " + DoubleToString(volume, 4) + " is more than the position's "
+                             + DoubleToString(have, 4) + (AccountInfoInteger(ACCOUNT_MARGIN_MODE) == ACCOUNT_MARGIN_MODE_RETAIL_HEDGING
+                                                          ? "" : " (a netting or exchange account would reverse it)");
+                     return false;
+                    }
                   int digits = (int)SymbolInfoInteger(name, SYMBOL_DIGITS);
                   MqlTick tick;
                   if(!SymbolInfoTick(name, tick) || tick.bid <= 0 || tick.ask < tick.bid)
@@ -1251,7 +1410,7 @@ bool SendTrade(const string action, const string name_in, const string side, con
                   req.action = TRADE_ACTION_DEAL;
                   req.position = (ulong)position_ticket;
                   req.symbol = name;
-                  req.volume = volume;
+                  req.volume = close_volume;
                   req.type = was_buy ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
                   req.price = NormalizeDouble(was_buy ? tick.bid : tick.ask, digits);
                   req.type_filling = FillingFor(name);
@@ -1291,14 +1450,17 @@ void CarryOut(const string one, const ulong arrived_ms)
    ReadStringKey(one, "symbol", 0, name);
    ReadStringKey(one, "side", 0, side);
    ReadStringKey(one, "volume", 0, volume_text);
-   ReadStringKey(one, "price", 0, price_text);
-   ReadStringKey(one, "sl", 0, sl_text);
-   ReadStringKey(one, "tp", 0, tp_text);
+   bool has_price = ReadStringKey(one, "price", 0, price_text);
+   bool has_sl = ReadStringKey(one, "sl", 0, sl_text);
+   bool has_tp = ReadStringKey(one, "tp", 0, tp_text);
    ReadStringKey(one, "comment", 0, comment);
    ReadLongKey(one, "deviation_points", 0, deviation);
    ReadLongKey(one, "position_ticket", 0, position_ticket);
    ReadLongKey(one, "order_ticket", 0, order_ticket);
    double volume = StringToDouble(volume_text);
+   double price_value = has_price ? StringToDouble(price_text) : EMPTY_VALUE;
+   double sl_value = has_sl ? StringToDouble(sl_text) : EMPTY_VALUE;
+   double tp_value = has_tp ? StringToDouble(tp_text) : EMPTY_VALUE;
 
    // 1. the trading input is off
    if(!InpAllowTrading)
@@ -1325,14 +1487,24 @@ void CarryOut(const string one, const ulong arrived_ms)
       return;
      }
    // 5. a limit of the bridge itself
+   if(deviation < 0)
+     {
+      Refuse(id, "rejected", "a negative deviation is not allowed");
+      return;
+     }
    if(OpensSomething(action))
      {
+      if(name != "")
+         volume = StepVolume(name, volume);         // to the symbol's step, never up
       if(volume <= 0 || volume > InpMaxLotsPerOrder + 0.0000001)
         {
          Refuse(id, "rejected", "over the bridge's largest lots per order (" + DoubleToString(InpMaxLotsPerOrder, 4) + ")");
          return;
         }
-      if(PositionsTotal() + OrdersTotal() >= InpMaxOpenPositions)
+      // the count is read again from the trade results of this reply, so several orders in one
+      // reply cannot go past the limit even when the terminal's own count is a moment behind
+      int open_now = MathMax(PositionsTotal() + OrdersTotal(), g_reply_base + g_reply_opened);
+      if(open_now >= InpMaxOpenPositions)
         {
          Refuse(id, "rejected", "over the bridge's largest open positions (" + IntegerToString(InpMaxOpenPositions) + ")");
          return;
@@ -1359,9 +1531,8 @@ void CarryOut(const string one, const ulong arrived_ms)
 
    MqlTradeResult res;
    string error = "", symbol_used = name;
-   bool sent = SendTrade(action, name, side, volume, StringToDouble(price_text), StringToDouble(sl_text),
-                         StringToDouble(tp_text), deviation, position_ticket, order_ticket, comment,
-                         res, error, symbol_used);
+   bool sent = SendTrade(action, name, side, volume, price_value, sl_value, tp_value,
+                         deviation, position_ticket, order_ticket, comment, res, error, symbol_used);
    if(!sent)
      {
       Refuse(id, "rejected", error);
@@ -1375,6 +1546,8 @@ void CarryOut(const string one, const ulong arrived_ms)
       text = "retcode " + IntegerToString(res.retcode);
    if(ok)
      {
+      if(OpensSomething(action))
+         g_reply_opened++;
       g_orders_done++;
       g_last_order = action + " " + symbol_used + " done (" + IntegerToString(res.retcode) + ")";
       QueueResult(id, "done", res.retcode, text, res.order, res.deal, DoubleToString(res.price, digits), DoubleToString(res.volume, 4));
@@ -1428,6 +1601,8 @@ void HandleOrders(const string reply, const ulong arrived_ms)
    int p = JsonValueStart(reply, "orders", 0);
    if(p < 0 || StringGetCharacter(reply, p) != '[')
       return;
+   g_reply_base = PositionsTotal() + OrdersTotal();
+   g_reply_opened = 0;
    int n = StringLen(reply);
    int i = p + 1;
    while(i < n)
@@ -1486,7 +1661,7 @@ void HandleWant(const string reply)
 
    int s = JsonValueStart(reply, "symbols", want);
    if(s >= 0 && StringSubstr(reply, s, 4) == "true")
-      SendSymbols();
+      StartSymbols();
 
    int h = JsonValueStart(reply, "history", want);
    if(h >= 0 && StringGetCharacter(reply, h) == '[' && StringGetCharacter(reply, h + 1) == '{')
@@ -1496,14 +1671,28 @@ void HandleWant(const string reply)
       if(ReadStringKey(reply, "request_id", h, request_id) && ReadStringKey(reply, "symbol", h, name)
          && ReadStringKey(reply, "timeframe", h, timeframe) && ReadLongKey(reply, "from", h, from_utc)
          && ReadLongKey(reply, "to", h, to_utc) && request_id != g_skip_request)
-         SendHistory(request_id, name, timeframe, from_utc, to_utc);
+         StartHistory(request_id, name, timeframe, from_utc, to_utc);
      }
 
    long deals_from = -1;
    if(ReadLongKey(reply, "deals_from_msc", want, deals_from) && deals_from >= 0)
-      SendDeals(deals_from);
+      StartDeals(deals_from);
 
    ReadLiveWant(reply, want);        // the series bots run on; closed bars go out after this
+  }
+
+//--- one chunk of a long send (history, then the symbol list, then deals) a timer tick, so the
+//--- connection stays online and orders are handled at every check-in while a big load runs
+void StepJobs()
+  {
+   if(g_hist_active)
+      StepHistory();
+   else
+      if(g_sym_chunks > 0)
+         StepSymbols();
+      else
+         if(g_deals_active)
+            StepDeals();
   }
 
 //+------------------------------------------------------------------+
@@ -1534,7 +1723,7 @@ void CheckIn()
       g_ok_count++;
       g_last_ok = TimeLocal();
       g_status = "connected";
-      HandleOrders(reply, arrived);      // orders first: they expire in seconds
+      HandleOrders(reply, started);      // orders first: they expire in seconds, counted from the request's start
       SendLiveBars();                    // closed bars next: a bot decides on each as it arrives
       HandleWant(reply);
       return;
@@ -1569,6 +1758,12 @@ void ShowStatus()
    text += " | Bars sent: " + IntegerToString(g_bars_sent) + " (live " + IntegerToString(g_live_sent) + ", series "
            + IntegerToString(ArraySize(g_live_symbol)) + ")";
    text += " | Deals sent: " + IntegerToString(g_deals_sent);
+   if(g_hist_active)
+      text += "\nSending history: chunk " + IntegerToString(g_hist_chunk + 1) + ", bar " + IntegerToString(g_hist_index) + " of " + IntegerToString(g_hist_count);
+   if(g_sym_chunks > 0)
+      text += "\nSending the symbol list: chunk " + IntegerToString(g_sym_next + 1) + " of " + IntegerToString(g_sym_chunks);
+   if(g_deals_active)
+      text += "\nSending account history: deal " + IntegerToString(g_deals_index);
    Comment(text);
   }
 
@@ -1602,6 +1797,7 @@ void OnDeinit(const int reason)
 void OnTimer()
   {
    CheckIn();
+   StepJobs();                           // one chunk of a long send, then back to the check-in
    ShowStatus();
   }
 
