@@ -46,6 +46,8 @@ log = logging.getLogger(__name__)
 
 GAP_RETRY_AFTER = timedelta(seconds=30)
 CLOSE_GRACE = timedelta(seconds=1)  # the position list must be this much newer than the fill
+DEALS_WAIT = timedelta(minutes=2)  # how long a vanished position waits for its closing deal
+_VANISHED: dict[str, datetime] = {}  # order id -> when its position was first seen missing
 
 
 @dataclass
@@ -646,15 +648,19 @@ def _record_close(
         )
         .order_by(Mt5Deal.time_msc)
     )
+    # How long this position has been missing from the terminal's list, as seen by this process.
+    waited = now - _VANISHED.setdefault(entry.id, now)
     if opened is None:
-        _event(
-            db,
-            dep,
-            "closed",
-            "a position of the bot is gone; its deals were not found",
-            now,
-            entry.id,
-        )
+        if waited >= DEALS_WAIT:
+            _event(
+                db,
+                dep,
+                "closed",
+                "a position of the bot is gone; its deals were not found",
+                now,
+                entry.id,
+            )
+            _VANISHED.pop(entry.id, None)
         return
     deals = list(
         db.scalars(
@@ -665,14 +671,17 @@ def _record_close(
     )
     outs = [d for d in deals if d.entry != "in"]
     if not outs:
-        _event(
-            db,
-            dep,
-            "closed",
-            "a position of the bot is gone; no closing deal was found",
-            now,
-            entry.id,
-        )
+        # The bridge's deal count can lag a closing deal; wait for it before giving up.
+        if waited >= DEALS_WAIT:
+            _event(
+                db,
+                dep,
+                "closed",
+                "a position of the bot is gone; no closing deal was found",
+                now,
+                entry.id,
+            )
+            _VANISHED.pop(entry.id, None)
         return
     last = outs[-1]
     note = last.comment.lower()
@@ -702,6 +711,7 @@ def _record_close(
         now,
         entry.id,
     )
+    _VANISHED.pop(entry.id, None)
 
 
 # ------------------------------------------------------------------ after a restart

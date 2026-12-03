@@ -784,6 +784,53 @@ def test_a_position_closed_at_the_broker_is_noticed_and_recorded_with_its_result
     )
 
 
+def test_a_vanished_position_waits_for_a_closing_deal_that_is_late(
+    client, auth_headers, db, user, clock, switches
+):
+    bridge, base, dep_id, _ = _running(client, auth_headers, db, user, clock)
+    _close_bar(bridge, clock, _bar_at(0), SIGNAL)
+    _carry(clock, bridge)
+    ticket = _dep(client, auth_headers, base, dep_id)["open_positions"][0]["ticket"]
+    bridge.stop_hit(ticket, "1.07911")
+    late = bridge.deals.pop()  # the bridge's deal count has not caught up with the close yet
+    clock.advance(seconds=3)
+    bridge.cycle()
+    bridge.cycle()
+    kinds = [e["kind"] for e in _dep(client, auth_headers, base, dep_id)["events"]]
+    assert "closed" not in kinds
+
+    bridge.deals.append(late)
+    clock.advance(seconds=3)
+    bridge.cycle()
+    bridge.cycle()
+    closed = [
+        e for e in _dep(client, auth_headers, base, dep_id)["events"] if e["kind"] == "closed"
+    ]
+    assert len(closed) == 1 and "stop loss hit at 1.07911" in closed[0]["text"]
+
+
+def test_a_position_with_no_closing_deal_after_two_minutes_is_recorded_as_such(
+    client, auth_headers, db, user, clock, switches
+):
+    bridge, base, dep_id, _ = _running(client, auth_headers, db, user, clock)
+    _close_bar(bridge, clock, _bar_at(0), SIGNAL)
+    _carry(clock, bridge)
+    ticket = _dep(client, auth_headers, base, dep_id)["open_positions"][0]["ticket"]
+    bridge.stop_hit(ticket, "1.07911")
+    bridge.deals.pop()
+    clock.advance(seconds=30)  # long after the fill: the wait runs from when it vanished
+    bridge.cycle()
+    bridge.cycle()
+    assert "closed" not in [e["kind"] for e in _dep(client, auth_headers, base, dep_id)["events"]]
+    clock.advance(seconds=130)
+    bridge.cycle()
+    bridge.cycle()
+    closed = [
+        e for e in _dep(client, auth_headers, base, dep_id)["events"] if e["kind"] == "closed"
+    ]
+    assert len(closed) == 1 and "no closing deal was found" in closed[0]["text"]
+
+
 def test_pause_keeps_positions_and_start_resumes_after_loading_history_again(
     client, auth_headers, db, user, clock, switches
 ):
