@@ -73,7 +73,7 @@ MT5 terminal (Windows PC now, a VPS later)            This app (the Mac now, a s
 | **0. Connection test** | Pairing, a check-in call carrying account facts and one price, a status view | The owner's terminal shows "connected" and the app shows the demo account. **Verified 2026-12-03** on a JustMarkets demo account (check-ins about 15 ms) |
 | **1. Read-only** | Symbol list with each symbol's real settings (digits, contract size, tick value, lot limits, trading hours, swap), live quotes for watched symbols, price-history download into the candle store, positions, orders, account history | The Forex screens run on the broker's symbols and real prices. **Backend and bridge built (section 10); checked on the demo terminal 2026-12-03; the Forex screens offer the broker's symbols first (section 11)** |
 | **2. Trading by hand (demo)** | Order ticket: market, limit and stop orders, stop loss and take profit, modify, partial close, close all; rules 1–4 and 7 of section 2 | An order placed in the app appears in MT5 and its result returns to the app. **Built and walked on the demo account 2026-12-03 (section 12)** |
-| **3. Bots (demo)** | Strategy rules on live bars, and Telegram or webhook signals, sending orders through the same path | A deployment on an MT5 symbol trades on the demo account |
+| **3. Bots (demo)** | Strategy rules on live closed bars, several bots at once, sending orders through the same path (Telegram and webhook signals are not part of this step) | A deployment on an MT5 symbol trades on the demo account. **Built (section 13); walked on the demo account 2026-12-04** |
 | **4. Tools** | Risk-based sizing from the stop, trade manager (breakeven, trailing, profit in steps), price-level rules, bracket orders, journal across brokers | Agreed one by one with the owner |
 
 Each step is useful alone and is verified on the owner's demo account before the next starts.
@@ -152,7 +152,8 @@ bridge in MetaEditor; the compiled `AlgoBridge.ex5` is not committed.
   whether step 2 needs a socket.~~ **Decided (2026-12-03):** measured on the owner's PC, a
   check-in over WebRequest takes about 15 ms. Step 2 uses WebRequest, polled every 500 ms
   (the step 1 default); no socket is needed. Re-measure if the app moves to a remote server.
-  **Confirmed in step 2 (2026-12-03):** at 250 ms an order went from the click to the broker's fill in\n  130 to 560 ms; no socket is needed.
+  **Confirmed in step 2 (2026-12-03):** at 250 ms an order went from the click to the broker's fill in
+  130 to 560 ms; no socket is needed.
 - ~~Symbol naming differs per broker.~~ Done in step 1: the broker's exact name is stored, and
   `base_name` (cut at the first character that is not a letter or digit, upper-cased) beside it.
 - **Daylight saving and old bars (open).** The bridge turns broker server time into UTC with the
@@ -162,6 +163,14 @@ bridge in MetaEditor; the compiled `AlgoBridge.ex5` is not committed.
   the offset of each range, or by using the broker's own offset table.
 - Legal position for real-money trading with overseas brokers from India: the owner must check
   it before rule 1 of section 2 is ever changed. Demo accounts are not affected.
+- **Bots: what is not done yet (step 3).** A bot's indicators are computed over the latest
+  `bars_needed` bars, so an EMA is seeded at the start of that window and VWAP restarts at the
+  window's first IST day: values can differ slightly from a backtest that began earlier. A
+  trailing stop, the Indian-only features and Telegram or webhook signals are not supported by
+  bots. The strategy's own timeframe is ignored in favour of the deployment's, so `H4` works
+  although the rule language has no `H4`. The late window (a sixth of the timeframe) is a first
+  choice to tune with the owner. Bars are mid prices while an order fills at the bid or ask, so a
+  bot's entry can differ from the signal bar by the spread.
 
 ## 10. Step 1 contract: read-only broker data (D113)
 
@@ -505,3 +514,181 @@ SL 1.08245, closed in two parts at 1.08380 for -0.30; position 206512301, SL mov
 1.08695, closed at 1.08380 for -0.15; the cancelled limit left no pending order. Not walked on the
 terminal: modifying a pending order, an order that expires, the `unknown` path, the bridge's own
 refusals (they are mirrored in the stand-in and tested there), a non-demo account.
+
+## 13. Step 3 contract: strategy bots on a demo account (D116)
+
+Section 2 applies to every bot order without change. A bot is a pinned, immutable strategy version
+running on one symbol and timeframe; it sends orders only through the order function of section 12
+(`orders.place`), so there is no second path. Nothing here evaluates code: the rules are the
+existing versioned JSON strategies (docs/06).
+
+### 13.1 Switches and what a bot may not do
+
+- `MT5_BOTS_ENABLED` (default false, in `.env.example`) must be true for any bot to send an order,
+  and `MT5_ORDERS_ENABLED` too. The order function checks it itself (`bots_switch`, for a source
+  that starts with `bot:`), after `server_switch` and `account_demo`; starting a bot is refused with
+  `MT5_BOTS_DISABLED` while either switch is off. Restart the backend after changing a switch.
+- **Demo only, both checks, as in step 2:** the app refuses to make a deployment or start one on an
+  account that is not demo, and `account_demo` runs on every order; the bridge refuses any order on
+  an account that is not demo.
+- Features marked backtest-only stay refused (`BACKTEST_ONLY_FEATURE`: partial exits, option leg
+  lists). An option selector (Indian options) and an enabled trailing stop are refused too, with a
+  plain 422; an ATR stop or target needs an ATR indicator in the strategy.
+- Every bot order has `source = "bot:<deployment id>"` (the column is 40 characters, migration
+  `0023_mt5_bots`) and passes every check of 12.3, with the account-wide limits and the kill switch
+  shared with manual orders. The kill switch stops every bot's entries at once; exits still go.
+
+### 13.2 Live closed bars
+
+- The check-in reply's `want` gains `"bars": [{symbol, timeframe}]`: the series of bots that are
+  `starting`, `running` or `paused`. The bridge sends each bar once as it closes with
+  `POST /api/v1/mt5/bridge/bars` `{token, symbol, timeframe, bars:[{time, open, high, low, close,
+  tick_volume, spread}]}` (at most 10 bars, ascending; same bar shape as history). `time` is the
+  opening time in UTC epoch seconds. A bar that is still forming is refused with 422.
+- A live bar is stored exactly like a loaded one: `fx_mt5`, mid = bid + spread × point / 2, one
+  instrument per connection and symbol. A bar already held is ignored (a repeat, or one history
+  loaded), and a stored bar is never changed.
+- **Gap.** If the bar before a new bar is missing while the symbol's trading hours were open, the
+  bot's entries pause, a history request for the missing range is made, and the bot resumes when
+  that request is done. A weekend or a closed session is not a gap. No indicator is computed across
+  a gap, and decisions during it are recorded as `gap`.
+- **Warm-up.** `bars_needed` is the longest indicator's lookback plus 50 bars, at least 100 (a plain
+  average needs its period; EMA, RSI and ATR need three times it; MACD three times the slow period
+  plus the signal). Starting loads the history needed (a range of twice that many bars plus 3 days,
+  to cover weekends, at most 200,000 bars); the bot does not run, and shows the reason, unless that
+  many bars are stored up to now. The engine always reads the latest `bars_needed` bars, so a
+  restart reproduces the same values.
+
+### 13.3 Deployments (`mt5_deployments`, `mt5_decisions`, `mt5_approvals`, `mt5_bot_events`)
+
+A deployment holds: the pinned strategy version, connection, broker symbol, timeframe (`M1`…`D1`;
+the strategy's own `context.timeframe` is informational), sizing (`fixed_lots`, or `risk_percent` of
+the balance risked to the stop, at most 10), mode (`approval`, the default, or `auto`), limits (open
+positions of this bot, default 1; trades per UTC day; the bot's daily loss limit in account
+currency), `on_stop` (`keep` or `close`) and a status: `stopped | starting | running | paused |
+error`, with a note.
+
+- At most 10 deployments are `starting` or `running` per connection.
+- The bridge reports the margin mode in the check-in (`account.margin_mode`: `netting`, `exchange`
+  or `hedging`). On a netting or exchange account only one running bot per symbol is allowed; on a
+  hedging account several are. A bridge that does not report it (older than 0.4.0) cannot start a bot.
+- The symbol must be on the watch list so its price arrives, and the account must be demo.
+- Start (also used to resume a paused bot) loads the history again, then runs. Pause keeps open
+  positions and drops waiting approvals. Stop does the same and, with `on_stop = "close"`, sends a
+  close order for each position the bot owns (through the order function). Delete needs a stopped
+  bot, removes its decisions, and leaves its orders in the log.
+
+### 13.4 The engine
+
+- **One decision per deployment and bar**, enforced by a unique key `(deployment, bar opening time)`
+  that is claimed before anything is evaluated, so a repeated bar or a restart cannot enter twice.
+  The row stores the outcome (`none`, `enter_long`, `enter_short`, `exit`, `blocked`, `late`, `gap`,
+  `no_data`, `error`), the reason, the close and every indicator value at the bar, which of the four
+  rule groups held, and the order or approval it led to.
+- **Nothing fires late.** A bar is acted on only if it reaches the app within a window after its
+  close: a sixth of the timeframe, so 10 seconds for M1, at most 10 minutes. A later bar is stored
+  and recorded as `late, no action`.
+- **Rules** run on closed bars only (the engine of docs/06, no look-ahead): exits first for each
+  position the bot owns, then entries when the bot is flat, inside the session filter and the
+  strategy's market sessions. Long and short entry both true: none taken. The strategy's exit time
+  (IST) closes what the bot holds and blocks an entry from the bar whose next bar starts at or after it.
+- **Entries** carry the strategy's stop loss and take profit (percent, points or ATR from the closed
+  bar; target in R), computed from the price the order will meet (ask for a buy, bid for a sell) and
+  sent with the order (rule 7). A stop is rounded away from the price and a target toward it, to the
+  tick. A bot's own limits are checked first (open positions, trades per day, daily loss in closed
+  and open result); the order function then runs every check of 12.3.
+- **Exits** are close orders. **A bot manages only the positions it opened**: an entry order's tag
+  (`AB:` + 12 characters of its id, written into the MT5 comment) found in a position's comment.
+  A position on the same symbol that the bot did not open is never touched, and two bots on one
+  hedging account each see only their own.
+- **Approval mode:** the signal creates a request that waits 60 seconds for the owner and is then
+  dropped. The order is made only when it is approved, with the price of that moment, and then goes
+  through every check. **Auto mode:** the order is made at once.
+- **After a restart** nothing needs rebuilding in memory: a bot's position is read from its own
+  stored orders and the bridge's position snapshot, and a restart is noted in its events.
+- **A position closed at the broker** (its stop or target) is noticed when it leaves the snapshot and
+  the deals are in step; the bot records one event with how it closed and the net result, from the
+  deals.
+
+### 13.5 Sizing
+
+`fixed_lots` uses the lots given (they must fit the symbol's minimum, maximum and step). `risk_percent`
+sends `balance × percent / 100 ÷ (stop distance ÷ tick size × tick value)` lots, rounded down to the
+step, in exact decimal arithmetic; the strategy's `max_risk_per_trade` caps the amount at risk. Below
+the minimum lot no order is made and the decision says why. The account's limits (12.2) still apply.
+
+### 13.6 App routes (login needed, own data only; another user's connection or bot is `404`)
+
+| Route | Purpose |
+|---|---|
+| `GET`, `POST /connections/{id}/deployments` | list; create (`409` unless demo) |
+| `POST /connections/{id}/deployments/preview` | the history a start will load and the checks that will apply, or the reason it cannot be made |
+| `GET`, `DELETE /connections/{id}/deployments/{dep}` | read (with its recent events); delete a stopped bot |
+| `POST …/{dep}/start`, `/pause`, `/stop` | control; stop returns the close orders it made |
+| `GET …/{dep}/decisions`, `/orders`, `/results` | decisions (newest first); the bot's orders; trades, win rate, profit, largest loss, swap and commission from the stored deals, and today's result |
+| `GET /approvals`, `POST /approvals/{id}/approve`, `/reject` | waiting requests on every connection; decide one (`409` when it is expired or already decided) |
+| `POST /bridge/bars` | the bridge's closed bars (token in the body) |
+
+### 13.7 The bridge (`mt5/AlgoBridge.mq5` 0.4.0)
+
+Sends the closed bars of the series in `want.bars` as they close (first sight: from the bar after the
+latest the history request covers), retries a bar the app did not take, and reports
+`ACCOUNT_MARGIN_MODE`. The chart text adds live bars and the number of series. The order code is
+unchanged. Compiled with 0 errors and 0 warnings.
+
+### 13.8 Screens
+
+Forex → Bots (MT5): the list (status, symbol, timeframe, mode, open position, today's result), a
+create flow that shows the checks that will apply, the history needed and the late window, and a page
+per bot with a decision for each bar and the values behind it, its orders, its results and its events,
+with Start, Pause, Stop and Delete. A waiting approval shows on every screen with a countdown. The
+chart workspace marks the bot's carried-out entries and exits on the bars on screen. Strategy Studio
+has an MT5 tab: choose a symbol and see the strategy's indicators on its stored bars, then make a bot
+from a saved version. The screens are built for phone width; this was not checked on a phone.
+
+### 13.9 Checked on the owner's demo account (2026-12-03 to 04, JustMarkets-Demo6, hedging account)
+
+`MT5_ORDERS_ENABLED=true`, `MT5_BOTS_ENABLED=true` and `InpAllowTrading=true` were on **only for this
+walk**. Afterwards the bridge input was turned off and the backend was restarted without the
+switches; the connection then reported `orders_enabled` and `bots_enabled` false, and a start was
+refused with `MT5_BOTS_DISABLED`. Bridge 0.4.0 reported `hedging`.
+
+Two bots ran together for 32 minutes (16:06:41 to 16:38:37 UTC), both M1, 0.01 lots, stop and target
+sent with every entry, at most 1 open position each:
+
+- **EMA 3/8 cross on EURUSD.m, auto**, long and short (stop 0.04% of the price, target 1.5 R). Its
+  30 bars gave 29 `none` and 1 entry: a sell at 16:10 (bar closed 16:11:00; the bar reached the app
+  1.26 s after its close; the order was filled 0.58 s later, **1.84 s from the bar close to the
+  fill**) at 1.08267, SL 1.08315, TP 1.08205. The target was hit at 16:20 for +0.62 USD. EURUSD did
+  not cross again, which is why this bot made one trade.
+- **RSI 7 on XAUUSD.m, approval** (long below 42, short above 58, stop 0.08%, target 1 R). 32
+  decisions: 8 `enter_long`, 3 `enter_short`, 13 `blocked` (the bot already held its one position)
+  and 8 `none`. Ten orders were filled; the eleventh signal was left to time out. The bar reached the
+  app 1.2 to 1.5 s after its close in every case. From the approval to the fill: 194 to 673 ms (ten
+  orders, median about 0.5 s). Of the 11 approvals, 10 were accepted (by a script, a few seconds
+  after each appeared) and **1 was left to time out**: the request waited its 60 seconds and was
+  dropped, and no order was made. Result: 10 trades, 3 wins, 7 losses, gold fell through the window;
+  net -11.82 USD including the last position, which was closed by hand when the bots were stopped.
+
+Also done: **pause and resume** (EMA paused at 16:18:42, resumed at 16:20:01 with a fresh history
+load; no decision was made while paused); **the backend restarted twice mid-run** (16:21:3x and
+16:32:0x, each down for about 20 seconds): both bots noted the restart, rebuilt their positions from
+the stored orders and the position list, took the next bar normally (no late bar, no second entry),
+and an approval created just before the second restart was approved after it. No bar was late and
+no gap occurred in this walk (both are tested in the stand-in). The bridge reported 12 orders done
+and 0 refused (1 EMA, 10 RSI, 1 manual close), 64 live bars sent.
+
+Results against the terminal: the account balance fell from 60 779.55 (the day's first check-in) to
+60 768.35, **-11.20**, and the net of the 22 stored deals since the walk began (11 round trips,
+swap and commission zero on this account) is exactly -11.20: EMA +0.62, RSI -11.82. The balance on
+the terminal's History tab (60 768.35 USD) is the same figure. **Not verified: the History tab's own
+list.** Its period filter showed no rows and the filter's menu cannot be reached from the tools used
+in this session, so the 22 deals were compared through the app's copy of the terminal's deals (read
+with `HistoryDeal*`) and the balance, not row by row on screen. The chart showed the bots' arrows.
+
+Found and fixed during the walk: a position closed by its target within seconds was recorded as
+"no closing deal was found" because the bridge's deal count can lag the closing deal. The bot now
+waits up to two minutes from when the position vanished for the deal before it gives up. Five such
+rows from the first run remain in the dev database's bot events; they are history and are not edited.
+Not walked: a late bar, a gap, a netting account, the daily-loss and trades-per-day limits and the
+kill switch on the terminal (all tested in the stand-in), and the phone layout on a real phone.
