@@ -37,7 +37,7 @@ from app.db.models import (
     User,
 )
 from app.fx.backtest import in_market_sessions
-from app.mt5 import account_data, bars, bots, clean, history
+from app.mt5 import account_data, bars, bots, clean, history, tlb_bot
 from app.mt5 import orders as order_flow
 from app.strategies import engine as rules
 from app.strategies.dsl import StrategyDSL
@@ -220,6 +220,8 @@ def _decide(
             "no_data",
             f"no action: {len(candles)} stored bars, {dep.bars_needed} needed up to this bar",
         ), {}
+    if dsl.signal_model is not None:
+        return _decide_model(db, row, dep, dsl, sym, candles, at, step, now)
     series = [
         rules.Bar(as_utc(c.ts_utc), c.open, c.high, c.low, c.close, c.volume) for c in candles
     ]
@@ -268,6 +270,220 @@ def _decide(
         ), shown
     order, text = _place_entry(db, row, dep, dsl, sym, side, atr, now)
     return Outcome(kind, text, order_id=None if order is None else order.id), shown
+
+
+MODEL_ENTER = {"buy": "enter_long", "sell": "enter_short"}
+
+
+def _bars_in_trade(position: dict[str, Any], at: datetime, step: timedelta, mode: str) -> int:
+    """Bars from the one the position opened in to the bar that just closed (`at` is its open)."""
+    seconds = int(step.total_seconds())
+    opened = int(position["time_msc"]) // 1000
+    bar = opened - opened % seconds
+    first = bar - seconds if mode == "close" else bar  # a market entry fills just after a close
+    return (int(at.timestamp()) - first) // seconds
+
+
+def _decide_model(
+    db: Session,
+    row: Mt5Connection,
+    dep: Mt5Deployment,
+    dsl: StrategyDSL,
+    sym: Mt5Symbol,
+    candles: list[Any],
+    at: datetime,
+    step: timedelta,
+    now: datetime,
+) -> tuple[Outcome, dict[str, Any]]:
+    """A built-in signal model decides (docs/29 section 14.7). Stops and targets come from the
+    model; a time exit is a close order; everything else is the same as for rules."""
+    model = dsl.signal_model
+    assert model is not None
+    analysis = tlb_bot.analyze(model, sym, candles, step)
+    shown = analysis.shown
+    mine = bots.owned(db, row, dep)
+    if model.max_bars_in_trade > 0:
+        due = [
+            p
+            for p in mine.positions
+            if _bars_in_trade(p, at, step, model.entry_mode) >= model.max_bars_in_trade - 1
+        ]
+        if due:
+            return _exit(db, row, dep, due, "time exit", now), shown
+    if model.entry_mode == "limit_at_line":
+        return _manage_limits(db, row, dep, dsl, sym, analysis, mine, at, now), shown
+    if not analysis.entries:
+        return Outcome("none", "no signal on this bar"), shown
+    entry = analysis.entries[0]
+    kind = MODEL_ENTER[entry.side]
+    blocked = _entry_block(db, row, dep, dsl, mine, at, False, now)
+    if blocked is not None:
+        return Outcome("blocked", f"{entry.side} signal, not taken: {blocked}"), shown
+    plan = {
+        "model": "tlb",
+        "kind": "market",
+        "side": entry.side,
+        "line": clean.show(entry.line),
+        "stop": clean.show(entry.stop),
+        "line_target": clean.show(entry.line_target),
+        "bar": at.isoformat(),
+    }
+    if dep.mode == "approval":
+        approval = _ask(db, row, dep, "enter", plan, now)
+        return Outcome(kind, "retest signal; waiting for approval", approval_id=approval.id), shown
+    order, text = _place_model_entry(db, row, dep, dsl, sym, plan, now)
+    return Outcome(kind, text, order_id=None if order is None else order.id), shown
+
+
+def _place_model_entry(
+    db: Session,
+    row: Mt5Connection,
+    dep: Mt5Deployment,
+    dsl: StrategyDSL,
+    sym: Mt5Symbol,
+    plan: dict[str, Any],
+    now: datetime,
+) -> tuple[Mt5Order | None, str]:
+    """The order a model signal asks for: a market order with the model's stop, or a limit order."""
+    model = dsl.signal_model
+    assert model is not None
+    side = plan["side"]
+    balance = Decimal((row.account_json or {})["balance"])
+    if plan["kind"] == "limit":
+        price, sl, tp = Decimal(plan["price"]), Decimal(plan["stop"]), Decimal(plan["target"])
+        lots = bots.lots_for(dep, dsl, sym, balance, abs(price - sl))
+        if isinstance(lots, str):
+            return None, f"no order: {lots}"
+        order = order_flow.place(
+            db,
+            row,
+            order_flow.OrderRequest(
+                action="limit", symbol=dep.symbol, side=side, volume=lots, price=price, sl=sl, tp=tp
+            ),
+            now,
+            bots.source_of(dep),
+        )
+        if order.status == "rejected":
+            return order, f"limit order refused: {order.reason}"
+        return order, f"limit {side} {clean.show(lots)} lots at {clean.show(price)}"
+    quote = (row.quotes_json or {}).get(dep.symbol)
+    if quote is None:
+        return None, "no order: no price has been reported for the symbol"
+    ref = Decimal(quote["ask"] if side == "buy" else quote["bid"])
+    entry = tlb_bot.Entry(
+        side, Decimal(plan["line"]), Decimal(plan["stop"]), Decimal(plan["line_target"])
+    )
+    found = tlb_bot.market_levels(model, entry, ref, sym)
+    if isinstance(found, str):
+        return None, f"no order: {found}"
+    sl, tp, distance = found
+    lots = bots.lots_for(dep, dsl, sym, balance, distance)
+    if isinstance(lots, str):
+        return None, f"no order: {lots}"
+    return _send_market(db, row, dep, side, lots, sl, tp, now)
+
+
+def _resting(
+    db: Session, row: Mt5Connection, dep: Mt5Deployment
+) -> dict[str, tuple[Mt5Order, dict[str, Any]]]:
+    """The bot's limit orders waiting at the broker, by side."""
+    out: dict[str, tuple[Mt5Order, dict[str, Any]]] = {}
+    for order in bots.entry_orders(db, dep):
+        if order.action != "limit" or order.status != "done" or order.side is None:
+            continue
+        waiting = next((p for p in (row.orders_json or []) if order.tag in p["comment"]), None)
+        if waiting is not None:
+            out[order.side] = (order, waiting)
+    return out
+
+
+def _manage_limits(
+    db: Session,
+    row: Mt5Connection,
+    dep: Mt5Deployment,
+    dsl: StrategyDSL,
+    sym: Mt5Symbol,
+    analysis: tlb_bot.Analysis,
+    mine: bots.Owned,
+    at: datetime,
+    now: datetime,
+) -> Outcome:
+    """ "limit_at_line": after a break a limit order rests at the line, moved when the line's price
+    changes, and cancelled when the line is dropped, used or replaced, the window ends or the
+    signal is rejected. A new limit order waits for approval in approval mode; moving or
+    cancelling one the bot already has does not."""
+    source = bots.source_of(dep)
+    resting = _resting(db, row, dep)
+    flying = {
+        o.side
+        for o in bots.entry_orders(db, dep)
+        if o.action == "limit" and o.status in order_flow.IN_FLIGHT
+    }
+    notes: list[str] = []
+    kind = "none"
+    first_order: str | None = None
+    approval_id: str | None = None
+    for side in ("buy", "sell"):
+        want = analysis.limits.get(side)
+        have = resting.get(side)
+        if have is not None:
+            order, waiting = have
+            ticket = waiting["ticket"]
+            if want is None:
+                placed = order_flow.place(
+                    db,
+                    row,
+                    order_flow.OrderRequest(action="cancel_order", order_ticket=ticket),
+                    now,
+                    source,
+                )
+                notes.append(f"{side} limit cancelled ({placed.status})")
+            elif (Decimal(waiting["price"]), Decimal(waiting["sl"]), Decimal(waiting["tp"])) != (
+                want.price,
+                want.stop,
+                want.target,
+            ):
+                placed = order_flow.place(
+                    db,
+                    row,
+                    order_flow.OrderRequest(
+                        action="modify_order",
+                        order_ticket=ticket,
+                        price=want.price,
+                        sl=want.stop,
+                        tp=want.target,
+                    ),
+                    now,
+                    source,
+                )
+                notes.append(f"{side} limit moved to {clean.show(want.price)} ({placed.status})")
+            continue
+        if want is None or side in flying:
+            continue
+        blocked = _entry_block(db, row, dep, dsl, mine, at, False, now)
+        if blocked is not None:
+            notes.append(f"{side} limit not placed: {blocked}")
+            continue
+        plan = {
+            "model": "tlb",
+            "kind": "limit",
+            "side": side,
+            "price": clean.show(want.price),
+            "stop": clean.show(want.stop),
+            "target": clean.show(want.target),
+            "bar": at.isoformat(),
+        }
+        kind = MODEL_ENTER[side]
+        if dep.mode == "approval":
+            approval_id = approval_id or _ask(db, row, dep, "enter", plan, now).id
+            notes.append(f"{side} limit at {clean.show(want.price)}: waiting for approval")
+        else:
+            made, text = _place_model_entry(db, row, dep, dsl, sym, plan, now)
+            first_order = first_order or (None if made is None else made.id)
+            notes.append(text)
+    return Outcome(
+        kind, "; ".join(notes) or "no limit order to place or change", first_order, approval_id
+    )
 
 
 def _entry_block(
@@ -324,11 +540,24 @@ def _place_entry(
     lots = bots.lots_for(dep, dsl, sym, balance, found.stop_distance)
     if isinstance(lots, str):
         return None, f"no order: {lots}"
+    return _send_market(db, row, dep, side, lots, found.sl, found.tp, now)
+
+
+def _send_market(
+    db: Session,
+    row: Mt5Connection,
+    dep: Mt5Deployment,
+    side: str,
+    lots: Decimal,
+    sl: Decimal,
+    tp: Decimal | None,
+    now: datetime,
+) -> tuple[Mt5Order, str]:
     order = order_flow.place(
         db,
         row,
         order_flow.OrderRequest(
-            action="market", symbol=dep.symbol, side=side, volume=lots, sl=found.sl, tp=found.tp
+            action="market", symbol=dep.symbol, side=side, volume=lots, sl=sl, tp=tp
         ),
         now,
         bots.source_of(dep),
@@ -499,8 +728,11 @@ def approve(db: Session, user: User, approval_id: str, now: datetime) -> dict[st
         sym = _symbol(db, row, dep.symbol)
         assert sym is not None
         plan = approval.plan_json
-        atr = None if plan.get("atr") is None else Decimal(plan["atr"])
-        order, text = _place_entry(db, row, dep, _dsl(db, dep), sym, plan["side"], atr, now)
+        if plan.get("model") == "tlb":
+            order, text = _place_model_entry(db, row, dep, _dsl(db, dep), sym, plan, now)
+        else:
+            atr = None if plan.get("atr") is None else Decimal(plan["atr"])
+            order, text = _place_entry(db, row, dep, _dsl(db, dep), sym, plan["side"], atr, now)
     approval.order_id = None if order is None else order.id
     decision = db.get(Mt5Decision, approval.decision_id) if approval.decision_id else None
     if decision is not None and order is not None:
@@ -631,6 +863,14 @@ def _reconcile(db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetim
             continue
         if any(entry.tag in p["comment"] for p in positions):
             continue
+        if entry.action == "limit" and not db.scalar(
+            select(Mt5Deal.id).where(
+                Mt5Deal.connection_id == row.id,
+                Mt5Deal.entry == "in",
+                Mt5Deal.comment.contains(entry.tag),
+            )
+        ):
+            continue  # a limit order that never filled has no position to record
         if seen <= as_utc(entry.finished_at) + CLOSE_GRACE or not in_step:
             continue
         _record_close(db, row, dep, entry, now)

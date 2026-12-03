@@ -50,6 +50,7 @@ MAX_RISK_PERCENT = Decimal("10")
 MIN_BARS = 100
 MARGIN_BARS = 50
 MAX_BARS_NEEDED = 5000
+TLB_WINDOW = 1500  # bars a signal model reads (the same as the chart overlay)
 SINGLE_POSITION_MODES = ("netting", "exchange")
 APPROVAL_TTL = timedelta(seconds=60)
 LATE_CAP = timedelta(minutes=10)
@@ -154,12 +155,26 @@ def load_strategy(
     refuse_backtest_only(dsl, "an MT5 bot")
     if dsl.option is not None:
         raise ValidationError("an option selector is for Indian options; an MT5 bot cannot use it")
+    if dsl.signal_model is not None:  # the model decides entries, stops and targets (section 14)
+        return version, strategy, dsl
     if dsl.risk.trailing_stop.enabled:
         raise ValidationError("a trailing stop is not supported by MT5 bots yet")
     methods = {dsl.risk.stop_loss.method} | ({dsl.risk.target.method} if dsl.risk.target else set())
     if "atr" in methods and atr_indicator_id(dsl) is None:
         raise ValidationError("an ATR stop or target needs an ATR indicator in the strategy")
     return version, strategy, dsl
+
+
+def check_model_account(dsl: StrategyDSL, row: Mt5Connection) -> None:
+    """A netting or exchange account holds one position per symbol, so a model that trades both
+    directions (a long and a short may be open together) cannot run there."""
+    model = dsl.signal_model
+    mode = (row.account_json or {}).get("margin_mode")
+    if model is not None and model.direction == "both" and mode in SINGLE_POSITION_MODES:
+        raise BotConflict(
+            f"this is a {mode} account, which holds one position per symbol: the model's "
+            'direction "both" is refused here; use "long" or "short"'
+        )
 
 
 def lookback(dsl: StrategyDSL) -> int:
@@ -180,6 +195,8 @@ def lookback(dsl: StrategyDSL) -> int:
 
 
 def bars_needed(dsl: StrategyDSL) -> int:
+    if dsl.signal_model is not None:
+        return TLB_WINDOW
     return min(max(lookback(dsl) + MARGIN_BARS, MIN_BARS), MAX_BARS_NEEDED)
 
 
@@ -211,6 +228,7 @@ def create(db: Session, user: User, row: Mt5Connection, p: Params, now: datetime
     need_demo(row)
     version, _strategy, dsl = load_strategy(db, user, p.strategy_version_id)
     check_symbol(db, row, p)
+    check_model_account(dsl, row)
     dep = Mt5Deployment(
         connection_id=row.id,
         strategy_version_id=version.id,
@@ -344,6 +362,7 @@ def start(db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetime) ->
     assert version is not None
     dsl = StrategyDSL.model_validate(version.dsl_json)
     refuse_backtest_only(dsl, "an MT5 bot")
+    check_model_account(dsl, row)
     sym = db.scalar(
         select(Mt5Symbol).where(Mt5Symbol.connection_id == row.id, Mt5Symbol.name == dep.symbol)
     )
@@ -449,7 +468,7 @@ def entry_orders(db: Session, dep: Mt5Deployment) -> list[Mt5Order]:
     return list(
         db.scalars(
             select(Mt5Order)
-            .where(Mt5Order.source == source_of(dep), Mt5Order.action == "market")
+            .where(Mt5Order.source == source_of(dep), Mt5Order.action.in_(("market", "limit")))
             .order_by(Mt5Order.created_at)
         )
     )
@@ -465,8 +484,13 @@ def owned(db: Session, row: Mt5Connection, dep: Mt5Deployment) -> Owned:
         if order.status in ("rejected", "expired", "cancelled"):
             continue
         found = next((p for p in positions if order.tag in p["comment"]), None)
+        resting = order.action == "limit" and any(
+            order.tag in o["comment"] for o in (row.orders_json or [])
+        )
         if found is not None:
             out.positions.append(found)
+        elif resting:
+            out.pending += 1  # a limit order waiting at the broker
         elif order.status in order_flow.IN_FLIGHT:
             out.pending += 1
         elif (
@@ -487,12 +511,25 @@ def owned(db: Session, row: Mt5Connection, dep: Mt5Deployment) -> Owned:
 
 
 def trades_today(db: Session, dep: Mt5Deployment, now: datetime) -> int:
+    """Entries made today (UTC). A limit order counts once it has filled, not while it rests or
+    after it was cancelled."""
     start = datetime(now.year, now.month, now.day, tzinfo=UTC)
-    return sum(
-        1
-        for o in entry_orders(db, dep)
-        if o.status not in ("rejected", "expired", "cancelled") and as_utc(o.created_at) >= start
-    )
+    count = 0
+    for o in entry_orders(db, dep):
+        if o.status in ("rejected", "expired", "cancelled") or as_utc(o.created_at) < start:
+            continue
+        if o.action == "limit":
+            filled = db.scalar(
+                select(Mt5Deal.id).where(
+                    Mt5Deal.entry == "in",
+                    Mt5Deal.comment.contains(o.tag),
+                    Mt5Deal.symbol == o.symbol,
+                )
+            )
+            if filled is None:
+                continue
+        count += 1
+    return count
 
 
 # ------------------------------------------------------------------ stops, targets and size
@@ -731,6 +768,26 @@ def results(db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetime) 
 # ------------------------------------------------------------------ reading
 
 
+def model_view(version: StrategyVersion | None) -> dict[str, Any] | None:
+    """The built-in model a version runs, with its settings, for the chart; None for rules."""
+    if version is None:
+        return None
+    model = StrategyDSL.model_validate(version.dsl_json).signal_model
+    if model is None:
+        return None
+    return {
+        "name": "trendline_breaker",
+        "swing_length": model.swing_length,
+        "retest_bars": model.retest_bars,
+        "direction": model.direction,
+        "stop_buffer_ticks": model.stop_buffer_ticks,
+        "risk_reward": format(model.risk_reward.normalize(), "f"),
+        "max_bars_in_trade": model.max_bars_in_trade,
+        "entry_mode": model.entry_mode,
+        "target_basis": model.target_basis,
+    }
+
+
 def to_public(db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetime) -> dict[str, Any]:
     version = db.get(StrategyVersion, dep.strategy_version_id)
     strategy = None if version is None else db.get(Strategy, version.strategy_id)
@@ -744,6 +801,7 @@ def to_public(db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetime
         "strategy_name": None if strategy is None else strategy.name,
         "strategy_version_id": dep.strategy_version_id,
         "strategy_version": None if version is None else version.version_int,
+        "signal_model": model_view(version),
         "symbol": dep.symbol,
         "timeframe": dep.timeframe,
         "sizing": {"method": dep.sizing_method, "value": clean.show(dep.sizing_value)},

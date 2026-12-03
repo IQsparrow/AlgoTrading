@@ -8,6 +8,7 @@ webhook, D96). Everything else needs a login and shows only the user's own conne
 from __future__ import annotations
 
 import logging
+from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
@@ -20,7 +21,7 @@ from app.core.errors import ValidationError
 from app.core.time import now_utc
 from app.db.base import get_db
 from app.db.models import User
-from app.mt5 import account_data, bots, history, orders, risk, service, symbols
+from app.mt5 import account_data, bots, history, orders, risk, service, symbols, tlb
 from app.mt5 import bars as live_bars
 from app.mt5 import engine as bot_engine
 
@@ -560,6 +561,108 @@ def get_order(
     return orders.get_order(db, row, order_id)
 
 
+# ------------------------------------------------------------------ Trendline Breaker (D117)
+
+MODEL = CONNECTION + "/models/trendline-breaker"
+
+
+def _tlb_params(
+    swing_length: int,
+    retest_bars: int,
+    direction: str,
+    stop_buffer_ticks: int,
+    risk_reward: str,
+    max_bars_in_trade: int,
+) -> Any:
+    return tlb.params_from(
+        {
+            "swing_length": swing_length,
+            "retest_bars": retest_bars,
+            "direction": direction,
+            "stop_buffer_ticks": stop_buffer_ticks,
+            "risk_reward": risk_reward,
+            "max_bars_in_trade": max_bars_in_trade,
+        }
+    )
+
+
+@router.get(MODEL)
+def tlb_overlay(
+    connection_id: str,
+    symbol: str = Query(max_length=64),
+    timeframe: str = Query(max_length=3),
+    to: AwareDatetime | None = None,
+    bars: int = Query(tlb.OVERLAY_BARS, ge=1, le=tlb.OVERLAY_BARS_MAX),
+    swing_length: int = Query(5, ge=1, le=100),
+    retest_bars: int = Query(20, ge=1, le=1000),
+    direction: str = Query("both", max_length=5),
+    stop_buffer_ticks: int = Query(0, ge=0, le=100_000),
+    risk_reward: str = Query("2", max_length=12),
+    max_bars_in_trade: int = Query(0, ge=0, le=100_000),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Lines and markers of the Trendline Breaker over closed bars up to `to`. The model runs
+    here, on the stored bars, never in the browser; nothing after `to` is read."""
+    row = service.get_connection(db, user, connection_id)
+    params = _tlb_params(
+        swing_length, retest_bars, direction, stop_buffer_ticks, risk_reward, max_bars_in_trade
+    )
+    if timeframe not in history.TIMEFRAMES:
+        raise ValidationError(f"timeframe must be one of {', '.join(history.TIMEFRAMES)}")
+    sym = symbols.get_symbol(db, row, symbol)
+    return tlb.overlay(db, row, sym, timeframe=timeframe, params=params, end=to, bars=bars)
+
+
+@router.get(MODEL + "/report")
+def tlb_report(
+    connection_id: str,
+    symbol: str = Query(max_length=64),
+    timeframe: str = Query(max_length=3),
+    from_: AwareDatetime = Query(alias="from"),
+    to: AwareDatetime = Query(),
+    swing_length: int = Query(5, ge=1, le=100),
+    retest_bars: int = Query(20, ge=1, le=1000),
+    direction: str = Query("both", max_length=5),
+    stop_buffer_ticks: int = Query(0, ge=0, le=100_000),
+    risk_reward: str = Query("2", max_length=12),
+    max_bars_in_trade: int = Query(0, ge=0, le=100_000),
+    target_basis: str = Query("fill", max_length=4),
+    max_chase: str | None = Query(None, max_length=12),
+    lots: str = Query("0.01", max_length=12),
+    commission_per_lot: str = Query("0", max_length=12),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """The same trades three ways over stored bars: at the line with no costs (the indicator, not
+    achievable live), a market order at the retest close, and a limit order resting at the line."""
+    row = service.get_connection(db, user, connection_id)
+    params = _tlb_params(
+        swing_length, retest_bars, direction, stop_buffer_ticks, risk_reward, max_bars_in_trade
+    )
+    try:
+        size, fee = Decimal(lots), Decimal(commission_per_lot)
+        chase = None if max_chase in (None, "") else Decimal(max_chase)
+    except ArithmeticError:
+        raise ValidationError("lots, commission and max_chase must be numbers") from None
+    if timeframe not in history.TIMEFRAMES:
+        raise ValidationError(f"timeframe must be one of {', '.join(history.TIMEFRAMES)}")
+    sym = symbols.get_symbol(db, row, symbol)
+    return tlb.report(
+        db,
+        row,
+        sym,
+        timeframe=timeframe,
+        start=from_,
+        end=to,
+        params=params,
+        basis=target_basis,
+        max_chase=chase,
+        lots=size,
+        commission_per_lot=fee,
+    )
+
+
 # ------------------------------------------------------------------ strategy bots (step 3)
 
 DEPLOYMENT = CONNECTION + "/deployments/{deployment_id}"
@@ -591,6 +694,7 @@ def preview_deployment(
         _version, _strategy, dsl = bots.load_strategy(db, user, params.strategy_version_id)
         bots.need_demo(row)
         bots.check_symbol(db, row, params)
+        bots.check_model_account(dsl, row)
     except (ValidationError, bots.BotConflict) as exc:
         return {"ok": False, "problem": exc.message}
     return {"ok": True, "problem": None, **bots.requirements(db, row, dsl, params)}
