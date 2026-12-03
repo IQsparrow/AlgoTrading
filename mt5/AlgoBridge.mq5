@@ -1,11 +1,13 @@
 //+------------------------------------------------------------------+
-//| AlgoBridge.mq5 - step 2: read-only data, and orders on a DEMO     |
-//| account (docs/29_MT5_BRIDGE.md)                                   |
+//| AlgoBridge.mq5 - step 3: read-only data, orders on a DEMO         |
+//| account, and the closed bars strategy bots decide on              |
+//| (docs/29_MT5_BRIDGE.md)                                           |
 //|                                                                  |
 //| Reports this terminal's account, prices of the watched symbols,   |
 //| open positions and pending orders to the Ragent backend four     |
 //| times a second, answers what the reply asks for (symbol list,    |
-//| closed price bars, account history) and carries out the orders   |
+//| closed price bars, account history), sends each closed bar a bot  |
+//| runs on as it closes, and carries out the orders                  |
 //| the app queued, after the app's own risk checks.                 |
 //|                                                                  |
 //| SAFETY (docs/29 section 2). This bridge sends an order only when: |
@@ -27,7 +29,7 @@
 #property strict
 #property description "Bridge to the Ragent backend. Step 2: reads data and carries out the app's orders on a demo account only."
 
-#define BRIDGE_VERSION "0.3.0"
+#define BRIDGE_VERSION "0.4.0"
 #define BRIDGE_MAGIC   20261203
 #define DONE_FILE      "AlgoBridge_done_ids.txt"
 #define MAX_DONE_IDS   5000
@@ -96,6 +98,18 @@ string TradeModeText()
    if(mode == ACCOUNT_TRADE_MODE_DEMO)    return "demo";
    if(mode == ACCOUNT_TRADE_MODE_CONTEST) return "contest";
    return "real";
+  }
+
+//+------------------------------------------------------------------+
+//| netting / exchange / hedging. On the first two an account holds   |
+//| one position per symbol, which the app's bot rules depend on.     |
+//+------------------------------------------------------------------+
+string MarginModeText()
+  {
+   long mode = AccountInfoInteger(ACCOUNT_MARGIN_MODE);
+   if(mode == ACCOUNT_MARGIN_MODE_RETAIL_HEDGING) return "hedging";
+   if(mode == ACCOUNT_MARGIN_MODE_EXCHANGE)       return "exchange";
+   return "netting";
   }
 
 //+------------------------------------------------------------------+
@@ -418,6 +432,7 @@ string BuildBody()
    body += "\"currency\":" + JsonText(AccountInfoString(ACCOUNT_CURRENCY)) + ",";
    body += "\"trade_mode\":" + JsonText(TradeModeText()) + ",";
    body += "\"leverage\":" + IntegerToString(AccountInfoInteger(ACCOUNT_LEVERAGE)) + ",";
+   body += "\"margin_mode\":" + JsonText(MarginModeText()) + ",";
    body += "\"balance\":" + Dec(AccountInfoDouble(ACCOUNT_BALANCE), 2) + ",";
    body += "\"equity\":" + Dec(AccountInfoDouble(ACCOUNT_EQUITY), 2) + ",";
    body += "\"margin\":" + Dec(AccountInfoDouble(ACCOUNT_MARGIN), 2) + ",";
@@ -725,6 +740,174 @@ void SendHistory(const string request_id, const string name, const string timefr
      }
    g_bars_sent += sent;
    g_skip_request = request_id;   // done: never carried out twice
+  }
+
+//+------------------------------------------------------------------+
+//| Live closed bars for running bots (docs/29 section 13)            |
+//| The reply's want.bars lists the series bots run on. Each time a   |
+//| bar has closed it is sent once, ascending, never a forming bar.   |
+//| The first bar sent is the one after the latest bar the history    |
+//| request already covers; a bar the app did not get is retried.     |
+//+------------------------------------------------------------------+
+int ObjectEnd(const string text, const int start);   // defined below, with the order code
+
+string g_live_symbol[];
+string g_live_timeframe[];
+long   g_live_last[];             // opening time (server time) of the last bar sent or covered
+ulong  g_live_retry_ms[];         // not before this tick count after a failed send
+long   g_live_sent = 0;           // live bars sent since the bridge started
+
+int LiveSlot(const string name, const string timeframe)
+  {
+   for(int i = 0; i < ArraySize(g_live_symbol); i++)
+      if(g_live_symbol[i] == name && g_live_timeframe[i] == timeframe)
+         return i;
+   return -1;
+  }
+
+//--- the series in the reply; a series no longer wanted is forgotten
+void ReadLiveWant(const string reply, const int want)
+  {
+   string names[], frames[];
+   ArrayResize(names, 0);
+   ArrayResize(frames, 0);
+   int p = JsonValueStart(reply, "bars", want);
+   if(p >= 0 && StringGetCharacter(reply, p) == '[')
+     {
+      int n = StringLen(reply);
+      int i = p + 1;
+      while(i < n && ArraySize(names) < MAX_WATCH)
+        {
+         ushort ch = StringGetCharacter(reply, i);
+         if(ch == ']')
+            break;
+         if(ch == '{')
+           {
+            int end = ObjectEnd(reply, i);
+            if(end < 0)
+               break;
+            string one = StringSubstr(reply, i, end - i + 1);
+            string name = "", frame = "";
+            if(ReadStringKey(one, "symbol", 0, name) && ReadStringKey(one, "timeframe", 0, frame)
+               && TimeframeOf(frame) != PERIOD_CURRENT)
+              {
+               int k = ArraySize(names);
+               ArrayResize(names, k + 1);
+               ArrayResize(frames, k + 1);
+               names[k] = name;
+               frames[k] = frame;
+              }
+            i = end + 1;
+           }
+         else
+            i++;
+        }
+     }
+   string keep_symbol[], keep_timeframe[];
+   long keep_last[];
+   ulong keep_retry[];
+   int count = ArraySize(names);
+   ArrayResize(keep_symbol, count);
+   ArrayResize(keep_timeframe, count);
+   ArrayResize(keep_last, count);
+   ArrayResize(keep_retry, count);
+   for(int k = 0; k < count; k++)
+     {
+      keep_symbol[k] = names[k];
+      keep_timeframe[k] = frames[k];
+      int old = LiveSlot(names[k], frames[k]);
+      keep_last[k] = old >= 0 ? g_live_last[old] : 0;
+      keep_retry[k] = old >= 0 ? g_live_retry_ms[old] : 0;
+     }
+   ArrayResize(g_live_symbol, count);
+   ArrayResize(g_live_timeframe, count);
+   ArrayResize(g_live_last, count);
+   ArrayResize(g_live_retry_ms, count);
+   for(int k = 0; k < count; k++)
+     {
+      g_live_symbol[k] = keep_symbol[k];
+      g_live_timeframe[k] = keep_timeframe[k];
+      g_live_last[k] = keep_last[k];
+      g_live_retry_ms[k] = keep_retry[k];
+     }
+  }
+
+string BarJson(const MqlRates &rate, const int digits, const long offset)
+  {
+   string bar = "{\"time\":" + IntegerToString((long)rate.time - offset) + ",";
+   bar += "\"open\":" + Dec(rate.open, digits) + ",";
+   bar += "\"high\":" + Dec(rate.high, digits) + ",";
+   bar += "\"low\":" + Dec(rate.low, digits) + ",";
+   bar += "\"close\":" + Dec(rate.close, digits) + ",";
+   bar += "\"tick_volume\":" + IntegerToString(rate.tick_volume) + ",";
+   bar += "\"spread\":" + IntegerToString(rate.spread) + "}";
+   return bar;
+  }
+
+void SendLiveBars()
+  {
+   long offset = ServerOffsetSeconds();
+   long now_server = (long)TimeTradeServer();
+   for(int s = 0; s < ArraySize(g_live_symbol); s++)
+     {
+      ENUM_TIMEFRAMES tf = TimeframeOf(g_live_timeframe[s]);
+      long period = (long)PeriodSeconds(tf);
+      if(g_live_last[s] > 0 && now_server < g_live_last[s] + 2 * period + 1)
+         continue;                    // the next bar has not closed yet
+      if(GetTickCount64() < g_live_retry_ms[s])
+         continue;
+      if(!SymbolSelect(g_live_symbol[s], true))
+         continue;
+      MqlRates rates[];
+      int copied = CopyRates(g_live_symbol[s], tf, 0, 12, rates);
+      if(copied <= 0)
+         continue;
+      int digits = (int)SymbolInfoInteger(g_live_symbol[s], SYMBOL_DIGITS);
+      if(g_live_last[s] == 0)
+        {
+         // first sight: the history request covers bars closed 10 seconds ago or earlier
+         for(int i = copied - 1; i >= 0; i--)
+            if((long)rates[i].time + period + 10 <= now_server)
+              {
+               g_live_last[s] = (long)rates[i].time;
+               break;
+              }
+         if(g_live_last[s] == 0)
+            g_live_last[s] = (long)rates[0].time;
+        }
+      string bars = "";
+      int count = 0;
+      long newest = g_live_last[s];
+      for(int i = 0; i < copied; i++)
+        {
+         long opens = (long)rates[i].time;
+         if(opens <= g_live_last[s] || opens + period + 1 > now_server)
+            continue;                 // already sent, or still forming
+         if(count > 0)
+            bars += ",";
+         bars += BarJson(rates[i], digits, offset);
+         newest = opens;
+         count++;
+        }
+      if(count == 0)
+         continue;
+      string body = "{\"token\":" + JsonText(InpToken) + ",\"symbol\":" + JsonText(g_live_symbol[s]);
+      body += ",\"timeframe\":" + JsonText(g_live_timeframe[s]) + ",\"bars\":[" + bars + "]}";
+      string reply = "";
+      int status = Post("/api/v1/mt5/bridge/bars", body, reply, InpTimeoutMs);
+      if(status == 200)
+        {
+         g_live_last[s] = newest;
+         g_live_sent += count;
+         g_bars_sent += count;
+        }
+      else
+        {
+         g_live_retry_ms[s] = GetTickCount64() + 1000;
+         if(status != -1)
+            g_status = Refusal("live bars", status, reply);
+        }
+     }
   }
 
 //+------------------------------------------------------------------+
@@ -1319,6 +1502,8 @@ void HandleWant(const string reply)
    long deals_from = -1;
    if(ReadLongKey(reply, "deals_from_msc", want, deals_from) && deals_from >= 0)
       SendDeals(deals_from);
+
+   ReadLiveWant(reply, want);        // the series bots run on; closed bars go out after this
   }
 
 //+------------------------------------------------------------------+
@@ -1350,6 +1535,7 @@ void CheckIn()
       g_last_ok = TimeLocal();
       g_status = "connected";
       HandleOrders(reply, arrived);      // orders first: they expire in seconds
+      SendLiveBars();                    // closed bars next: a bot decides on each as it arrives
       HandleWant(reply);
       return;
      }
@@ -1366,7 +1552,7 @@ void ShowStatus()
       trading = demo ? "ON (demo account, limits " + DoubleToString(InpMaxLotsPerOrder, 2) + " lots, "
                        + IntegerToString(InpMaxOpenPositions) + " open)"
                      : "ON but REFUSED: not a demo account";
-   string text = "AlgoBridge " + BRIDGE_VERSION + " (step 2: demo orders only)\n";
+   string text = "AlgoBridge " + BRIDGE_VERSION + " (step 3: demo orders and bots)\n";
    text += "Status: " + g_status + "\n";
    text += "Account: " + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + " | " + TradeModeText() + " | " + AccountInfoString(ACCOUNT_SERVER) + "\n";
    text += "Trading: " + trading + "\n";
@@ -1380,7 +1566,8 @@ void ShowStatus()
    text += " | Symbols sent: " + IntegerToString(g_symbols_sent);
    if(g_symbols_at > 0)
       text += " (at " + TimeToString(g_symbols_at, TIME_SECONDS) + ")";
-   text += " | Bars sent: " + IntegerToString(g_bars_sent);
+   text += " | Bars sent: " + IntegerToString(g_bars_sent) + " (live " + IntegerToString(g_live_sent) + ", series "
+           + IntegerToString(ArraySize(g_live_symbol)) + ")";
    text += " | Deals sent: " + IntegerToString(g_deals_sent);
    Comment(text);
   }
