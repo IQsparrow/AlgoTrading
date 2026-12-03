@@ -6,7 +6,7 @@ import * as strategies from "../../api/strategies";
 import type { Mt5Approval, Mt5BotResults, Mt5Connection, Mt5Decision, Mt5Deployment, Mt5DeploymentDetail } from "../../api/mt5";
 import type { StrategyDsl } from "../../api/types";
 import type { Bar } from "../../lib/candles";
-import { bodyFromForm, botMarkers, EMPTY_FORM, moneyTone, secondsLeft, signedMoney } from "../../lib/mt5Bots";
+import { bodyFromForm, botMarkers, EMPTY_FORM, moneyTone, secondsLeft, shortValue, signedMoney } from "../../lib/mt5Bots";
 import { orderRecord } from "./mt5TestData";
 import { Mt5ApprovalBanner } from "./Mt5ApprovalBanner";
 import { Mt5BotForm } from "./Mt5BotForm";
@@ -89,6 +89,13 @@ describe("bot helpers", () => {
     expect(moneyTone("-0.01")).toBe("down");
     expect(moneyTone("0.00")).toBe("neutral");
     expect(moneyTone("12345678901234567890.12")).toBe("up");
+  });
+
+  it("shortens a long stored value for display only, by rounding", () => {
+    expect(shortValue("68.36413283746340219780526444")).toBe("68.364133");
+    expect(shortValue("1.08031")).toBe("1.08031");
+    expect(shortValue("-0.00000049999")).toBe("0.000000");
+    expect(shortValue("n/a")).toBe("n/a");
   });
 
   it("builds the request from the form with amounts as text, and names the first problem", () => {

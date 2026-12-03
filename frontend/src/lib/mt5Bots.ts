@@ -1,7 +1,7 @@
 import type { Mt5BotMode, Mt5BotStatus, Mt5Decision, Mt5DecisionOutcome, Mt5DeploymentBody, Mt5OrderRecord } from "../api/mt5";
 import type { Bar } from "./candles";
 import { SIGNAL_DOWN, SIGNAL_UP, type SignalMarker } from "./signals";
-import { cmp, nonNegative, parse, whole } from "./decimalQ";
+import { cmp, fixed, nonNegative, parse, whole } from "./decimalQ";
 
 /** Screens for strategy bots read these (docs/29 section 13). Amounts stay strings; nothing here uses a float for money. */
 
@@ -62,11 +62,19 @@ const positive = (text: string): boolean => {
   return value !== null && cmp(value, whole(0)) > 0;
 };
 
+const SHOWN_DECIMALS = 6;
+
+/** A stored value for display: more than six decimals are rounded (the stored text keeps them all). */
+export function shortValue(text: string): string {
+  const value = parse(text);
+  return value !== null && (text.split(".")[1] ?? "").length > SHOWN_DECIMALS ? fixed(value, SHOWN_DECIMALS) : text;
+}
+
 /** The values a decision stored, in the order they were computed, without the rule flags. */
 export function valueRows(decision: Mt5Decision): { name: string; value: string }[] {
   return Object.entries(decision.values)
     .filter(([key]) => key !== "rules")
-    .map(([name, value]) => ({ name, value: typeof value === "string" ? value : "--" }));
+    .map(([name, value]) => ({ name, value: typeof value === "string" ? shortValue(value) : "--" }));
 }
 
 export function rulesHeld(decision: Mt5Decision): string[] {

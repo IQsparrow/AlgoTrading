@@ -3,6 +3,7 @@ import { errorMessage } from "../../api/client";
 import { listMt5Connections, type Mt5Connection, type Mt5Deployment } from "../../api/mt5";
 import { POLL_MS } from "../../lib/mt5";
 import { lastConnectionKey } from "../../lib/mt5Chart";
+import { trim } from "../../lib/mt5Orders";
 import { MODE_TEXT, moneyTone, signedMoney, STATUS_TEXT, type FormState } from "../../lib/mt5Bots";
 import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
@@ -93,7 +94,7 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed }: { userId: s
     {
       key: "position", label: "Open position", render: (b) => (b.open_positions.length === 0
         ? (b.pending_entries > 0 ? "order on its way" : "none")
-        : b.open_positions.map((p) => `${p.side} ${p.volume}`).join(", ")),
+        : b.open_positions.map((p) => `${p.side} ${trim(p.volume)}`).join(", ")),
     },
     {
       key: "today", label: `Today (${connection.account?.currency ?? ""})`, numeric: true,

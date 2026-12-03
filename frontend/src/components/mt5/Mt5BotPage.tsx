@@ -7,6 +7,7 @@ import {
 import { chartHref } from "../../lib/mt5Chart";
 import { canStart, isLive, MODE_TEXT, moneyTone, OUTCOME_TEXT, rulesHeld, signedMoney, STATUS_TEXT, valueRows } from "../../lib/mt5Bots";
 import { istUtcTextIso } from "../../lib/mt5Market";
+import { trim } from "../../lib/mt5Orders";
 import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -117,7 +118,7 @@ export function Mt5BotPage({ connection, deploymentId, onBack, onChanged }: Prop
       {d.gap !== null && <Banner tone="warn" text={`Bars are missing from ${istUtcTextIso(d.gap.from).ist}. Entries are paused until history fills the gap.`} />}
       {d.open_positions.length > 0 && (
         <p>
-          Open: {d.open_positions.map((p) => `${p.side} ${p.volume} at ${p.price_open} (profit ${p.profit} ${currency})`).join("; ")}
+          Open: {d.open_positions.map((p) => `${p.side} ${trim(p.volume)} at ${p.price_open} (profit ${p.profit} ${currency})`).join("; ")}
         </p>
       )}
       <div className="mt5-bot-actions">
