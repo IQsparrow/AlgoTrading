@@ -103,7 +103,8 @@ def test_the_first_check_in_asks_for_symbols_and_chunks_of_200_are_stored(client
     bridge, base = _setup(client, auth_headers)
     bridge.symbols = [symbol(f"SYM{i:03d}.m") for i in range(450)]
     first = bridge.check_in().json()["want"]
-    assert first == {"symbols": True, "watch": [], "history": [], "deals_from_msc": None}
+    want = {"symbols": True, "watch": [], "history": [], "deals_from_msc": None, "bars": []}
+    assert first == want
     sent = bridge.send_symbols()
     assert [r.status_code for r in sent] == [200, 200, 200]
     assert [r.json()["stored"] for r in sent] == [200, 200, 50]
@@ -1261,6 +1262,7 @@ def test_with_nothing_queued_the_reply_carries_no_order_and_the_bridge_uses_only
         "watch",
         "history",
         "deals_from_msc",
+        "bars",
     }
     source = (Path(__file__).resolve().parents[2] / "mt5" / "AlgoBridge.mq5").read_text(
         encoding="utf-8"

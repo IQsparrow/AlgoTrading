@@ -55,7 +55,7 @@ def test_the_bridge_checks_in_and_the_app_shows_the_demo_account(client, auth_he
 
     (shown,) = _listed(client, auth_headers)
     assert shown["state"] == "online" and shown["is_demo"] is True
-    assert shown["bridge_version"] == "0.3.0"
+    assert shown["bridge_version"] == "0.4.0"
     assert shown["account"] == {
         "login": "51234567",
         "server": "VantageInternational-Demo",
@@ -65,6 +65,7 @@ def test_the_bridge_checks_in_and_the_app_shows_the_demo_account(client, auth_he
         "leverage": 500,
         "balance": "10000.00",
         "equity": "10000.00",
+        "margin_mode": "hedging",
     }
     assert shown["quote"] == {
         "symbol": "EURUSD",

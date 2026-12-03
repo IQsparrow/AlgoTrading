@@ -263,15 +263,23 @@ def series_instrument(db: Session, row: Mt5Connection, symbol: Mt5Symbol) -> Ins
 def _store(
     db: Session, row: Mt5Connection, request: Mt5HistoryRequest, bars: list[clean.Bar]
 ) -> int:
+    return store_bars(db, row, request.symbol, request.timeframe, bars)
+
+
+def store_bars(
+    db: Session, row: Mt5Connection, symbol_name: str, timeframe_name: str, bars: list[clean.Bar]
+) -> int:
+    """Add the bars not stored yet and return how many were new. A stored bar is never changed,
+    so loading a range twice, or a live bar that history already holds, adds nothing."""
     if not bars:
         return 0
     symbol = db.scalar(
-        select(Mt5Symbol).where(Mt5Symbol.connection_id == row.id, Mt5Symbol.name == request.symbol)
+        select(Mt5Symbol).where(Mt5Symbol.connection_id == row.id, Mt5Symbol.name == symbol_name)
     )
     if symbol is None:
         raise ValidationError("the symbol is no longer on this connection")
     instrument = series_instrument(db, row, symbol)
-    timeframe = TIMEFRAMES[request.timeframe][0]
+    timeframe = TIMEFRAMES[timeframe_name][0]
     low, high = (datetime.fromtimestamp(t, UTC) for t in (bars[0].time, bars[-1].time))
     held = {
         as_utc(ts)

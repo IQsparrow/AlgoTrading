@@ -7,6 +7,7 @@ webhook, D96). Everything else needs a login and shows only the user's own conne
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
@@ -15,12 +16,16 @@ from sqlalchemy.orm import Session
 
 from app.api import indicators as indicators_api
 from app.api.deps import get_current_user
+from app.core.errors import ValidationError
 from app.core.time import now_utc
 from app.db.base import get_db
 from app.db.models import User
-from app.mt5 import account_data, history, orders, risk, service, symbols
+from app.mt5 import account_data, bots, history, orders, risk, service, symbols
+from app.mt5 import bars as live_bars
+from app.mt5 import engine as bot_engine
 
 router = APIRouter(prefix="/mt5", tags=["mt5"])
+log = logging.getLogger(__name__)
 
 Token = Annotated[str, Field(min_length=20, max_length=128)]
 
@@ -132,6 +137,38 @@ class HistoryRequestBody(BaseModel):
     to: AwareDatetime
 
 
+class LiveBars(BaseModel):
+    """Closed bars of a running bot's series, as the bridge sees them close."""
+
+    model_config = ConfigDict(extra="ignore")
+    token: Token
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str = Field(min_length=1, max_length=3)
+    bars: list[dict[str, Any]] = Field(max_length=live_bars.LIVE_MAX)
+
+
+class SizingBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    method: str = Field(max_length=16)
+    value: str = Field(max_length=32)
+
+
+class DeploymentBody(BaseModel):
+    """A bot: a pinned strategy version on one symbol and timeframe. Amounts are strings."""
+
+    model_config = ConfigDict(extra="forbid")
+    strategy_version_id: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str = Field(min_length=1, max_length=3)
+    sizing: SizingBody
+    mode: str = Field(default="approval", max_length=8)
+    max_open_positions: StrictInt = 1
+    max_trades_per_day: StrictInt | None = None
+    daily_loss_limit: str | None = Field(default=None, max_length=32)
+    on_stop: str = Field(default="keep", max_length=8)
+    label: str = Field(default="", max_length=64)
+
+
 # ------------------------------------------------------------------ connections
 
 
@@ -187,6 +224,11 @@ def check_in(body: CheckIn, db: Session = Depends(get_db)) -> dict[str, Any]:
         trading=body.trading,
         now=now,
     )
+    try:
+        bot_engine.tick(db, row, now)
+    except Exception:  # a bot problem must not stop the bridge's check-in
+        db.rollback()
+        log.exception("bot housekeeping failed for connection %s", row.id)
     return {
         "ok": True,
         "server_time": now.isoformat(),
@@ -226,6 +268,16 @@ def bridge_history(body: HistoryChunk, db: Session = Depends(get_db)) -> dict[st
         now=now_utc(),
     )
     return {"ok": True, **result}
+
+
+@router.post("/bridge/bars")
+def bridge_bars(body: LiveBars, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Closed bars of the series running bots watch, sent once as each bar closes."""
+    row = service.bridge_row(db, body.token)
+    done = bot_engine.receive_live_bars(
+        db, row, symbol=body.symbol, timeframe=body.timeframe, raw=body.bars, now=now_utc()
+    )
+    return {"ok": True, **done}
 
 
 @router.post("/bridge/deals")
@@ -506,3 +558,179 @@ def get_order(
 ) -> dict[str, Any]:
     row = service.get_connection(db, user, connection_id)
     return orders.get_order(db, row, order_id)
+
+
+# ------------------------------------------------------------------ strategy bots (step 3)
+
+DEPLOYMENT = CONNECTION + "/deployments/{deployment_id}"
+
+
+@router.get(CONNECTION + "/deployments")
+def list_deployments(
+    connection_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    row = service.get_connection(db, user, connection_id)
+    return {
+        "items": bots.list_public(db, row, now_utc()),
+        "bots_enabled": service.to_public(row)["bots_enabled"],
+    }
+
+
+@router.post(CONNECTION + "/deployments/preview")
+def preview_deployment(
+    connection_id: str,
+    body: DeploymentBody,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """What a bot with these settings would need and be checked against, without making it.
+    A problem is returned as text, not as an error, so the form can show it beside the fields."""
+    row = service.get_connection(db, user, connection_id)
+    params = bots.parse_params(body.model_dump())
+    try:
+        _version, _strategy, dsl = bots.load_strategy(db, user, params.strategy_version_id)
+        bots.need_demo(row)
+        bots.check_symbol(db, row, params)
+    except (ValidationError, bots.BotConflict) as exc:
+        return {"ok": False, "problem": exc.message}
+    return {"ok": True, "problem": None, **bots.requirements(db, row, dsl, params)}
+
+
+@router.post(CONNECTION + "/deployments", status_code=201)
+def create_deployment(
+    connection_id: str,
+    body: DeploymentBody,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = service.get_connection(db, user, connection_id)
+    now = now_utc()
+    dep = bots.create(db, user, row, bots.parse_params(body.model_dump()), now)
+    return bots.to_public(db, row, dep, now)
+
+
+@router.get(DEPLOYMENT)
+def get_deployment(
+    connection_id: str,
+    deployment_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = service.get_connection(db, user, connection_id)
+    dep = bots.get(db, row, deployment_id)
+    return {**bots.to_public(db, row, dep, now_utc()), "events": bots.list_events(db, dep, 30)}
+
+
+@router.post(DEPLOYMENT + "/start")
+def start_deployment(
+    connection_id: str,
+    deployment_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Load the history the rules need, then run. Also resumes a paused bot."""
+    row = service.get_connection(db, user, connection_id)
+    now = now_utc()
+    dep = bots.start(db, row, bots.get(db, row, deployment_id), now)
+    return bots.to_public(db, row, dep, now)
+
+
+@router.post(DEPLOYMENT + "/pause")
+def pause_deployment(
+    connection_id: str,
+    deployment_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = service.get_connection(db, user, connection_id)
+    now = now_utc()
+    dep = bots.pause(db, bots.get(db, row, deployment_id), now)
+    return bots.to_public(db, row, dep, now)
+
+
+@router.post(DEPLOYMENT + "/stop")
+def stop_deployment(
+    connection_id: str,
+    deployment_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = service.get_connection(db, user, connection_id)
+    now = now_utc()
+    dep = bots.get(db, row, deployment_id)
+    closing = bots.stop(db, row, dep, now)
+    return {
+        "deployment": bots.to_public(db, row, dep, now),
+        "close_orders": orders.public_many(db, row, closing),
+    }
+
+
+@router.delete(DEPLOYMENT, status_code=204)
+def delete_deployment(
+    connection_id: str,
+    deployment_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    row = service.get_connection(db, user, connection_id)
+    bots.remove(db, bots.get(db, row, deployment_id))
+
+
+@router.get(DEPLOYMENT + "/decisions")
+def list_decisions(
+    connection_id: str,
+    deployment_id: str,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = service.get_connection(db, user, connection_id)
+    return bots.list_decisions(db, bots.get(db, row, deployment_id), limit=limit, offset=offset)
+
+
+@router.get(DEPLOYMENT + "/orders")
+def list_deployment_orders(
+    connection_id: str,
+    deployment_id: str,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    row = service.get_connection(db, user, connection_id)
+    return bots.list_orders(db, row, bots.get(db, row, deployment_id), limit=limit, offset=offset)
+
+
+@router.get(DEPLOYMENT + "/results")
+def deployment_results(
+    connection_id: str,
+    deployment_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Trades, win rate, profit, largest loss, swap and commission, from the stored deals."""
+    row = service.get_connection(db, user, connection_id)
+    return bots.results(db, row, bots.get(db, row, deployment_id), now_utc())
+
+
+@router.get("/approvals")
+def list_approvals(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Bot orders waiting for the owner, on every connection, for the banner in the app."""
+    return {"items": bot_engine.list_waiting(db, user, now_utc())}
+
+
+@router.post("/approvals/{approval_id}/approve")
+def approve_order(
+    approval_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    return bot_engine.approve(db, user, approval_id, now_utc())
+
+
+@router.post("/approvals/{approval_id}/reject")
+def reject_order(
+    approval_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    return bot_engine.reject(db, user, approval_id, now_utc())

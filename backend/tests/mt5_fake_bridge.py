@@ -7,6 +7,7 @@ list, the requested bars or the deals."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -16,6 +17,7 @@ CHECK_IN = f"{BRIDGE}/check-in"
 SYMBOLS = f"{BRIDGE}/symbols"
 HISTORY = f"{BRIDGE}/history"
 DEALS = f"{BRIDGE}/deals"
+BARS = f"{BRIDGE}/bars"
 RESULTS = f"{BRIDGE}/order-results"
 MAGIC = 20261203
 
@@ -164,6 +166,8 @@ class FakeBridge:
         self.bid, self.ask, self.digits = "1.08012", "1.08020", 5
         self.login, self.server = "51234567", "VantageInternational-Demo"
         self.offset = 7200
+        self.margin_mode: str | None = "hedging"
+        self.want_bars: list[dict[str, str]] = []  # what the last reply asked closed bars for
         self.symbols = [
             symbol("XAUUSD.m", digits=2),
             symbol("EURUSD.m"),
@@ -175,6 +179,8 @@ class FakeBridge:
         self.orders: list[dict[str, Any]] = []
         self.deals: list[dict[str, Any]] = []
         self.bars_now = int(datetime.now(UTC).timestamp())
+        # The terminal's clock in milliseconds; a test with a frozen clock replaces it.
+        self.now_ms: Callable[[], int] = lambda: int(datetime.now(UTC).timestamp() * 1000)
         self.sent_history: list[dict[str, Any]] = []
         # Step 2: what the real bridge keeps for trading: its inputs, counters and carried-out ids.
         self.trading_allowed = True
@@ -192,7 +198,7 @@ class FakeBridge:
     def tick(
         self, name: str, bid: str, ask: str, digits: int = 5, time_msc: int | None = None
     ) -> None:
-        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        now_ms = self.now_ms()
         self.ticks[name] = {
             "symbol": name,
             "bid": bid,
@@ -204,7 +210,7 @@ class FakeBridge:
     def body(self, **over: Any) -> dict[str, Any]:
         body: dict[str, Any] = {
             "token": self.token,
-            "bridge_version": "0.3.0",
+            "bridge_version": "0.4.0",
             "server_utc_offset_seconds": self.offset,
             "terminal": {
                 "build": 4755,
@@ -242,6 +248,8 @@ class FakeBridge:
                 "last": self.last,
             },
         }
+        if self.margin_mode is not None:
+            body["account"]["margin_mode"] = self.margin_mode
         body.update(over)
         return body
 
@@ -249,7 +257,52 @@ class FakeBridge:
         answer = self.client.post(CHECK_IN, json=self.body(**over))
         if answer.status_code == 200:
             self.watch = list(answer.json()["want"]["watch"])
+            self.want_bars = list(answer.json()["want"].get("bars", []))
         return answer
+
+    # ---------------------------------------------------------------- live bars (step 3)
+
+    def send_bars(self, name: str, timeframe: str, bars: list[dict[str, Any]]) -> Any:
+        return self.client.post(
+            BARS, json={"token": self.token, "symbol": name, "timeframe": timeframe, "bars": bars}
+        )
+
+    def closed_bar(
+        self, name: str, timeframe: str, opened: int, close: str = "1.10010", spread: int = 20
+    ) -> dict[str, Any]:
+        """One closed bar (bid prices) opening at `opened`, with the given close."""
+        bid = Decimal(close)
+        return {
+            "time": opened,
+            "open": format(bid - Decimal("0.00010"), "f"),
+            "high": format(bid + Decimal("0.00030"), "f"),
+            "low": format(bid - Decimal("0.00020"), "f"),
+            "close": close,
+            "tick_volume": 100,
+            "spread": spread,
+        }
+
+    def stop_hit(self, ticket: int, price: str, how: str = "sl") -> None:
+        """The broker closes a position at its stop or target: it leaves the list and an
+        out deal appears, with the comment MT5 gives such a deal."""
+        found = next(p for p in self.positions if p["ticket"] == ticket)
+        self.positions.remove(found)
+        self.next_ticket += 1
+        self.deals.append(
+            deal(
+                self.next_ticket + 5000,
+                order=self.next_ticket,
+                position_id=ticket,
+                symbol=found["symbol"],
+                type="sell" if found["side"] == "buy" else "buy",
+                entry="out",
+                volume=found["volume"],
+                price=price,
+                profit="-5.00",
+                comment=f"[{how} {price}]",
+                time_msc=self.now_ms(),
+            )
+        )
 
     # ---------------------------------------------------------------- the calls a reply asks for
 
@@ -358,7 +411,7 @@ class FakeBridge:
             "deal_ticket": deal_ticket,
             "price": price,
             "volume": volume,
-            "time_msc": int(datetime.now(UTC).timestamp() * 1000),
+            "time_msc": self.now_ms(),
         }
         self.results.append(body)
         return self.client.post(RESULTS, json=body)
@@ -404,7 +457,7 @@ class FakeBridge:
 
     def _apply(self, order: dict[str, Any]) -> dict[str, Any]:
         action, name, tag = order["action"], order["symbol"], order["comment"]
-        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        now_ms = self.now_ms()
         tick = self.ticks.get(name, {"bid": "1.08012", "ask": "1.08020"})
         self.next_ticket += 1
         ticket = self.next_ticket
@@ -426,7 +479,7 @@ class FakeBridge:
                     comment=tag,
                 )
             )
-            return self._deal(order, ticket, "in", price, order["volume"])
+            return self._deal(order, ticket, "in", price, order["volume"], ticket)
         if action in ("limit", "stop"):
             kind = f"{order['side']}_{action}"
             self.orders.append(
@@ -467,15 +520,24 @@ class FakeBridge:
                     p["volume"] = format(left, "f")
                 else:
                     self.positions.remove(p)
-        return self._deal(order, ticket, "out", price, order["volume"])
+        return self._deal(
+            order, ticket, "out", price, order["volume"], order["position_ticket"] or ticket
+        )
 
     def _deal(
-        self, order: dict[str, Any], ticket: int, entry: str, price: str, volume: str
+        self,
+        order: dict[str, Any],
+        ticket: int,
+        entry: str,
+        price: str,
+        volume: str,
+        position_id: int,
     ) -> dict[str, Any]:
         self.deals.append(
             deal(
                 ticket + 5000,
                 order=ticket,
+                position_id=position_id,
                 symbol=order["symbol"],
                 type=order["side"],
                 entry=entry,
@@ -483,7 +545,7 @@ class FakeBridge:
                 price=price,
                 magic=MAGIC,
                 comment=order["comment"],
-                time_msc=int(datetime.now(UTC).timestamp() * 1000),
+                time_msc=self.now_ms(),
             )
         )
         return {

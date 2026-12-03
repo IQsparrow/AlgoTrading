@@ -20,21 +20,26 @@ from app.core.config import get_settings
 from app.core.errors import AppError, NotFoundError, ValidationError
 from app.core.time import as_utc, now_utc
 from app.db.models import (
+    Mt5Approval,
+    Mt5BotEvent,
     Mt5Connection,
     Mt5Deal,
+    Mt5Decision,
+    Mt5Deployment,
     Mt5HistoryRequest,
     Mt5Order,
     Mt5Symbol,
     Mt5Watch,
     User,
 )
-from app.mt5 import account_data, clean, history, risk, symbols
+from app.mt5 import account_data, bars, clean, history, risk, symbols
 from app.mt5 import orders as order_flow
 
 ONLINE_WITHIN = timedelta(seconds=10)
 MIN_INTERVAL = timedelta(milliseconds=150)  # a bridge calling faster than this is refused
 MAX_CONNECTIONS = 5
 TRADE_MODES = ("demo", "contest", "real")
+MARGIN_MODES = ("netting", "exchange", "hedging")  # netting and exchange: one position per symbol
 DEMO = "demo"
 MAX_OFFSET_SECONDS = 14 * 3600
 NOTE_OFF = "Orders are switched off on the server (MT5_ORDERS_ENABLED is not true)."
@@ -130,6 +135,11 @@ def rotate_token(db: Session, user: User, connection_id: str) -> str:
 def delete_connection(db: Session, user: User, connection_id: str) -> None:
     row = get_connection(db, user, connection_id)
     history.clear_series(db, row)
+    deployments = select(Mt5Deployment.id).where(Mt5Deployment.connection_id == row.id)
+    for bot_model in (Mt5Approval, Mt5BotEvent, Mt5Decision):
+        db.execute(delete(bot_model).where(bot_model.deployment_id.in_(deployments)))
+    db.execute(delete(Mt5Approval).where(Mt5Approval.connection_id == row.id))
+    db.execute(delete(Mt5Deployment).where(Mt5Deployment.connection_id == row.id))
     for model in (Mt5Symbol, Mt5Watch, Mt5Deal, Mt5HistoryRequest, Mt5Order):
         db.execute(delete(model).where(model.connection_id == row.id))
     db.delete(row)
@@ -165,6 +175,10 @@ def clean_account(raw: dict[str, Any]) -> dict[str, Any]:
     for key in ("margin", "margin_free", "margin_level"):  # optional: older bridges omit them
         if raw.get(key) is not None:
             out[key] = clean.amount(raw[key], f"account.{key}")
+    if raw.get("margin_mode") is not None:  # bridge 0.4.0 and later
+        if raw["margin_mode"] not in MARGIN_MODES:
+            raise ValidationError(f"account.margin_mode must be one of {', '.join(MARGIN_MODES)}")
+        out["margin_mode"] = raw["margin_mode"]
     return out
 
 
@@ -300,6 +314,7 @@ def want(db: Session, row: Mt5Connection, now: datetime) -> dict[str, Any]:
         "watch": symbols.watch_names(db, row),
         "history": history.hand_out(db, row, now),
         "deals_from_msc": account_data.deals_wanted(db, row, now),
+        "bars": bars.wanted(db, row),
     }
     db.commit()
     return answer
@@ -359,6 +374,7 @@ def to_public(row: Mt5Connection, now: datetime | None = None) -> dict[str, Any]
         "orders_allowed": allowed,
         "orders_note": note,
         "orders_enabled": get_settings().mt5_orders_enabled,
+        "bots_enabled": get_settings().mt5_bots_enabled,
         "kill_switch": row.risk_kill_switch,
         "bridge_trading": row.trading_json,
         "created_at": as_utc(row.created_at).isoformat(),

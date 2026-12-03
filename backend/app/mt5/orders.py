@@ -55,6 +55,7 @@ OPENING = ("market", "limit", "stop")
 IN_FLIGHT = ("queued", "sent", "unknown")
 TAG_LENGTH = 12
 SOURCE = "manual"
+BOT_SOURCE = "bot:"  # a bot's orders carry "bot:" and the deployment id as their source
 OUTCOMES = {"done": "done", "rejected": "rejected", "expired": "expired"}
 # MT5 SYMBOL_TRADE_MODE: 0 disabled, 1 long only, 2 short only, 3 close only, 4 full
 TRADE_BUY = (1, 4)
@@ -235,8 +236,15 @@ class _Checker:
     """Runs the checks of docs/29 section 12.3 in order and stops at the first that fails. Every
     check that ran, passed or not, is recorded with its outcome."""
 
-    def __init__(self, db: Session, row: Mt5Connection, req: OrderRequest, now: datetime) -> None:
-        self.db, self.row, self.req, self.now = db, row, req, now
+    def __init__(
+        self,
+        db: Session,
+        row: Mt5Connection,
+        req: OrderRequest,
+        now: datetime,
+        source: str = SOURCE,
+    ) -> None:
+        self.db, self.row, self.req, self.now, self.source = db, row, req, now, source
         self.checks: list[dict[str, Any]] = []
         self.positions: list[dict[str, Any]] = list(row.positions_json or [])
         self.pendings: list[dict[str, Any]] = list(row.orders_json or [])
@@ -284,6 +292,13 @@ class _Checker:
             "orders are switched on at the server",
             "orders are switched off at the server (MT5_ORDERS_ENABLED)",
         )
+        if self.source.startswith(BOT_SOURCE):
+            self.need(
+                "bots_switch",
+                get_settings().mt5_bots_enabled,
+                "bots are switched on at the server",
+                "bots are switched off at the server (MT5_BOTS_ENABLED)",
+            )
         account = row.account_json
         self.need(
             "account_demo",
@@ -703,15 +718,20 @@ def _short(text: str, limit: int = 200) -> str:
 
 
 def place(
-    db: Session, row: Mt5Connection, req: OrderRequest, now: datetime | None = None
+    db: Session,
+    row: Mt5Connection,
+    req: OrderRequest,
+    now: datetime | None = None,
+    source: str = SOURCE,
 ) -> Mt5Order:
     """Check an order and store it: `queued` when every check passed, else `rejected` with the
-    reason and the checks that ran. A rejected order is never sent."""
+    reason and the checks that ran. A rejected order is never sent. The one function every order
+    goes through, a manual one and a bot's alike; `source` is "manual" or "bot:<deployment id>"."""
     moment = now or now_utc()
     with connection_lock(db, row):
         sweep(db, row, moment)
         _hold(db, row)
-        checker = _Checker(db, row, req, moment)
+        checker = _Checker(db, row, req, moment, source)
         reason = ""
         try:
             checker.run()
@@ -722,7 +742,7 @@ def place(
         order = Mt5Order(
             id=order_id,
             connection_id=row.id,
-            source=SOURCE,
+            source=source,
             action=req.action,
             symbol=checker.symbol_name,
             side=checker.side,

@@ -57,6 +57,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
         assert_production_ready(settings, SessionLocal)
     _load_rates()
+    if settings.mt5_bots_enabled:
+        _recover_bots()
     stop = asyncio.Event()
     tasks: list[asyncio.Task[Any]] = []
     release: list[Callable[[], None]] = []
@@ -86,6 +88,24 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await asyncio.gather(*tasks, return_exceptions=True)
         for unlock in release:
             unlock()
+
+
+def _recover_bots() -> None:
+    """Note the restart on every MT5 bot that was running (D116). Their state is read from the
+    stored orders and the terminal's position list, so nothing has to be rebuilt in memory."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.core.time import now_utc
+    from app.db.base import SessionLocal
+    from app.mt5 import engine as bot_engine
+
+    log = logging.getLogger(__name__)
+    try:
+        log.info(
+            "MT5 bots recovered after a restart: %d", bot_engine.recover(SessionLocal, now_utc())
+        )
+    except SQLAlchemyError:
+        log.warning("MT5 bots not recovered; the database is not ready")
 
 
 def _load_rates() -> None:

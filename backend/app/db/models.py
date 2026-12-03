@@ -813,7 +813,7 @@ class Mt5Order(UUIDMixin, Base):
         Index("ix_mt5_orders_status", "connection_id", "status"),
     )
     connection_id: Mapped[str] = mapped_column(ForeignKey("mt5_connections.id"))
-    source: Mapped[str] = mapped_column(String(16), default="manual")
+    source: Mapped[str] = mapped_column(String(40), default="manual")  # or bot:<deployment id>
     action: Mapped[str] = mapped_column(String(16))
     symbol: Mapped[str] = mapped_column(String(64))
     side: Mapped[str | None] = mapped_column(String(4), nullable=True)
@@ -850,3 +850,102 @@ def _finished_orders_are_not_edited(_mapper: Any, _conn: Any, target: Mt5Order) 
     before = state.deleted[0] if state.deleted else (state.unchanged[0] if state.unchanged else "")
     if before in MT5_ORDER_FINAL:
         raise ValueError("a finished MT5 order is never edited")
+
+
+# ---------------------------------------------------------------------------
+# MT5 strategy bots (docs/29 section 13, D116).
+# ---------------------------------------------------------------------------
+
+MT5_DEPLOYMENT_STATUSES = ("stopped", "starting", "running", "paused", "error")
+
+
+class Mt5Deployment(UUIDMixin, TimestampMixin, Base):
+    """A pinned strategy version running on one symbol and timeframe of a demo connection.
+
+    The rules are the immutable `StrategyVersion`; what is stored here is only where and how they
+    run. Everything else (open position, trades, results) is read from the bot's own orders and
+    the terminal's reports, so a restart loses nothing."""
+
+    __tablename__ = "mt5_deployments"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('stopped', 'starting', 'running', 'paused', 'error')",
+            name="ck_mt5_deployments_status",
+        ),
+        Index("ix_mt5_deployments_connection", "connection_id", "status"),
+    )
+    connection_id: Mapped[str] = mapped_column(ForeignKey("mt5_connections.id"))
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"))
+    label: Mapped[str] = mapped_column(String(64), default="")
+    symbol: Mapped[str] = mapped_column(String(64))
+    timeframe: Mapped[str] = mapped_column(String(3))  # M1 M5 M15 M30 H1 H4 D1
+    sizing_method: Mapped[str] = mapped_column(String(16))  # fixed_lots | risk_percent
+    sizing_value: Mapped[Decimal] = mapped_column(PRICE)
+    mode: Mapped[str] = mapped_column(String(8), default="approval")  # approval | auto
+    max_open_positions: Mapped[int] = mapped_column(Integer, default=1)
+    max_trades_per_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    daily_loss_limit: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    on_stop: Mapped[str] = mapped_column(String(8), default="keep")  # keep | close
+    status: Mapped[str] = mapped_column(String(10), default="stopped")
+    status_note: Mapped[str] = mapped_column(String(200), default="")
+    bars_needed: Mapped[int] = mapped_column(Integer, default=0)
+    warmup_request_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    last_bar_ts: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    gap_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    gap_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    gap_request_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Mt5Decision(UUIDMixin, Base):
+    """What a bot decided at one closed bar. One row per deployment and bar: the unique key is
+    what stops a restart or a repeated bar from entering twice."""
+
+    __tablename__ = "mt5_decisions"
+    __table_args__ = (
+        UniqueConstraint("deployment_id", "bar_ts", name="uq_mt5_decisions_bar"),
+        Index("ix_mt5_decisions_deployment", "deployment_id", "bar_ts"),
+    )
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("mt5_deployments.id"))
+    bar_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # the bar's opening time
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    outcome: Mapped[str] = mapped_column(String(24))
+    reason: Mapped[str] = mapped_column(String(200), default="")
+    values_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    order_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    approval_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class Mt5Approval(UUIDMixin, Base):
+    """An order a bot in approval mode wants to send. It waits 60 seconds for the owner and is
+    then dropped. The order itself is made, and every check run, only when it is approved."""
+
+    __tablename__ = "mt5_approvals"
+    __table_args__ = (Index("ix_mt5_approvals_status", "connection_id", "status"),)
+    connection_id: Mapped[str] = mapped_column(ForeignKey("mt5_connections.id"))
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("mt5_deployments.id"))
+    decision_id: Mapped[str] = mapped_column(String(32))
+    action: Mapped[str] = mapped_column(String(8))  # enter | exit
+    plan_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(10), default="waiting")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    order_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class Mt5BotEvent(UUIDMixin, Base):
+    """Something that happened to a bot outside a bar decision: started, paused, a gap, a position
+    closed at the broker. One row per deployment, kind and order."""
+
+    __tablename__ = "mt5_bot_events"
+    __table_args__ = (
+        UniqueConstraint("deployment_id", "kind", "order_id", name="uq_mt5_bot_events_once"),
+        Index("ix_mt5_bot_events_deployment", "deployment_id", "at"),
+    )
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("mt5_deployments.id"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    kind: Mapped[str] = mapped_column(String(24))
+    text: Mapped[str] = mapped_column(String(200), default="")
+    order_id: Mapped[str | None] = mapped_column(String(32), nullable=True)

@@ -60,6 +60,7 @@ class Settings(BaseSettings):
     entry_cutoff_ist: str = "15:00"  # D84
     live_runner_enabled: bool = False  # D80
     mt5_orders_enabled: bool = False  # D115: the server switch for MT5 orders (demo accounts only)
+    mt5_bots_enabled: bool = False  # D116: the server switch for MT5 bots; orders must be on too
 
     # Alerts (Q5). Every channel is optional and configured only here; secrets are never logged.
     telegram_bot_token: SecretStr = SecretStr("")
