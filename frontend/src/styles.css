@@ -2169,3 +2169,23 @@ body {
 .mt5-tlb-stats { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0 0 8px; }
 .mt5-tlb-stats dt { color: var(--muted, #6b7280); }
 .mt5-tlb-stats dd { margin: 0; overflow-wrap: anywhere; }
+
+/* F&O underlying picker, not-tradable tag and contract files card */
+.underlying-picker { position: relative; }
+.underlying-popup { position: absolute; z-index: 20; top: 100%; left: 0; right: 0; max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding: 8px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); }
+.underlying-popup .ui-field-hint { margin: 0; }
+.underlying-error { display: flex; gap: 8px; align-items: center; justify-content: space-between; color: var(--down); font-size: 13px; }
+.underlying-group { position: sticky; top: -8px; padding: 6px 4px 2px; background: var(--surface); color: var(--text-2); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.underlying-option { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.underlying-option.active { background: var(--selected); }
+.underlying-option[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--accent); }
+.underlying-option.inactive { opacity: 0.7; }
+.underlying-name { color: var(--text-2); font-size: 12px; }
+.underlying-lot { margin-left: auto; color: var(--text-2); font-size: 12px; }
+.underlying-tag, .not-tradable-tag { padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 999px; color: var(--text-2); font-size: 11px; white-space: nowrap; }
+.contract-files { display: grid; gap: 12px; }
+.contract-files-summary { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; }
+.contract-files-summary dt { color: var(--text-2); }
+.contract-files-summary dd { margin: 0; overflow-wrap: anywhere; }
+.contract-files-reason { overflow-wrap: anywhere; }
+.contract-files-results { margin: 0; padding-left: 18px; }

@@ -17,6 +17,8 @@ export interface Instrument {
   strike?: string | null;
   option_type?: string | null;
   data_source?: string;
+  /** False for India VIX and test indices: shown in charts and lists, never traded. Absent on older servers. */
+  tradable?: boolean;
 }
 
 /** [ts_utc_iso, open, high, low, close, volume, open_interest|null, quality_flags] */

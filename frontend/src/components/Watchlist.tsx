@@ -97,7 +97,7 @@ export function Watchlist({ selectedId, onSelect, focusSearchSignal = 0 }: Props
       return;
     }
     let active = true;
-    apiRequest<Instrument[]>(instrumentsUrl("", "IDX", 50))
+    apiRequest<Instrument[]>(instrumentsUrl("", "IDX"))
       .then((list) => {
         if (!active) {
           return;
@@ -183,6 +183,7 @@ export function Watchlist({ selectedId, onSelect, focusSearchSignal = 0 }: Props
                 <span className="sym">{i.symbol}</span>
                 <span className="seg">{i.segment}</span>
                 {i.expiry_date && <span className="seg">{i.expiry_date}</span>}
+                {i.tradable === false && <span className="not-tradable-tag">not tradable</span>}
                 <span className="name">{i.name}</span>
               </Button>
               <span className="watch-item-actions">
@@ -237,6 +238,7 @@ export function Watchlist({ selectedId, onSelect, focusSearchSignal = 0 }: Props
               <span className="seg">{i.segment}</span>
               {i.expiry_date && <span className="seg">{i.expiry_date}</span>}
               {i.data_source && <Badge variant={i.data_source === "synthetic" ? "synthetic" : "real"}>{i.data_source}</Badge>}
+              {i.tradable === false && <span className="not-tradable-tag">not tradable</span>}
               <span className="name">{i.name}</span>
             </Button>
             <Button aria-label={`Add ${i.symbol} to ${list.name}`} title={`Add to ${list.name}`} disabled={list.items.some((x) => x.id === i.id)} onClick={() => apply(addItem(store, list.id, i))}>

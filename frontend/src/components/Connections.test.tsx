@@ -5,6 +5,7 @@ import * as api from "../api/connections";
 import type { BrokerConnection, BrokerInfo, LiveStatus } from "../api/connections";
 import { Connections } from "./Connections";
 
+vi.mock("./ContractFilesCard", () => ({ ContractFilesCard: () => null }));
 vi.mock("../api/connections", () => ({
   checkConnection: vi.fn(), createConnection: vi.fn(), deleteConnection: vi.fn(), getLiveDiagnostics: vi.fn(),
   getLiveLoginUrl: vi.fn(), getLiveStatus: vi.fn(), listBrokers: vi.fn(), listConnections: vi.fn(), logoutLive: vi.fn(),

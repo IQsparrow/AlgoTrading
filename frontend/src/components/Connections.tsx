@@ -32,6 +32,7 @@ import {
 import { formatAsOf } from "../lib/market";
 import { ownerGate } from "../lib/shell";
 import { ConnectionForm } from "./ConnectionForm";
+import { ContractFilesCard } from "./ContractFilesCard";
 import { Badge } from "./ui/Badge";
 import { Banner } from "./ui/Banner";
 import { Button } from "./ui/Button";
@@ -268,6 +269,8 @@ export function Connections({ role = null }: { role?: string | null }) {
           );
         })}
       </ul>
+
+      <ContractFilesCard role={role} />
 
       <Drawer open={formOpen} title={editing?.kind === "edit" ? `Edit ${editingConnection?.label ?? "connection"}` : "Add a broker"} onClose={() => setEditing(null)}>
         {formOpen && editing !== null && (

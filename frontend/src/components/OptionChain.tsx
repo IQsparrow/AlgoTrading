@@ -8,7 +8,7 @@ import {
 } from "../api/fno";
 import type { OptionChain as OptionChainData } from "../api/types";
 import {
-  UNDERLYINGS,
+  DEFAULT_UNDERLYING,
   cell,
   chainPollMs,
   dataSourceLabel,
@@ -33,6 +33,7 @@ import { Drawer } from "./ui/Drawer";
 import { EmptyState } from "./ui/EmptyState";
 import { FormField } from "./ui/FormField";
 import { Tabs } from "./ui/Tabs";
+import { UnderlyingPicker } from "./UnderlyingPicker";
 
 function message(error: unknown): string {
   return error instanceof ApiError || error instanceof Error ? error.message : "request failed";
@@ -40,7 +41,9 @@ function message(error: unknown): string {
 
 /** Read-only option chain (D61): a fixed as-of snapshot, or the live chain polled every 3 s. */
 export function OptionChain({ onUseInStrategy }: { onUseInStrategy?: (right: "CE" | "PE") => void }) {
-  const [underlying, setUnderlying] = useState<string>(UNDERLYINGS[0]);
+  const [underlying, setUnderlying] = useState<string>(DEFAULT_UNDERLYING);
+  // Only the offline sample names have synthetic prices; the default one is a sample name.
+  const [sample, setSample] = useState(true);
   const [mode, setMode] = useState<ChainMode>("asof");
   const [expiries, setExpiries] = useState<string[]>([]);
   const [expiry, setExpiry] = useState("");
@@ -146,11 +149,22 @@ export function OptionChain({ onUseInStrategy }: { onUseInStrategy?: (right: "CE
       </div>
 
       <div className="chain-controls">
-        <Tabs label="Underlying" value={underlying} onChange={setUnderlying} items={UNDERLYINGS.map((name) => ({ id: name, label: name }))} />
+        <UnderlyingPicker
+          value={underlying}
+          onChange={(key, item) => {
+            setUnderlying(key);
+            setSample(item.sample);
+            // The as-of chain has no prices for a real-only name, so open its live chain instead.
+            if (!item.sample) setMode("live");
+          }}
+        />
         <Tabs label="Mode" value={mode} onChange={(id) => setMode(id as ChainMode)} items={[
-          { id: "asof", label: "As-of snapshot (synthetic)" },
+          { id: "asof", label: "As-of snapshot (synthetic)", disabled: !sample },
           { id: "live", label: "Live (stored real quotes, every 3 s)" },
         ]} />
+        {!sample && (
+          <p className="ui-field-hint">The as-of snapshot has synthetic prices only for the offline sample names. {underlying} has the live chain only.</p>
+        )}
         {expiries.length > 0 && (
           <Tabs label="Expiry" value={expiry} items={expiries.map((day) => ({ id: day, label: day }))}
             onChange={(day) => {

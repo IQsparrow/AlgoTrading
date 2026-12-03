@@ -17,19 +17,29 @@ interface Props {
 function optionLabel(i: Instrument): string {
   const expiry = i.expiry_date ? ` ${i.expiry_date}` : "";
   const badge = i.data_source === "synthetic" ? " SYNTHETIC" : "";
-  return `${i.symbol} ${i.segment}${expiry}${badge}`;
+  const tradable = i.tradable === false ? " (not tradable)" : "";
+  return `${i.symbol} ${i.segment}${expiry}${badge}${tradable}`;
 }
 
-/** Search-based instrument picker (D44). The list is the search result, not the first 200 symbols. */
+const SEGMENTS = [
+  { value: "ALL", label: "All segments" },
+  { value: "IDX", label: "Indices" },
+  { value: "EQ", label: "Equity" },
+  { value: "FUT", label: "Futures" },
+  { value: "OPT", label: "Options" },
+];
+
+/** Search-based instrument picker (D44). The list is the search result, not the first 200 symbols; the segment filter reaches every index. */
 export function InstrumentPicker({ label = "Instrument", selected, onSelect, disabled = false, placeholder }: Props) {
   const [query, setQuery] = useState("");
+  const [segment, setSegment] = useState("ALL");
   const [items, setItems] = useState<Instrument[]>([]);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let active = true;
     const timer = window.setTimeout(() => {
-      apiRequest<Instrument[]>(instrumentsUrl(query, "ALL"))
+      apiRequest<Instrument[]>(instrumentsUrl(query, segment))
         .then((list) => {
           if (active) {
             setItems(list);
@@ -46,13 +56,18 @@ export function InstrumentPicker({ label = "Instrument", selected, onSelect, dis
       active = false;
       window.clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, segment]);
 
   const options = selected && !items.some((i) => i.id === selected.id) ? [selected, ...items] : items;
 
   return (
     <label>
       {label}
+      <select aria-label={`${label} segment`} disabled={disabled} value={segment} onChange={(e) => setSegment(e.target.value)}>
+        {SEGMENTS.map((s) => (
+          <option key={s.value} value={s.value}>{s.label}</option>
+        ))}
+      </select>
       <input
         type="search"
         aria-label={`${label} search`}

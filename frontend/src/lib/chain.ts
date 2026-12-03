@@ -4,7 +4,8 @@ import { LIVE_POLL_MS } from "./live";
 
 export type ChainMode = "asof" | "live";
 
-export const UNDERLYINGS = ["NIFTY", "BANKNIFTY"] as const;
+/** The underlying the chain opens on. It is one of the offline sample names, so the as-of chain works for it. */
+export const DEFAULT_UNDERLYING = "NIFTY";
 
 export interface StrikeRow {
   strike: string;

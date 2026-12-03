@@ -3,9 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fno from "../api/fno";
 import type { ChainRow, OptionChain as ChainData } from "../api/types";
+import type { Underlying } from "../api/fno";
 import { OptionChain } from "./OptionChain";
 
-vi.mock("../api/fno", () => ({ getLiveChain: vi.fn(), getSyntheticChain: vi.fn(), listLiveExpiries: vi.fn(), listSyntheticExpiries: vi.fn() }));
+vi.mock("../api/fno", () => ({ getLiveChain: vi.fn(), getSyntheticChain: vi.fn(), listLiveExpiries: vi.fn(), listSyntheticExpiries: vi.fn(), listUnderlyings: vi.fn() }));
 
 const row = (strike: string, right: "CE" | "PE"): ChainRow => ({
   symbol: `NIFTY-${strike}-${right}`, right, strike, premium: "101.256", bid: null, ask: null, oi: "125000", iv: "0.2034",
@@ -73,6 +74,35 @@ describe("Option chain", () => {
     expect(await screen.findByText("chain failed")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByLabelText("Chain labels")).toBeTruthy();
+  });
+
+  it("picks any underlying from the list and opens a real-only name on its live chain", async () => {
+    const finnifty: Underlying = { key: "FINNIFTY", display_name: "Nifty Financial Services", kind: "index", exchange: "NSE", segment: "NFO", active: true, sample: false,
+      source: "scrip_master", aliases: [], strike_step: "50", lot_size: 65, spot_instrument_id: null, spot_symbol: null, first_seen: null, last_seen: null };
+    vi.mocked(fno.listUnderlyings).mockResolvedValue({ items: [finnifty], total: 1, limit: 50, offset: 0 });
+    vi.mocked(fno.listLiveExpiries).mockResolvedValue({ underlying: "FINNIFTY", expiries: ["2026-12-29"] });
+    vi.mocked(fno.getLiveChain).mockResolvedValue({ ...chain, underlying: "FINNIFTY", expiry: "2026-12-29", data_source: "flattrade_live", iv_source: "market" });
+    render(<OptionChain />);
+    await screen.findByLabelText("Chain labels");
+    fireEvent.focus(screen.getByRole("combobox", { name: "Underlying" }));
+    fireEvent.click(await screen.findByRole("option", { name: /FINNIFTY/ }));
+    await waitFor(() => expect(fno.getLiveChain).toHaveBeenCalledWith("FINNIFTY", "2026-12-29"));
+    expect(fno.listLiveExpiries).toHaveBeenCalledWith("FINNIFTY");
+    expect(screen.getByRole("tab", { name: /As-of snapshot/ }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("tab", { name: /Live/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText(/FINNIFTY has the live chain only/)).toBeTruthy();
+    expect(fno.getSyntheticChain).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the as-of snapshot for a sample underlying", async () => {
+    vi.mocked(fno.listUnderlyings).mockResolvedValue({ items: [{ key: "TCS", display_name: "TCS", kind: "stock", exchange: "NSE", segment: "NFO", active: true, sample: true,
+      source: "synthetic_sample", aliases: [], strike_step: null, lot_size: 175, spot_instrument_id: null, spot_symbol: null, first_seen: null, last_seen: null }], total: 1, limit: 50, offset: 0 });
+    render(<OptionChain />);
+    await screen.findByLabelText("Chain labels");
+    fireEvent.focus(screen.getByRole("combobox", { name: "Underlying" }));
+    fireEvent.click(await screen.findByRole("option", { name: /TCS/ }));
+    await waitFor(() => expect(fno.getSyntheticChain).toHaveBeenCalledWith("TCS", expect.any(String), expect.any(String)));
+    expect(screen.getByRole("tab", { name: /As-of snapshot/ }).hasAttribute("disabled")).toBe(false);
   });
 
   it("polls live mode every 3 s and never the as-of snapshot", async () => {

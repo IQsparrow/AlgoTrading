@@ -69,6 +69,14 @@ describe("Watchlist: first use and empty list", () => {
 describe("Watchlist: lists", () => {
   beforeEach(() => seed([{ id: "l1", name: "My watchlist", items: [nifty] }]));
 
+  it("tags an index that is not tradable, in the search results and in a saved list", async () => {
+    const vix = inst("i9", "INDIA VIX", { tradable: false });
+    seed([{ id: "l1", name: "My watchlist", items: [vix] }]);
+    searchResult([vix, nifty]);
+    render(<Watchlist selectedId="i1" onSelect={vi.fn()} />);
+    await waitFor(() => expect(screen.getAllByText("not tradable").length).toBe(2));
+  });
+
   it("creates a list with validation, makes it active and saves it", async () => {
     render(<Watchlist selectedId="i1" onSelect={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "New list" }));
