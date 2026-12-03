@@ -50,6 +50,8 @@ from app.paper.risk import RULE_FEED_HALT
 from tests.test_live_steps import NOW_END, _contract, _deploy, _dsl, _lot_history, _user
 from tests.test_live_subscriptions import NOW, _live_deployment, _runner
 
+pytestmark = pytest.mark.usefixtures("live_spots")
+
 SECRET = "123456:SECRET-BOT-TOKEN"
 PASSWORD = "smtp-p4ssw0rd"
 

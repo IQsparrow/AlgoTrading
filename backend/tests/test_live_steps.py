@@ -45,6 +45,8 @@ from app.paper.risk import (
 )
 from app.paper.service import create_account, create_deployment, reconcile_account
 
+pytestmark = pytest.mark.usefixtures("live_spots")
+
 RULES = QuoteRules()
 NOW_END = IST.localize(datetime(2026, 11, 26, 10, 31)).astimezone(UTC)
 SCRIP_FIXTURE = Path(__file__).parent / "fixtures" / "fno" / "scrip_master_sample.csv"
@@ -484,9 +486,9 @@ def test_a_scrip_master_option_lot_is_looked_up_by_its_own_contract_across_two_e
     """Real scrip-master layout: the same strike lists in two expiries with different lots. Each
     contract resolves to its own lot; a contract without a row never takes another expiry's lot."""
     text = SCRIP_FIXTURE.read_text(encoding="utf-8") + (
-        "35004,NIFTY31DECFUT,NIFTY,31DEC2026,-1.000000,0.050000,75,FUT\n"
-        "35005,NIFTY31DEC24000CE,NIFTY,31DEC2026,24000.000000,0.050000,75,CE\n"
-        "35006,NIFTY31DEC24000PE,NIFTY,31DEC2026,24000.000000,0.050000,75,PE\n"
+        "NFO,35004,75,NIFTY,NIFTY31DECFUT,FUTIDX,31-DEC-2026,-0.01,XX\n"
+        "NFO,35005,75,NIFTY,NIFTY31DEC24000CE,OPTIDX,31-DEC-2026,24000.00,CE\n"
+        "NFO,35006,75,NIFTY,NIFTY31DEC24000PE,OPTIDX,31-DEC-2026,24000.00,PE\n"
     )
     refresh_scrip_master(db, text, date(2026, 11, 26))
     contracts = dict(

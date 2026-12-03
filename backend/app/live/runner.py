@@ -21,6 +21,7 @@ from app.alerts.events import daily_summary, deployment_error, feed_halt, token_
 from app.alerts.service import notify
 from app.brokers.live import BrokerSession, LiveFeed
 from app.core.config import Settings
+from app.core.errors import ValidationError
 from app.core.sessions import is_market_open, is_trading_day
 from app.core.time import as_utc, now_utc, to_ist
 from app.db.models import (
@@ -31,7 +32,7 @@ from app.db.models import (
     StrategyVersion,
     SystemControl,
 )
-from app.fno.rates import strike_step
+from app.fno.underlyings import underlying_strike_step
 from app.live.bars import ClosedMinute, MinuteBuilder
 from app.live.controls import global_kill_on
 from app.live.master import (
@@ -250,9 +251,7 @@ class LiveRunner:
         self, db: Session, dep: PaperDeployment, now: datetime, halt: LiveHalt | None, kill: bool
     ) -> dict[str, Any]:
         try:
-            result = step_live(
-                db, dep, now=now, halt=halt, global_kill=kill, rules=self._rules
-            )
+            result = step_live(db, dep, now=now, halt=halt, global_kill=kill, rules=self._rules)
         except Exception as exc:  # isolate one deployment from the others; recorded below
             db.rollback()
             self.last_error = f"{dep.id}: {type(exc).__name__}"
@@ -318,7 +317,13 @@ class LiveRunner:
             wanted.append(instrument)
             if instrument.underlying_symbol is None:
                 continue
-            index = live_index_instrument(db, instrument.underlying_symbol)
+            try:
+                index = live_index_instrument(db, instrument.underlying_symbol)
+            except ValidationError as exc:
+                # No spot token in the contract files: no live spot or option window for this one
+                # deployment; the others keep running, and its own step reports the reason.
+                logger.warning("no live spot for %s: %s", instrument.underlying_symbol, exc.message)
+                continue
             wanted.append(index)
             # An option strategy runs on the live index, so the window must come from the index.
             if StrategyDSL.model_validate(version.dsl_json).option is not None:
@@ -338,7 +343,9 @@ class LiveRunner:
         quote = self._quotes.get(*index_key)
         if quote is None or quote.ltp is None or not underlying:
             return []
-        step = strike_step(underlying)
+        step = underlying_strike_step(db, underlying)
+        if step is None:
+            return []  # no listed options, so no window; nothing is guessed
         centre = atm_strike(quote.ltp, step)
         expiries = sorted(
             {

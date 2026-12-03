@@ -559,11 +559,17 @@ def create_deployment(
     from app.fx.pairs import refuse_fx_only_rules, refuse_trading
 
     refuse_trading(instrument, "paper trading")
+    if not instrument.tradable:
+        raise ValidationError(
+            f"{instrument.symbol} is not tradable (for example India VIX or a test index); "
+            "it is for charts and watchlists only",
+            details={"instrument_id": instrument.id},
+        )
     refuse_fx_only_rules(instrument, dsl.context.market_sessions)
     from app.options.run import pricer_for
 
     try:
-        option_pricer = pricer_for(dsl, instrument, contract_mode)
+        option_pricer = pricer_for(db, dsl, instrument, contract_mode)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
     if option_pricer is not None:
@@ -885,7 +891,7 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
     from app.options.run import bars_from_rows, pricer_for, underlying_rows
 
     try:
-        option_pricer = pricer_for(dsl, instrument, dep.contract_mode)
+        option_pricer = pricer_for(db, dsl, instrument, dep.contract_mode)
     except ValueError as exc:
         raise ValidationError(str(exc)) from exc
     traded_segment = (
@@ -905,7 +911,7 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
 
     now = now_utc()
     if option_pricer is not None:
-        rows = underlying_rows(option_pricer.underlying, dep.timeframe, now, now)
+        rows = underlying_rows(db, option_pricer.underlying, dep.timeframe, now, now)
         fno_bars = bars_from_rows(rows)
         fno_quotes = None
         fno_underlying = option_pricer.underlying
@@ -1001,7 +1007,8 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
     if traded_segment in ("FUT", "OPT"):
         from app.fno.catalog import lot_on
         from app.fno.margin import margin_model_from_config
-        from app.fno.rates import configured_lot_size, rate
+        from app.fno.rates import rate
+        from app.fno.underlyings import config_lot_size
 
         lot_for_underlying: Callable[[date, str], int] | None = None
         if fno_underlying:
@@ -1012,7 +1019,15 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
         config = SimConfig(
             initial_capital=cash,
             slippage_bps=dep.slippage_bps,
-            lot_size=configured_lot_size(fno_underlying) if fno_underlying else instrument.lot_size,
+            lot_size=(
+                config_lot_size(
+                    db,
+                    fno_underlying,
+                    fallback=instrument.lot_size if instrument.segment in ("FUT", "OPT") else None,
+                )
+                if fno_underlying
+                else instrument.lot_size
+            ),
             tick_size=instrument.tick_size,
             cost_model=cost_model,
             segment=traded_segment,

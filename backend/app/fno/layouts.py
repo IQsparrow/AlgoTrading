@@ -26,16 +26,22 @@ UDIFF_BHAVCOPY: Mapping[str, str] = {
     "lot_size": "NewBrdLotQty",
 }
 
-# Columns named in the Angel SmartAPI instrument docs ("CSV response columns").
+# Flattrade's public scrip-master files (checked against the real downloads on 2026-12-04). One
+# layout serves the derivative files (Nfo_Index_Derivatives, Nfo_Equity_Derivatives,
+# Bfo_Index_Derivatives) and the index lists (NSE_Equity, BSE_Equity). It replaces an earlier map
+# taken from the Angel docs (exchange_token, tradingsymbol, name, expiry, strike, tick_size,
+# lot_size, instrument_type), which no real file ever matched (LP-02, D119). There is no tick size
+# column. Expiry is DD-MMM-YYYY. A future has Optiontype XX and a strike of 0 or -0.01.
 SCRIP_MASTER_CSV: Mapping[str, str] = {
-    "token": "exchange_token",
-    "tradingsymbol": "tradingsymbol",
-    "name": "name",
-    "expiry": "expiry",
-    "strike": "strike",
-    "tick_size": "tick_size",
-    "lot_size": "lot_size",
-    "instrument_type": "instrument_type",
+    "exchange": "Exchange",
+    "token": "Token",
+    "lot_size": "Lotsize",
+    "name": "Symbol",  # the underlying for a derivative; the index or equity name in a list
+    "tradingsymbol": "Tradingsymbol",
+    "instrument_type": "Instrument",  # FUTIDX FUTSTK OPTIDX OPTSTK; INDEX, EQ, BE, UNDIND in lists
+    "expiry": "Expiry",
+    "strike": "Strike",
+    "option_type": "Optiontype",  # CE, PE or XX
 }
 
 
@@ -46,5 +52,10 @@ def check_columns(
     if missing:
         raise ValidationError(
             f"unknown {layout_name} layout",
-            details={"file": file_name, "missing": missing},
+            details={
+                "file": file_name,
+                "missing": missing,
+                # What the file does start with, cut short: a web page or an error body shows here.
+                "found": [h[:40] for h in headers[:12]],
+            },
         )

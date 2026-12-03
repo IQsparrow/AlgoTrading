@@ -1,4 +1,9 @@
-"""Instrument universe: NSE equity master (EQ series) plus the standard index set.
+"""Instrument universe: NSE equity master (EQ series).
+
+The indices come from the broker's index lists (app/fno/indices.py, D119). `INDEX_UNIVERSE` below
+is the ten-name OFFLINE SAMPLE that existed before that: it is added only when a developer asks for
+it (scripts/import_universe.py --sample-indices), and the first index-list import adopts those rows
+instead of duplicating them.
 
 Upserts are keyed on (symbol, exchange, segment), so re-running the import is safe.
 """
@@ -15,6 +20,7 @@ from app.db.models import Instrument
 
 NSE_EQUITY_LIST_URL = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
 
+# Offline sample only; not the index list. Real indices come from the broker's files.
 INDEX_UNIVERSE: tuple[tuple[str, str], ...] = (
     ("NIFTY 50", "Nifty 50 Index"),
     ("BANKNIFTY", "Nifty Bank Index"),

@@ -1,7 +1,9 @@
 """Build an option pricer and the underlying bars a backtest or paper step needs.
 
 Premiums use the synthetic underlying keyed by the resolved symbol (the same walk as synthetic
-futures), not a second random walk. The index chart symbol "NIFTY 50" resolves to NIFTY.
+futures), not a second random walk. The index chart symbol "NIFTY 50" resolves to NIFTY. Synthetic
+data exists for the offline sample underlyings only (D119); any other underlying prices from its
+real contracts or is refused.
 """
 
 from __future__ import annotations
@@ -10,10 +12,16 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import cast
 
+from sqlalchemy.orm import Session
+
 from app.core.time import as_utc, now_utc, to_ist
 from app.data.synthetic import SyntheticAdapter, build_history
 from app.db.models import Candle, Instrument
-from app.fno.underlyings import resolve_underlying
+from app.fno.underlyings import (
+    require_sample_for_synthetic,
+    resolve_underlying,
+    underlying_strike_step,
+)
 from app.options.pricer import OptionPricer
 from app.options.pricing import Right
 from app.options.selection import OptionContract, Selection, option_symbol
@@ -21,29 +29,39 @@ from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 
 
-def underlying_key(instrument: Instrument) -> str | None:
-    return resolve_underlying(instrument.underlying_symbol or instrument.symbol)
+def underlying_key(db: Session, instrument: Instrument) -> str | None:
+    return resolve_underlying(db, instrument.underlying_symbol or instrument.symbol)
 
 
-def pricer_for(dsl: StrategyDSL, instrument: Instrument, contract_mode: str) -> OptionPricer | None:
+def _step_for(db: Session, key: str) -> Decimal:
+    step = underlying_strike_step(db, key)
+    if step is None:
+        raise ValueError(f"no strike step for {key}: the contract files list no options for it")
+    return step
+
+
+def pricer_for(
+    db: Session, dsl: StrategyDSL, instrument: Instrument, contract_mode: str
+) -> OptionPricer | None:
     """None when this run is not an option overlay. Raises ValueError on a bad option request."""
     if contract_mode == "continuous" and (dsl.option is not None or instrument.segment == "OPT"):
         raise ValueError("options do not use the continuous futures series")
     if dsl.option is not None:
         if instrument.segment == "FUT":
             raise ValueError("an option selector trades the underlying, not a futures contract")
-        key = underlying_key(instrument)
+        key = underlying_key(db, instrument)
         if key is None:
             raise ValueError("option selector needs a known underlying")
         return OptionPricer(
             key,
             selector=Selection(dsl.option.right, dsl.option.moneyness, dsl.option.expiry),
+            step=_step_for(db, key),
         )
     if instrument.segment != "OPT":
         return None
     if instrument.strike is None or not instrument.option_type or instrument.expiry_date is None:
         raise ValueError("option instrument is missing strike, right, or expiry")
-    key = resolve_underlying(instrument.underlying_symbol or "")
+    key = resolve_underlying(db, instrument.underlying_symbol or "")
     if key is None:
         raise ValueError("option instrument has no underlying")
     right = instrument.option_type
@@ -51,6 +69,7 @@ def pricer_for(dsl: StrategyDSL, instrument: Instrument, contract_mode: str) -> 
         raise ValueError("option_type must be CE or PE")
     return OptionPricer(
         key,
+        step=_step_for(db, key),
         pinned=OptionContract(
             underlying=key,
             right=cast(Right, right),  # checked to be CE or PE above
@@ -74,9 +93,11 @@ def spot_on_or_before(underlying: str, as_of: date, now: datetime | None = None)
 
 
 def underlying_rows(
-    underlying: str, timeframe: str, to_ts: datetime, now: datetime
+    db: Session, underlying: str, timeframe: str, to_ts: datetime, now: datetime
 ) -> list[Candle]:
-    """Synthetic underlying bars up to `to_ts`. Not inserted. Same walk the chain uses."""
+    """Synthetic underlying bars up to `to_ts`. Not inserted. Same walk the chain uses. Refused for
+    an underlying that is not an offline sample name: it has no synthetic series."""
+    require_sample_for_synthetic(db, underlying)
     result = SyntheticAdapter(now).fetch(symbol=underlying, exchange="NSE", timeframe=timeframe)
     rows: list[Candle] = []
     end = as_utc(to_ts)

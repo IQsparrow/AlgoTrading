@@ -35,9 +35,9 @@ from app.fno.catalog import lot_on
 from app.fno.costs import fno_cost_model
 from app.fno.lots import LotSizeError
 from app.fno.margin import margin_model_from_config
-from app.fno.rates import configured_lot_size, rate
+from app.fno.rates import rate
 from app.fno.real_contracts import REAL_LIVE_SOURCE, SCRIP_MASTER_SOURCE
-from app.fno.underlyings import resolve_underlying
+from app.fno.underlyings import config_lot_size, resolve_underlying
 from app.live.bars import MINUTE, is_session_minute
 from app.live.fills import FillQuote, option_fill_price
 from app.live.master import live_index_instrument, require_listed
@@ -222,7 +222,7 @@ def subscription_start(
     if instrument.segment == "OPT":
         ids = [instrument.id]
     elif _is_option_strategy(db, dep):
-        underlying = resolve_underlying(instrument.underlying_symbol or instrument.symbol)
+        underlying = resolve_underlying(db, instrument.underlying_symbol or instrument.symbol)
         listed = _listed_options(db, underlying, to_ist(now).date()) if underlying else []
         ids = [row.id for row in listed]
     else:
@@ -416,7 +416,11 @@ def _build_inputs(
     config = SimConfig(
         initial_capital=cash,
         slippage_bps=dep.slippage_bps,
-        lot_size=configured_lot_size(underlying) if underlying else instrument.lot_size,
+        lot_size=(
+            config_lot_size(db, underlying, fallback=instrument.lot_size)
+            if underlying
+            else instrument.lot_size
+        ),
         tick_size=instrument.tick_size,
         cost_model=fno_cost_model("FUT"),
         segment="FUT",
@@ -454,13 +458,13 @@ def _option_inputs(
 ) -> tuple[SimConfig, list[Bar], int]:
     """Index bars from the live index, real premiums, and quote-gated option fills (D82, D83)."""
     if dsl.option is not None:
-        underlying = resolve_underlying(instrument.underlying_symbol or instrument.symbol)
+        underlying = resolve_underlying(db, instrument.underlying_symbol or instrument.symbol)
         if underlying is None:
             raise ValidationError("option strategy has no known underlying")
         index = instrument
         pinned = None
     else:
-        underlying = resolve_underlying(instrument.underlying_symbol or "")
+        underlying = resolve_underlying(db, instrument.underlying_symbol or "")
         if underlying is None:
             raise ValidationError("option contract has no known underlying")
         if instrument.strike is None or instrument.option_type not in ("CE", "PE"):
@@ -492,7 +496,7 @@ def _option_inputs(
     config = SimConfig(
         initial_capital=cash,
         slippage_bps=dep.slippage_bps,
-        lot_size=configured_lot_size(underlying),
+        lot_size=config_lot_size(db, underlying),
         tick_size=index.tick_size,
         cost_model=fno_cost_model("OPT"),
         segment="OPT",

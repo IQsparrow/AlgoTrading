@@ -1,4 +1,7 @@
-"""Import the instrument universe (NSE EQ series + index set).
+"""Import the instrument universe (NSE EQ series).
+
+The indices are imported from the broker's index lists by the contract-file refresh (D119); add
+--sample-indices to also create the ten-name offline sample.
 
 Run inside the backend container:
   docker compose -f infra/docker-compose.yml exec backend python -m scripts.import_universe
@@ -36,10 +39,13 @@ def download_equity_list(url: str = NSE_EQUITY_LIST_URL) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Import the instrument universe.")
     parser.add_argument("--file", help="read EQUITY_L.csv from this path instead of downloading it")
+    parser.add_argument(
+        "--sample-indices", action="store_true", help="also add the offline sample indices"
+    )
     args = parser.parse_args()
 
     text = Path(args.file).read_text(encoding="utf-8-sig") if args.file else download_equity_list()
-    specs = parse_nse_equity_list(text) + index_specs()
+    specs = parse_nse_equity_list(text) + (index_specs() if args.sample_indices else [])
 
     db = SessionLocal()
     try:

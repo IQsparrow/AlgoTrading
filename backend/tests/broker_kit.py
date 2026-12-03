@@ -248,7 +248,6 @@ class ExampleBroker:
             exchange_of=lambda inst: "EX_FNO" if inst.segment in ("FUT", "OPT") else "EX_CASH",
             ping=ping,
             diagnostics=lambda token, exchange, now: {"token": token, "exchange": exchange},
-            index_tokens={"NIFTY": "1"},
         )
         self.stacks.append(stack)
         return stack

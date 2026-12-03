@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -20,6 +21,8 @@ from app.live.store import write_live_minutes
 from app.options.live_chain import build_live_chain, live_expiries
 from app.options.pricer import year_fraction
 from app.options.pricing import Right, bs_price
+
+pytestmark = pytest.mark.usefixtures("live_spots")
 
 EXPIRY = date(2027, 12, 31)
 NOW = IST.localize(datetime(2026, 11, 26, 10, 0)).astimezone(UTC)
@@ -168,8 +171,12 @@ def test_reading_the_chain_never_creates_the_live_index_row(db: Session):
 def test_live_expiries_list_real_contracts_only(db: Session):
     _option(db, "24000", "CE", "51009")
     synthetic = Instrument(
-        symbol="NIFTY-OPT-SYN", segment="OPT", underlying_symbol="NIFTY",
-        expiry_date=date(2027, 6, 30), data_source="synthetic", active=True,
+        symbol="NIFTY-OPT-SYN",
+        segment="OPT",
+        underlying_symbol="NIFTY",
+        expiry_date=date(2027, 6, 30),
+        data_source="synthetic",
+        active=True,
     )
     db.add(synthetic)
     db.commit()
@@ -199,9 +206,7 @@ def test_the_live_chain_route_reports_real_data_and_market_iv(
     assert listing.json()["expiries"] == [EXPIRY.isoformat()]
 
 
-def test_the_live_chain_route_says_so_when_there_is_no_live_data(
-    client: TestClient, auth_headers
-):
+def test_the_live_chain_route_says_so_when_there_is_no_live_data(client: TestClient, auth_headers):
     r = client.get(
         "/api/v1/fno/chain/live",
         params={"underlying": "NIFTY", "expiry": EXPIRY.isoformat()},

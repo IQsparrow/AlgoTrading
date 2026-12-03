@@ -152,9 +152,9 @@ def _migrate_and_seed(backend: Path) -> None:
 def _walk_master_csv(directory: Path) -> str:
     """The fixture's header and its NIFTY future and options, renamed to a December expiry."""
     lines = FIXTURE.read_text().splitlines()
-    derivatives = [line for line in lines[1:] if line.split(",")[-1] in ("FUT", "CE", "PE")]
+    derivatives = [line for line in lines[1:] if line.split(",")[5] in ("FUTIDX", "OPTIDX")]
     rows = [
-        line.replace("NIFTY26NOV", "NIFTY26DEC").replace("26NOV2026", "31DEC2026")
+        line.replace("NIFTY26NOV", "NIFTY26DEC").replace("26-NOV-2026", "31-DEC-2026")
         for line in derivatives
     ]
     text = lines[0] + "\n" + "\n".join(rows) + "\n"
@@ -186,6 +186,22 @@ def _seed_walk_data(csv_text: str) -> None:
         )
         db.commit()
         refresh_scrip_master(db, csv_text, date(2026, 11, 26))
+        # The live index takes its token from the underlying's spot instrument (D119).
+        from app.db.models import FnoUnderlying, Instrument
+
+        spot = Instrument(
+            symbol="NIFTY 50",
+            exchange="NSE",
+            segment="IDX",
+            name="Nifty 50",
+            instrument_token="26000",
+            underlying_symbol="NIFTY",
+        )
+        db.add(spot)
+        db.flush()
+        db.query(FnoUnderlying).filter(FnoUnderlying.key == "NIFTY").one().spot_instrument_id = (
+            spot.id
+        )
         db.commit()
     finally:
         db.close()

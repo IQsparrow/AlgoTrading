@@ -53,7 +53,8 @@ configure_logging(logging.DEBUG if settings.debug else logging.INFO)
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Start the Flattrade feed and the live runner only when LIVE_RUNNER_ENABLED is set (D80),
-    and the Telegram reader only when TELEGRAM_READER_ENABLED is set (D107)."""
+    the Telegram reader only when TELEGRAM_READER_ENABLED is set (D107), and the daily contract-file
+    refresh unless FNO_MASTER_REFRESH_ENABLED is off (D119)."""
     if is_production(settings):
         from app.db.base import SessionLocal
 
@@ -75,6 +76,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         tasks.append(asyncio.create_task(runtime.feed.run(stop)))
         tasks.append(asyncio.create_task(runtime.runner.run_forever(stop)))
         release.append(runtime.runner.release_lock)
+    if settings.fno_master_refresh_enabled:  # D119: public contract files, no broker login
+        from app.db.base import SessionLocal as MasterSession
+        from app.fno import master_files
+
+        tasks.append(asyncio.create_task(master_files.run_daily(stop, MasterSession)))
     if settings.telegram_reader_enabled:  # D107: off by default; reads chats, never trades
         from app.telegram.poller import get_poller
 

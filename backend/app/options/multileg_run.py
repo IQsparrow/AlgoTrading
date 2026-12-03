@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.db.models import Candle, Instrument
+from app.fno.underlyings import underlying_strike_step
 from app.options.pricer import OptionPricer
 from app.options.real_premiums import MODEL, MODEL_LABEL, REAL, resolve_premiums
 from app.options.run import underlying_key
@@ -40,7 +41,7 @@ class LegPremiums:
 
 
 def leg_pricers_for(
-    dsl: StrategyDSL, instrument: Instrument, contract_mode: str
+    db: Session, dsl: StrategyDSL, instrument: Instrument, contract_mode: str
 ) -> tuple[OptionPricer, ...]:
     """One model pricer per leg, in leg order. Raises ValueError on a request that cannot run."""
     if dsl.options is None:
@@ -56,11 +57,14 @@ def leg_pricers_for(
             "a multi-leg option strategy runs on the underlying (an index or a stock), not on a "
             "futures or option contract"
         )
-    key = underlying_key(instrument)
+    key = underlying_key(db, instrument)
     if key is None:
         raise ValueError("option legs need a known underlying")
+    step = underlying_strike_step(db, key)
+    if step is None:
+        raise ValueError(f"no strike step for {key}: the contract files list no options for it")
     return tuple(
-        OptionPricer(key, selector=Selection(leg.right, leg.moneyness, leg.expiry))
+        OptionPricer(key, selector=Selection(leg.right, leg.moneyness, leg.expiry), step=step)
         for leg in dsl.options
     )
 

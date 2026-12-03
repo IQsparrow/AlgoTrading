@@ -86,7 +86,7 @@ def load_continuous(
     to_ts: datetime,
     now: datetime,
 ) -> LoadedSeries:
-    underlying = resolve_underlying(instrument.underlying_symbol or instrument.symbol)
+    underlying = resolve_underlying(db, instrument.underlying_symbol or instrument.symbol)
     if underlying is None:
         raise ValueError(f"no futures underlying for {instrument.symbol}")
     upsert_synthetic_contracts(db, to_ist(now).date())

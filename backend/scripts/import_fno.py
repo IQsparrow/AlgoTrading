@@ -16,6 +16,7 @@ from app.data.adapters.bhavcopy import import_bhavcopy
 from app.data.provision import WINDOW_END, WINDOW_START
 from app.db.base import SessionLocal
 from app.fno.scrip_master import import_scrip_master, parse_scrip_master
+from app.fno.underlyings import link_spots, sync_underlyings
 
 
 def main() -> None:
@@ -34,6 +35,8 @@ def main() -> None:
                 args.scrip_master.read_text(encoding="utf-8"), args.scrip_master.name
             )
             scrip = import_scrip_master(db, parsed, args.snapshot_date)
+            sync_underlyings(db, parsed, args.snapshot_date)
+            link_spots(db)
             db.commit()
             print(
                 f"scrip master: {len(parsed.rows)} derivatives, {parsed.ignored} ignored, "

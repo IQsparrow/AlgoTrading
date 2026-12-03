@@ -7,8 +7,8 @@ A broker that offers Capability.LIVE_QUOTES implements `build_live(context) -> L
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
@@ -75,7 +75,6 @@ class LiveStack:
     exchange_of: Callable[[Instrument], str]  # the broker's exchange code for an instrument
     ping: Callable[[], CheckResult]  # one read-only call proving the session works
     diagnostics: Callable[[str, str, datetime], dict[str, Any]]  # raw read-only sample
-    index_tokens: Mapping[str, str] = field(default_factory=dict)  # underlying -> index token
     client: Any = None  # the broker's own client, for that broker's tests only
 
 

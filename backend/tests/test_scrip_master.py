@@ -39,8 +39,8 @@ def _contract_id(db: Session, symbol: str) -> str:
 
 
 def test_parse_keeps_derivatives_under_canonical_symbols():
-    parsed = parse_scrip_master(_text())
-    assert parsed.ignored == 1 and parsed.rejected == 0
+    parsed = parse_scrip_master(_text() + "NSE,1000,1,RELIANCE,RELIANCE-EQ,EQ,,0,\n")
+    assert parsed.ignored == 1 and parsed.rejected == 0 and parsed.kind == "nfo_index"
     assert {r.symbol for r in parsed.rows} == {
         "NIFTY-FUT-2026-11-26",
         "NIFTY-OPT-2026-11-26-24000-CE",
@@ -53,7 +53,8 @@ def test_parse_keeps_derivatives_under_canonical_symbols():
 def test_unknown_layout_is_refused():
     with pytest.raises(ValidationError) as exc:
         parse_scrip_master("tradingsymbol,lot_size\nNIFTY26NOVFUT,50\n", "odd.csv")
-    assert "exchange_token" in exc.value.details["missing"]
+    assert "Token" in exc.value.details["missing"]
+    assert exc.value.details["found"] == ["tradingsymbol", "lot_size"]
 
 
 def test_first_import_starts_lot_history_at_the_capture_date(db: Session):
@@ -100,7 +101,7 @@ def test_a_lot_change_is_dated_at_the_later_snapshot(db: Session):
 
 
 def test_near_and_far_expiries_can_carry_different_lots(db: Session):
-    text = _text() + "35004,NIFTY31DECFUT,NIFTY,31DEC2026,-1.000000,0.050000,75,FUT\n"
+    text = _text() + "NFO,35004,75,NIFTY,NIFTY31DECFUT,FUTIDX,31-DEC-2026,-0.01,XX\n"
     report = import_scrip_master(db, parse_scrip_master(text), date(2026, 11, 26))
     db.commit()
     assert report.lot_rows_written == 4  # near FUT, CE and PE at 50; far FUT at 75

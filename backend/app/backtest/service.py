@@ -43,8 +43,9 @@ from app.fno.catalog import lot_on
 from app.fno.costs import FnOCostModel, fno_cost_model
 from app.fno.lots import LotSizeError
 from app.fno.margin import margin_model_from_config
-from app.fno.rates import configured_lot_size, rate
+from app.fno.rates import rate
 from app.fno.series import load_continuous, load_specific
+from app.fno.underlyings import config_lot_size
 from app.live.errors import LiveDataGap
 from app.options.pricer import OptionPricer
 from app.strategies.checks_v15 import refuse_signal_model
@@ -298,10 +299,10 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
     leg_pricers: tuple[OptionPricer, ...] | None = None
     try:
         if dsl.options is not None:  # multi-leg (D111): one pricer per leg, no single pricer
-            leg_pricers = leg_pricers_for(dsl, instrument, params.contract_mode)
+            leg_pricers = leg_pricers_for(db, dsl, instrument, params.contract_mode)
             option_pricer = None
         else:
-            option_pricer = pricer_for(dsl, instrument, params.contract_mode)
+            option_pricer = pricer_for(db, dsl, instrument, params.contract_mode)
     except ValueError as exc:
         raise BacktestRefused(str(exc)) from exc
     if dsl.risk.partial_exits is not None and params.contract_mode == "continuous":
@@ -353,12 +354,12 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
             rows = leg_premiums.rows
             premium_snapshot = leg_premiums.snapshot
         else:
-            rows = underlying_rows(underlying, timeframe, params.to_ts, now)
+            rows = underlying_rows(db, underlying, timeframe, params.to_ts, now)
         bars = bars_from_rows(rows)
         config = SimConfig(
             initial_capital=params.initial_capital,
             slippage_bps=params.slippage_bps,
-            lot_size=configured_lot_size(underlying),
+            lot_size=config_lot_size(db, underlying),
             tick_size=instrument.tick_size,
             cost_model=cost_model,
             segment="OPT",
@@ -380,13 +381,13 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
             rows = premiums.rows
             premium_snapshot = premiums.snapshot
         else:
-            rows = underlying_rows(option_pricer.underlying, timeframe, params.to_ts, now)
+            rows = underlying_rows(db, option_pricer.underlying, timeframe, params.to_ts, now)
         bars = bars_from_rows(rows)
         underlying = option_pricer.underlying
         config = SimConfig(
             initial_capital=params.initial_capital,
             slippage_bps=params.slippage_bps,
-            lot_size=configured_lot_size(underlying),
+            lot_size=config_lot_size(db, underlying),
             tick_size=instrument.tick_size,
             cost_model=cost_model,
             segment="OPT",
@@ -407,7 +408,15 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
         rows = loaded.rows
         bars = loaded.bars
         underlying = loaded.underlying
-        lot = configured_lot_size(underlying) if underlying else instrument.lot_size
+        lot = (
+            config_lot_size(
+                db,
+                underlying,
+                fallback=instrument.lot_size if instrument.segment in ("FUT", "OPT") else None,
+            )
+            if underlying
+            else instrument.lot_size
+        )
         config = SimConfig(
             initial_capital=params.initial_capital,
             slippage_bps=params.slippage_bps,

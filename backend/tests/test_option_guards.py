@@ -103,10 +103,10 @@ def test_option_refuses_the_equity_cost_model(client: TestClient, auth_headers, 
     assert r.json()["error"]["details"]["required"] == "in_fno_v1"
 
 
-def test_alias_resolves_nifty_50_to_the_nifty_underlying():
-    assert resolve_underlying("NIFTY 50") == "NIFTY"
-    assert resolve_underlying("  nifty bank ") == "BANKNIFTY"
-    assert resolve_underlying("UNKNOWN") is None
+def test_alias_resolves_nifty_50_to_the_nifty_underlying(db):
+    assert resolve_underlying(db, "NIFTY 50") == "NIFTY"
+    assert resolve_underlying(db, "  nifty bank ") == "BANKNIFTY"
+    assert resolve_underlying(db, "UNKNOWN") is None
 
 
 def test_nifty_50_chain_matches_the_nifty_chain(client: TestClient, auth_headers):

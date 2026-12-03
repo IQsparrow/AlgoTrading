@@ -32,6 +32,8 @@ from app.options.pricing import bs_price
 from app.options.selection import OptionContract, Selection
 from app.paper.risk import RULE_GLOBAL_KILL
 
+pytestmark = pytest.mark.usefixtures("live_spots")
+
 FIXTURE = Path(__file__).parent / "fixtures" / "fno" / "scrip_master_sample.csv"
 TODAY = date(2026, 11, 26)
 
@@ -119,11 +121,11 @@ def test_market_iv_is_none_when_the_premium_is_outside_the_model():
     assert result is None
 
 
-def test_live_index_is_created_once_with_the_documented_token(db: Session):
+def test_live_index_is_created_once_with_the_token_of_its_spot_instrument(db: Session):
     first = live_index_instrument(db, "NIFTY")
     second = live_index_instrument(db, "NIFTY")
     assert first.id == second.id
-    assert first.instrument_token == "26000"
+    assert first.instrument_token == "26000"  # from the spot instrument, not a built-in table
     assert first.data_source == REAL_LIVE_SOURCE
     with pytest.raises(ValidationError):
         live_index_instrument(db, "SENSEX")

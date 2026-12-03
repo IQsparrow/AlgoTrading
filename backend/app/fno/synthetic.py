@@ -17,7 +17,7 @@ from app.core.time import to_ist
 from app.data.types import RawBar
 from app.fno.expiry import monthly_expiries, weekly_expiries
 from app.fno.rates import configured_lot_size, expiry_weekday, rate
-from app.fno.underlyings import UNDERLYINGS
+from app.fno.underlyings import SAMPLE_KEYS
 
 TICK = Decimal("0.05")
 SOURCE = "synthetic"
@@ -144,7 +144,7 @@ def synthetic_window(
 def all_synthetic_contracts(as_of: date) -> list[ContractSpec]:
     start, end = synthetic_window(as_of)
     out: list[ContractSpec] = []
-    for underlying in UNDERLYINGS:
+    for underlying in SAMPLE_KEYS:
         out.extend(contracts_between(underlying, start, end, series="both"))
     return out
 

@@ -6,7 +6,7 @@ from datetime import date
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -34,6 +34,8 @@ def serialize_instrument(i: Instrument) -> dict[str, Any]:
         "strike": str(i.strike) if i.strike is not None else None,
         "option_type": i.option_type,
         "data_source": i.data_source,
+        "instrument_token": i.instrument_token,
+        "tradable": i.tradable,
     }
 
 
@@ -62,7 +64,13 @@ def list_instruments(
     if expiry is not None:
         stmt = stmt.where(Instrument.expiry_date == expiry)
     if q and q.strip():
-        stmt = stmt.where(Instrument.symbol.icontains(q.strip(), autoescape=True))
+        needle = q.strip()
+        stmt = stmt.where(
+            or_(
+                Instrument.symbol.icontains(needle, autoescape=True),
+                Instrument.name.icontains(needle, autoescape=True),
+            )
+        )
     rows = db.scalars(stmt.order_by(Instrument.symbol).limit(limit)).all()
     return [serialize_instrument(r) for r in rows]
 

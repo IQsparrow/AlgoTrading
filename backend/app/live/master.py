@@ -1,7 +1,7 @@
 """Contract allowlist and live index for the live feed (docs/20 section 4, D80, D82).
 
-Scrip-master contracts are stored with exchange NSE (the importer's convention). Flattrade's
-derivative exchange is NFO, so the feed maps by segment, not by the stored exchange.
+Scrip-master contracts are stored with exchange NSE or BSE (the importer's convention). The
+derivative exchange on the wire is NFO or BFO, so the feed maps by segment and stored exchange.
 """
 
 from __future__ import annotations
@@ -17,14 +17,17 @@ from app.core.errors import ValidationError
 from app.db.models import Instrument
 from app.fno.real_contracts import REAL_LIVE_SOURCE, SCRIP_MASTER_SOURCE
 from app.fno.scrip_master import ScripImport, import_scrip_master, parse_scrip_master
+from app.fno.underlyings import get_underlying, link_spots, sync_underlyings
 
-LIVE_INDEX_TOKENS: Final = {"NIFTY": "26000", "BANKNIFTY": "26009"}  # docs/20 section 2.5 examples
 SCRIP_MASTER_NAME: Final = "NFO scrip master"
 
 
 def nse_venue(instrument: Instrument) -> str:
-    """Exchange code used on the wire by Indian brokers: derivatives trade on NFO."""
-    return "NFO" if instrument.segment in ("FUT", "OPT") else instrument.exchange
+    """Exchange code used on the wire by Indian brokers: NSE derivatives trade on NFO, BSE ones
+    on BFO."""
+    if instrument.segment in ("FUT", "OPT"):
+        return "BFO" if instrument.exchange == "BSE" else "NFO"
+    return instrument.exchange
 
 
 def is_listed_today(instrument: Instrument, today: date) -> bool:
@@ -47,17 +50,33 @@ def require_listed(instrument: Instrument, today: date) -> None:
 
 
 def refresh_scrip_master(db: Session, text: str, snapshot_date: date) -> ScripImport:
-    """Import the day's NFO master (lot size, expiry, token) and commit it."""
+    """Import one derivatives file (lot size, expiry, token), then bring the underlyings table in
+    line with it, and commit."""
     parsed = parse_scrip_master(text, SCRIP_MASTER_NAME)
     report = import_scrip_master(db, parsed, snapshot_date)
+    sync_underlyings(db, parsed, snapshot_date)
+    link_spots(db)
     db.commit()
     return report
 
 
 def live_index_instrument(db: Session, underlying: str) -> Instrument:
-    token = LIVE_INDEX_TOKENS.get(underlying)
-    if token is None:
-        raise ValidationError(f"no live index token for {underlying}")
+    """The instrument that holds the live ticks of an underlying's spot. Its token comes from the
+    underlying's spot instrument in the contract files; a name with no spot token has no live
+    series, and the caller is told so instead of a guess being used."""
+    entry = get_underlying(db, underlying)
+    spot = (
+        None
+        if entry is None or entry.spot_instrument_id is None
+        else db.get(Instrument, entry.spot_instrument_id)
+    )
+    token = None if spot is None else spot.instrument_token
+    if spot is None or not token:
+        raise ValidationError(
+            f"no spot instrument with a broker token for {underlying}; "
+            "refresh the contract files first",
+            details={"underlying": underlying},
+        )
     symbol = f"{underlying}-LIVE"
     row = db.scalar(
         select(Instrument).where(
@@ -67,9 +86,9 @@ def live_index_instrument(db: Session, underlying: str) -> Instrument:
     if row is None:
         row = Instrument(
             symbol=symbol,
-            exchange="NSE",
-            segment="IDX",
-            name=f"{underlying} live index (Flattrade ticks)",
+            exchange=spot.exchange,
+            segment=spot.segment,
+            name=f"{underlying} live spot (Flattrade ticks)",
             lot_size=1,
             tick_size=Decimal("0.05"),
             instrument_token=token,
@@ -80,4 +99,7 @@ def live_index_instrument(db: Session, underlying: str) -> Instrument:
         db.add(row)
         db.commit()
         db.refresh(row)
+    elif row.instrument_token != token:
+        row.instrument_token = token
+        db.commit()
     return row

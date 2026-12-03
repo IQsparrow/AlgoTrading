@@ -26,6 +26,7 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
     inspect,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -95,6 +96,9 @@ class Instrument(UUIDMixin, TimestampMixin, Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     # "" for instruments that predate Phase 1b; "synthetic" for generated F&O contracts (D53).
     data_source: Mapped[str] = mapped_column(String(16), default="")
+    # False for an index that is only watched and charted (the volatility index, exchange test
+    # indices): no strategy may trade it (D119).
+    tradable: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
 
 class Candle(UUIDMixin, Base):
@@ -396,6 +400,64 @@ class InstrumentMasterSnapshot(UUIDMixin, TimestampMixin, Base):
     source: Mapped[str] = mapped_column(String(32))
     sha256: Mapped[str] = mapped_column(String(64))
     row_count: Mapped[int] = mapped_column(Integer)
+
+
+FNO_UNDERLYING_KINDS = ("index", "stock")
+FNO_UNDERLYING_SOURCES = ("scrip_master", "synthetic_sample")
+
+
+class FnoUnderlying(UUIDMixin, TimestampMixin, Base):
+    """An F&O underlying, taken from the broker's contract files (D119). Never deleted: a name
+    missing from a complete new file becomes inactive. Expiries are the ones listed in the file,
+    never a weekday rule; the strike step is derived from the listed strikes."""
+
+    __tablename__ = "fno_underlyings"
+    __table_args__ = (
+        CheckConstraint("kind IN ('index', 'stock')", name="ck_fno_underlying_kind"),
+        CheckConstraint(
+            "source IN ('scrip_master', 'synthetic_sample')", name="ck_fno_underlying_source"
+        ),
+    )
+    key: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(120), default="")
+    kind: Mapped[str] = mapped_column(String(8))  # index | stock
+    segment: Mapped[str] = mapped_column(String(4), default="NFO")  # NFO (NSE) | BFO (BSE)
+    spot_instrument_id: Mapped[str | None] = mapped_column(
+        ForeignKey("instruments.id"), nullable=True
+    )
+    aliases: Mapped[list[Any]] = mapped_column(JSON, default=list)  # upper case
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    strike_step: Mapped[Decimal | None] = mapped_column(Numeric(20, 6), nullable=True)
+    # {"FUT": ["2026-12-29", ...], "OPT": [...]}, from the listed contracts.
+    expiries: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    first_seen: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_seen: Mapped[date | None] = mapped_column(Date, nullable=True)
+    source: Mapped[str] = mapped_column(String(20), default="scrip_master")
+    # True for the five names of the offline synthetic sample (docs/19), also when a real file
+    # lists them too: synthetic futures and option premiums exist for these names only.
+    sample: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class FnoMasterImport(UUIDMixin, Base):
+    """One attempt to bring in a contract file: when, how it went, and the digest of the bytes.
+    A failed attempt leaves the stored data untouched and keeps its reason here."""
+
+    __tablename__ = "fno_master_imports"
+    __table_args__ = (
+        CheckConstraint("status IN ('ok', 'unchanged', 'failed')", name="ck_fno_import_status"),
+        Index("ix_fno_master_imports_kind", "kind", "started_at"),
+    )
+    # nfo_index | nfo_stock | bfo_index | nse_list | bse_list
+    kind: Mapped[str] = mapped_column(String(20))
+    trigger: Mapped[str] = mapped_column(String(10), default="daily")  # daily | manual | startup
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(10), default="failed")
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    snapshot_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    sha256: Mapped[str] = mapped_column(String(64), default="")  # of the downloaded bytes
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    counts_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
 
 class SystemControl(Base):

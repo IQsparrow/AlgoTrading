@@ -48,6 +48,27 @@ class Settings(BaseSettings):
     flattrade_expected_ip: str = ""  # named in the IP error message only
     frontend_url: str = "http://localhost:5173"  # where the login callback sends the browser
     flattrade_scrip_master_url_nfo: str = ""  # set after the checklist confirms the URL
+    # The broker's public contract files (D119). Download links read from the Pi docs page
+    # (pi.flattrade.in/docs, Scrip Master); no login is needed. An empty value turns that file off.
+    fno_master_refresh_enabled: bool = True  # the daily job; "refresh now" works either way
+    fno_master_refresh_at_ist: str = "08:30"
+    fno_master_timeout_seconds: int = 60
+    fno_master_max_bytes: int = 40_000_000
+    fno_master_url_nfo_index: str = (
+        "https://flattrade.s3.ap-south-1.amazonaws.com/scripmaster/Nfo_Index_Derivatives.csv"
+    )
+    fno_master_url_nfo_stock: str = (
+        "https://flattrade.s3.ap-south-1.amazonaws.com/scripmaster/Nfo_Equity_Derivatives.csv"
+    )
+    fno_master_url_bfo_index: str = (
+        "https://flattrade.s3.ap-south-1.amazonaws.com/scripmaster/Bfo_Index_Derivatives.csv"
+    )
+    fno_master_url_nse_list: str = (
+        "https://flattrade.s3.ap-south-1.amazonaws.com/scripmaster/NSE_Equity.csv"
+    )
+    fno_master_url_bse_list: str = (
+        "https://flattrade.s3.ap-south-1.amazonaws.com/scripmaster/BSE_Equity.csv"
+    )
     # Feed and quote limits (D77)
     feed_stale_seconds: int = 10
     live_max_subscriptions: int = 100  # the feed's own cap is unknown (docs/20 s3 item 8)

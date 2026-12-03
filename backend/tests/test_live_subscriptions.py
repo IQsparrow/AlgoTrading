@@ -28,6 +28,8 @@ from app.live.subscriptions import WINDOW_KEYS, projected_keys, require_capacity
 from app.paper.engine import EngineState, OpenPosition
 from tests.test_live_steps import _contract, _dsl, _user, _version
 
+pytestmark = pytest.mark.usefixtures("live_spots")
+
 NOW = IST.localize(datetime(2026, 11, 26, 10, 0)).astimezone(UTC)
 
 
@@ -267,3 +269,19 @@ def test_a_deployment_within_the_cap_is_accepted(db: Session, monkeypatch):
     )
     option_index = _contract(db, "NIFTY-CAP-OK", "26001", kind="IDX")
     require_capacity(db, instrument=option_index, is_option=True)  # 86 keys, cap 100
+
+
+def test_a_deployment_whose_underlying_has_no_spot_token_does_not_stop_the_others(
+    db: Session, session_factory
+):
+    from app.db.models import FnoUnderlying
+
+    user = _user(db)
+    fut = _contract(db, "NIFTY-FUT-NOSPOT", "35081")
+    _live_deployment(db, user, fut, option=False)
+    db.query(FnoUnderlying).filter(FnoUnderlying.key == "NIFTY").one().spot_instrument_id = None
+    db.commit()
+    feed = _feed()
+    runner = _runner(session_factory, feed)
+    runner._refresh_watch(db, NOW)  # must not raise
+    assert ("NFO", "35081") in runner._subscribed  # the contract itself is still watched

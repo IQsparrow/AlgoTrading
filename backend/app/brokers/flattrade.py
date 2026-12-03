@@ -21,7 +21,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.live.feed import FlattradeFeed, Frame, WebsocketsTransport
 from app.live.flattrade_api import FlattradeClient, FlattradeCredentials
-from app.live.master import LIVE_INDEX_TOKENS, nse_venue
+from app.live.master import nse_venue
 from app.live.quotes import Quote, QuoteBook
 from app.live.session import SessionStore
 
@@ -134,7 +134,6 @@ def stack_from(
         exchange_of=nse_venue,
         ping=ping,
         diagnostics=diagnostics,
-        index_tokens=LIVE_INDEX_TOKENS,
         client=client,
     )
 

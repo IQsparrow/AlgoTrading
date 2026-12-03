@@ -17,8 +17,9 @@ from sqlalchemy.orm import Session
 
 from app.core.time import as_utc
 from app.db.models import Candle, Instrument, LiveQuoteSnapshot
-from app.fno.rates import dividend_yield, rate, risk_free_rate, strike_step
+from app.fno.rates import dividend_yield, rate, risk_free_rate
 from app.fno.real_contracts import REAL_LIVE_SOURCE, SCRIP_MASTER_SOURCE
+from app.fno.underlyings import require_strike_step
 from app.live.fills import FillQuote, option_fill_price
 from app.live.quotes import QuoteRules
 from app.options.pricer import year_fraction
@@ -193,7 +194,7 @@ def build_live_chain(
     if spot_row is None:
         return None
     spot, spot_at = spot_row
-    step = strike_step(underlying)
+    step = require_strike_step(db, underlying)
     atm = atm_strike(spot, step)
     reach = step * rate("chain_wings")
     contracts = db.scalars(

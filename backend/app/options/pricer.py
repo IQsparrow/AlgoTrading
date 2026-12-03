@@ -80,13 +80,14 @@ class OptionPricer:
         *,
         selector: Selection | None = None,
         pinned: OptionContract | None = None,
+        step: Decimal | None = None,
     ) -> None:
         if (selector is None) == (pinned is None):
             raise ValueError("set a selector or a pinned contract, not both")
         self.underlying = underlying
         self.selector = selector
         self.pinned = pinned
-        self.step = strike_step(underlying)
+        self.step = step if step is not None else strike_step(underlying)
         self.weekday = expiry_weekday(underlying)
         self.rate = risk_free_rate()
         self.dividend = dividend_yield(underlying)

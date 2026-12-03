@@ -27,7 +27,7 @@ from app.data.adapters.base import DataAdapter
 from app.data.aggregate import aggregate, day_start_utc
 from app.data.timeframes import INTERVAL_SECONDS
 from app.data.types import FetchResult, RawBar
-from app.fno.underlyings import resolve_underlying
+from app.fno.underlyings import sample_key
 
 SOURCE_NAME = "synthetic"
 TICK = Decimal("0.05")
@@ -183,7 +183,7 @@ class SyntheticAdapter(DataAdapter):
 
     def fetch(self, *, symbol: str, exchange: str, timeframe: str) -> FetchResult:
         # Aliases share one walk: "NIFTY 50" and "NIFTY" resolve to the same underlying key.
-        key = resolve_underlying(symbol) or symbol
+        key = sample_key(symbol) or symbol
         if key not in self._cache:
             self._cache[key] = build_history(key, self._now or now_utc())
         return FetchResult(bars=list(self._cache[key][timeframe]))
