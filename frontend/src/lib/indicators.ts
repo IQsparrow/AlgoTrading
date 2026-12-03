@@ -11,6 +11,8 @@ export interface OverlayLine {
   title: string;
   color: string;
   data: LinePoint[];
+  /** Drawn dashed (a line that has been broken, dropped or used). */
+  dashed?: boolean;
 }
 
 export type PaneLine =

@@ -108,6 +108,8 @@ export interface ChartRoute {
   connection: string;
   symbol: string;
   timeframe: Mt5Timeframe;
+  /** Trendline Breaker settings to show (see lib/mt5Tlb.ts), so a bot can open its chart with its own model. */
+  tlb?: string;
 }
 
 export const CHART_HASH = "#/mt5/chart";
@@ -115,6 +117,7 @@ export const CHART_HASH = "#/mt5/chart";
 /** The hash of a chart address: connection, symbol and timeframe, so a tab can be reloaded or bookmarked. */
 export function chartHash(route: ChartRoute): string {
   const query = new URLSearchParams({ c: route.connection, s: route.symbol, tf: route.timeframe });
+  if (route.tlb) query.set("tlb", route.tlb);
   return `${CHART_HASH}?${query.toString()}`;
 }
 
@@ -128,6 +131,7 @@ export interface ParsedRoute {
   connection: string;
   symbol: string;
   timeframe: Mt5Timeframe | null;
+  tlb?: string | null;
 }
 
 /** The route in a hash, or null when the hash is not a chart address. */
@@ -138,7 +142,8 @@ export function parseChartHash(hash: string): ParsedRoute | null {
   const symbol = query.get("s") ?? "";
   const tf = query.get("tf");
   if (connection === "" || connection.length > 64) return null;
-  return { connection, symbol: symbol.length > 64 ? "" : symbol, timeframe: isMt5Timeframe(tf) ? tf : null };
+  const tlb = query.get("tlb");
+  return { connection, symbol: symbol.length > 64 ? "" : symbol, timeframe: isMt5Timeframe(tf) ? tf : null, ...(tlb !== null && tlb.length <= 80 ? { tlb } : {}) };
 }
 
 // ---------------------------------------------------------------- what is saved per user

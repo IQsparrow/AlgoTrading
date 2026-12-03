@@ -5,6 +5,7 @@ import {
   type Mt5BotTrade, type Mt5Connection, type Mt5Decision,
 } from "../../api/mt5";
 import { chartHref } from "../../lib/mt5Chart";
+import { encodeTlb } from "../../lib/mt5Tlb";
 import { canStart, isLive, MODE_TEXT, moneyTone, OUTCOME_TEXT, rulesHeld, signedMoney, STATUS_TEXT, valueRows } from "../../lib/mt5Bots";
 import { istUtcTextIso } from "../../lib/mt5Market";
 import { trim } from "../../lib/mt5Orders";
@@ -126,7 +127,7 @@ export function Mt5BotPage({ connection, deploymentId, onBack, onChanged }: Prop
         {(d.status === "running" || d.status === "starting") && <Button busy={busy === "pause"} onClick={() => void run("pause", () => pauseMt5Deployment(connection.id, d.id))}>Pause</Button>}
         {isLive(d.status) && <Button variant="danger" onClick={() => setConfirm("stop")}>Stop</Button>}
         {!isLive(d.status) && <Button onClick={() => setConfirm("delete")}>Delete</Button>}
-        <Button onClick={() => window.open(chartHref({ connection: connection.id, symbol: d.symbol, timeframe: d.timeframe }), "_blank", "noopener")}>Show on chart</Button>
+        <Button onClick={() => window.open(chartHref({ connection: connection.id, symbol: d.symbol, timeframe: d.timeframe, ...(d.signal_model ? { tlb: encodeTlb(d.signal_model) } : {}) }), "_blank", "noopener")}>Show on chart</Button>
       </div>
       {error !== "" && <Banner tone="danger" text={error} />}
       {page.error !== "" && <Banner tone="danger" text={page.error} />}

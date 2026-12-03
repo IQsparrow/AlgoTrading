@@ -14,14 +14,15 @@ vi.mock("../../api/auth", () => ({ getMe: vi.fn() }));
 vi.mock("../../api/mt5", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/mt5")>()),
   listMt5Connections: vi.fn(), listMt5Symbols: vi.fn(), getMt5Symbol: vi.fn(), getMt5Watch: vi.fn(), putMt5Watch: vi.fn(), getMt5Quotes: vi.fn(),
-  getMt5Candles: vi.fn(), getMt5Indicator: vi.fn(), createMt5HistoryRequest: vi.fn(), listMt5HistoryRequests: vi.fn(),
+  getMt5Candles: vi.fn(), getMt5Indicator: vi.fn(), getMt5Tlb: vi.fn(), createMt5HistoryRequest: vi.fn(), listMt5HistoryRequests: vi.fn(),
   getMt5Positions: vi.fn(), getMt5Orders: vi.fn(), getMt5Deals: vi.fn(),
   listMt5OrdersLog: vi.fn(), getMt5Risk: vi.fn(), putMt5Risk: vi.fn(), createMt5Order: vi.fn(), closeAllMt5: vi.fn(),
 }));
 
 interface ChartProps {
   bars: Bar[];
-  overlays: { key: string; title: string; data: unknown[] }[];
+  overlays: { key: string; title: string; data: unknown[]; dashed?: boolean }[];
+  markers: { time: number; text: string }[];
   panes: { id?: string; title: string }[];
   priceLines: { key: string; price: number; title: string }[];
   forming: Bar | null;
@@ -598,5 +599,55 @@ describe("Chart workspace: orders", () => {
     await loaded();
     expect(screen.getByRole("button", { name: "KILL SWITCH ON" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Review order" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("Chart workspace: Trendline Breaker overlay", () => {
+  const params = { swing_length: 5, retest_bars: 20, direction: "both" as const, stop_buffer_ticks: 0, risk_reward: "2", max_bars_in_trade: 0 };
+  const lastTime = LAST_CLOSED;
+  const earlier = LAST_CLOSED - 10 * HOUR;
+  const answer = (): api.Mt5TlbOverlay => ({
+    model: "trendline_breaker", symbol: SYMBOL, timeframe: "H1", price: "bid", params, bars: 400, first: null, last: null, hash: "abc123abc123abc123",
+    segments: [
+      { side: "long", from_epoch: earlier - 5 * HOUR, from_price: "3600.00", to_epoch: earlier, to_price: "3590.00", broken: true, dashed: true, ended: "used" },
+      { side: "short", from_epoch: earlier, from_price: "3580.00", to_epoch: lastTime, to_price: "3585.00", broken: false, dashed: false, ended: "open" },
+    ],
+    markers: [
+      { time: iso(earlier), epoch: earlier, kind: "break", side: "long", price: "3590.00", stop: null, target: null, reason: "", marker: "B" },
+      { time: iso(lastTime + 5 * HOUR), epoch: lastTime + 5 * HOUR, kind: "tp", side: "long", price: "3700.00", stop: null, target: null, reason: "", marker: "TP" },
+    ],
+    events: [{ time: iso(earlier), epoch: earlier, kind: "break", side: "long", price: "3590.00", stop: null, target: null, reason: "", marker: "B" }],
+    now: { resistance: null, support: null },
+  });
+
+  it("is off until asked; then the server draws it up to the last bar on screen, dashed once broken", async () => {
+    vi.mocked(api.getMt5Tlb).mockImplementation(async () => answer());
+    mount();
+    await loaded();
+    expect(api.getMt5Tlb).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("Show on chart"));
+    await waitFor(() => expect(chart.overlays.filter((o) => o.key.startsWith("tlb:")).length).toBe(2));
+    expect(api.getMt5Tlb).toHaveBeenCalledWith("c1", expect.objectContaining({ symbol: SYMBOL, timeframe: "H1", to: isoZ(lastTime), swing_length: 5, retest_bars: 20, direction: "both", risk_reward: "2" }));
+    const lines = chart.overlays.filter((o) => o.key.startsWith("tlb:"));
+    expect(lines.map((l) => l.dashed)).toEqual([true, false]);
+    // The take-profit mark is on a bar that is not on screen, so it is not drawn.
+    expect(chart.markers.map((m) => m.text)).toEqual(["B"]);
+  });
+
+  it("opens with a bot's own settings from the address and refuses a bad setting", async () => {
+    vi.mocked(api.getMt5Tlb).mockImplementation(async () => answer());
+    mount({ tlb: "3,10,long,2,1.5,40" } as never);
+    await loaded();
+    await waitFor(() => expect(api.getMt5Tlb).toHaveBeenCalledWith("c1", expect.objectContaining({ swing_length: 3, retest_bars: 10, direction: "long", stop_buffer_ticks: 2, risk_reward: "1.5", max_bars_in_trade: 40 })));
+    fireEvent.change(screen.getByLabelText("Swing length"), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(await screen.findByText(/Swing length must be a whole number/)).toBeTruthy();
+    expect(vi.mocked(api.getMt5Tlb).mock.calls.every(([, q]) => q.swing_length === 3)).toBe(true);
+  });
+
+  it("shows the server's refusal in words", async () => {
+    vi.mocked(api.getMt5Tlb).mockRejectedValue(new Error("No stored bars for XAUUSD.m yet."));
+    mount({ tlb: "5,20,both,0,2,0" } as never);
+    expect(await screen.findByText(/No stored bars/)).toBeTruthy();
   });
 });

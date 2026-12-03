@@ -430,6 +430,8 @@ export interface Mt5Deployment {
   strategy_name: string | null;
   strategy_version_id: string;
   strategy_version: number | null;
+  /** The built-in model this version runs (Trendline Breaker), or null for plain rules. */
+  signal_model: (Mt5TlbParams & { name: "trendline_breaker"; entry_mode: "close" | "limit_at_line"; target_basis: "fill" | "line" }) | null;
   symbol: string;
   timeframe: Mt5Timeframe;
   sizing: { method: Mt5SizingMethod; value: string };
@@ -589,3 +591,132 @@ export const approveMt5Order = (approvalId: string): Promise<{ approval: Mt5Appr
 
 export const rejectMt5Order = (approvalId: string): Promise<{ approval: Mt5Approval }> =>
   apiRequest(`${BASE}/approvals/${encodeURIComponent(approvalId)}/reject`, { method: "POST" });
+
+
+// ---------------------------------------------------------------- Trendline Breaker (docs/29 section 14)
+
+export interface Mt5TlbParams {
+  swing_length: number;
+  retest_bars: number;
+  direction: "both" | "long" | "short";
+  stop_buffer_ticks: number;
+  risk_reward: string;
+  max_bars_in_trade: number;
+}
+
+export interface Mt5TlbSegment {
+  side: "long" | "short";
+  from_epoch: number;
+  from_price: string;
+  to_epoch: number;
+  to_price: string;
+  broken: boolean;
+  dashed: boolean;
+  ended: "open" | "dropped" | "used" | "replaced";
+}
+
+export interface Mt5TlbEvent {
+  time: string;
+  epoch: number;
+  kind: "break" | "entry" | "rejected" | "dropped" | "tp" | "sl" | "time_exit";
+  side: "long" | "short";
+  price: string | null;
+  stop: string | null;
+  target: string | null;
+  reason: string;
+  marker: "B" | "S" | "TP" | "SL" | "X" | "CLOSE" | null;
+}
+
+/** The model runs on the server over stored closed bars (bid prices); the browser only draws it. */
+export interface Mt5TlbOverlay {
+  model: "trendline_breaker";
+  symbol: string;
+  timeframe: Mt5Timeframe;
+  price: "bid";
+  params: Mt5TlbParams;
+  bars: number;
+  first: string | null;
+  last: string | null;
+  hash: string;
+  segments: Mt5TlbSegment[];
+  markers: Mt5TlbEvent[];
+  events: Mt5TlbEvent[];
+  now: { resistance: { state: string; price: string | null; stop: string | null } | null; support: { state: string; price: string | null; stop: string | null } | null };
+}
+
+export interface Mt5TlbTradeRow {
+  side: "long" | "short";
+  entry_time: string;
+  entry: string;
+  line: string;
+  difference: string;
+  stop: string;
+  target: string;
+  exit_time: string | null;
+  exit: string | null;
+  reason: string;
+  points: string;
+  money: string;
+}
+
+export interface Mt5TlbSet {
+  trades: number;
+  open_trades: number;
+  wins: number;
+  win_rate: string | null;
+  total_points: string;
+  average_points: string | null;
+  total_money: string;
+  average_money: string | null;
+  largest_loss_money: string;
+  largest_loss_points: string;
+  longest_losing_run: number;
+  hash: string;
+  rows: Mt5TlbTradeRow[];
+  rows_total: number;
+}
+
+export interface Mt5TlbReport {
+  model: "trendline_breaker";
+  symbol: string;
+  timeframe: Mt5Timeframe;
+  from: string;
+  to: string;
+  params: Mt5TlbParams;
+  entry: { target_basis: "fill" | "line"; max_chase: string | null };
+  lots: string;
+  commission_per_lot: string;
+  bars: number;
+  bars_with_warmup: number;
+  first_bar: string | null;
+  last_bar: string | null;
+  spread_missing: boolean;
+  point: string;
+  tick_value: string;
+  currency: string;
+  sets: { indicator: Mt5TlbSet; close: Mt5TlbSet; limit: Mt5TlbSet } | null;
+  note?: string;
+  hash?: string;
+  model_hash?: string;
+}
+
+export type Mt5TlbQuery = {
+  symbol: string;
+  timeframe: Mt5Timeframe;
+  to?: string;
+  bars?: number;
+  swing_length: number;
+  retest_bars: number;
+  direction: string;
+  stop_buffer_ticks: number;
+  risk_reward: string;
+  max_bars_in_trade: number;
+};
+
+export const getMt5Tlb = (id: string, q: Mt5TlbQuery): Promise<Mt5TlbOverlay> =>
+  apiRequest(`${conn(id)}/models/trendline-breaker${query({ ...q })}`);
+
+export const getMt5TlbReport = (
+  id: string,
+  q: Omit<Mt5TlbQuery, "to" | "bars"> & { from: string; to: string; lots: string; commission_per_lot: string; target_basis: string; max_chase?: string },
+): Promise<Mt5TlbReport> => apiRequest(`${conn(id)}/models/trendline-breaker/report${query({ ...q })}`);

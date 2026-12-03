@@ -14,6 +14,7 @@ import {
 } from "../../lib/mt5Chart";
 import { buildIndicatorLayers, specQuery, specSignature, type IndicatorSpec } from "../../lib/mt5Indicators";
 import { botMarkers } from "../../lib/mt5Bots";
+import { decodeTlb, DEFAULT_TLB, loadTlb, saveTlb, tlbKey, tlbLines, tlbMarkers, type TlbSettings } from "../../lib/mt5Tlb";
 import { istUtcText, quoteStatus, toggleWatch } from "../../lib/mt5Market";
 import { drawingsKey } from "../../lib/drawingsStore";
 import { Badge } from "../ui/Badge";
@@ -25,6 +26,8 @@ import { ReplayBar } from "../ReplayBar";
 import { useDrawings } from "../useDrawings";
 import { Mt5AccountPanel } from "./Mt5AccountPanel";
 import { Mt5IndicatorManager } from "./Mt5IndicatorManager";
+import { Mt5TlbPanel } from "./Mt5TlbPanel";
+import { useMt5Tlb } from "./useMt5Tlb";
 import { Mt5ConnectionLine } from "./Mt5ConnectionLine";
 import { Mt5OrdersLog } from "./Mt5OrdersLog";
 import { Mt5OrderTicket } from "./Mt5OrderTicket";
@@ -101,6 +104,7 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
   const [connections, setConnections] = useState<Mt5Connection[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [layout, setLayout] = useState<WorkspaceLayout | null>(null);
+  const [tlb, setTlb] = useState<TlbSettings>(DEFAULT_TLB);
   const [symbol, setSymbol] = useState(route.symbol);
   const [info, setInfo] = useState<Mt5Symbol | null>(null);
   const [infoError, setInfoError] = useState("");
@@ -127,8 +131,14 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
     if (userId === null) return;
     const saved = loadLayout(window.localStorage, layoutKey(userId, connectionId));
     setLayout({ ...saved, timeframe: route.timeframe ?? saved.timeframe });
+    // A bot opens its chart with its own model settings; otherwise what was saved comes back.
+    setTlb(decodeTlb(route.tlb ?? null) ?? loadTlb(window.localStorage, tlbKey(userId, connectionId)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, connectionId]);
+
+  useEffect(() => {
+    if (userId !== null) saveTlb(window.localStorage, tlbKey(userId, connectionId), tlb);
+  }, [userId, connectionId, tlb]);
 
   useEffect(() => {
     if (userId !== null && layout !== null) saveLayout(window.localStorage, layoutKey(userId, connectionId), layout);
@@ -255,6 +265,9 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
   }, [connectionId, symbol, timeframe, cursorIso, visibleKey, infoError]);
 
   const layers = useMemo(() => buildIndicatorLayers(specs, responses, shown), [specs, responses, shown]);
+  // Trendline Breaker comes from the server and is read up to the last bar on screen, so a replay shows nothing later.
+  const tlbState = useMt5Tlb(connectionId, infoError === "" ? symbol : "", timeframe, cursorIso, tlb);
+  const overlays = useMemo(() => [...layers.overlays, ...tlbLines(tlbState.overlay, shown)], [layers.overlays, tlbState.overlay, shown]);
 
   const priceLines = useMemo<PriceLineSpec[]>(() => {
     if (replay.active) return [];
@@ -280,6 +293,8 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
 
   // Entries and exits of the strategy bots on this symbol, from their carried-out orders. Only bars on screen get a mark.
   const botMarks = useMemo(() => botMarkers(log.items ?? [], symbol, shown), [log.items, symbol, shown]);
+  const modelMarks = useMemo(() => tlbMarkers(tlbState.overlay, shown), [tlbState.overlay, shown]);
+  const allMarks = useMemo(() => [...botMarks, ...modelMarks].sort((a, b) => a.time - b.time), [botMarks, modelMarks]);
 
   const user = userId ?? "anonymous";
   const drawingsStorageKey = symbol !== "" && userId !== null ? drawingsKey(drawingScope(user, connectionId, symbol), timeframe) : null;
@@ -428,13 +443,13 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
               timeframe={timeframe}
               view={view}
               follow={!replay.active}
-              overlays={layers.overlays}
+              overlays={overlays}
               panes={layers.panes}
               digits={info?.digits}
               showUtc
               priceLines={priceLines}
               forming={forming}
-              markers={botMarks}
+              markers={allMarks}
               onNearStart={series.loadEarlier}
               onAnchorChange={() => undefined}
               drawings={drawings.drawings}
@@ -481,6 +496,7 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
             <h3>Indicators</h3>
             <Mt5IndicatorManager specs={specs} onChange={changeIndicators} errors={indicatorErrors} />
           </section>
+          <Mt5TlbPanel settings={tlb} onChange={setTlb} overlay={tlbState.overlay} error={tlbState.error} />
           <Mt5WatchPanel connectionId={connectionId} watch={watch} current={symbol} quotes={quotes} onOpen={chooseSymbol}
             onRemove={(n) => { if (n === symbol) void toggleThisWatch(); else void putMt5Watch(connectionId, watch.filter((w) => w !== n)).then((w) => setWatch(w.symbols)).catch((err) => setWatchNote(errorMessage(err))); }} />
         </aside>

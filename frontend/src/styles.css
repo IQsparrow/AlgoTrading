@@ -2155,3 +2155,17 @@ body {
   .mt5-confirm-actions > * { flex: 1 1 100%; }
   .mt5-row-actions { flex-wrap: wrap; white-space: normal; }
 }
+
+/* Trendline Breaker: chart panel and report */
+.mt5-tlb-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; align-items: end; min-width: 0; }
+.mt5-tlb-form label { display: flex; flex-direction: column; gap: 2px; font-size: 0.85rem; min-width: 0; }
+.mt5-tlb-form input { min-width: 0; width: 100%; }
+.mt5-tlb-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.mt5-tlb-switch { display: flex; gap: 6px; align-items: center; }
+.mt5-tlb-events { margin: 0; padding-left: 16px; font-size: 0.8rem; }
+.mt5-tlb-report { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.mt5-tlb-sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; min-width: 0; }
+.mt5-tlb-set { min-width: 0; overflow-x: auto; }
+.mt5-tlb-stats { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0 0 8px; }
+.mt5-tlb-stats dt { color: var(--muted, #6b7280); }
+.mt5-tlb-stats dd { margin: 0; overflow-wrap: anywhere; }

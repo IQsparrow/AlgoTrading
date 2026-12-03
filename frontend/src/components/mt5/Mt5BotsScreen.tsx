@@ -15,6 +15,7 @@ import { Mt5BotForm } from "./Mt5BotForm";
 import { Mt5BotPage } from "./Mt5BotPage";
 import { Mt5ConnectionLine } from "./Mt5ConnectionLine";
 import { Mt5KillSwitch } from "./Mt5RiskPanel";
+import { Mt5TlbReportView } from "./Mt5TlbReportView";
 import { useMt5Deployments } from "./useMt5Bots";
 
 /** A bot to start the create form from, for example the version open in Strategy Studio. */
@@ -25,7 +26,7 @@ export interface BotDraft {
   timeframe?: FormState["timeframe"];
 }
 
-type Mode = { kind: "list" } | { kind: "new" } | { kind: "bot"; id: string };
+type Mode = { kind: "list" } | { kind: "new" } | { kind: "bot"; id: string } | { kind: "report" };
 
 /**
  * Forex > Bots: strategy bots on a demo account. A list with each bot's state, a create flow that shows the
@@ -124,6 +125,7 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed }: { userId: s
         <>
           <div className="mt5-form-actions">
             <Button variant="primary" onClick={() => setMode({ kind: "new" })}>New bot</Button>
+            <Button onClick={() => setMode({ kind: "report" })}>Trendline Breaker report</Button>
             <span className="ui-field-hint">
               {connection.account?.margin_mode === undefined ? "Account type not reported yet." : `Account type: ${connection.account.margin_mode}.`}{" "}
               Up to 10 bots run at once on a connection.
@@ -141,6 +143,7 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed }: { userId: s
           onCreated={(bot) => { onDraftUsed?.(); void bots.reload(); setMode({ kind: "bot", id: bot.id }); }}
           onCancel={() => { onDraftUsed?.(); setMode({ kind: "list" }); }} />
       )}
+      {mode.kind === "report" && <Mt5TlbReportView connection={connection} onBack={() => setMode({ kind: "list" })} />}
       {mode.kind === "bot" && (
         <Mt5BotPage connection={connection} deploymentId={mode.id} onBack={() => setMode({ kind: "list" })} onChanged={() => void bots.reload()} />
       )}

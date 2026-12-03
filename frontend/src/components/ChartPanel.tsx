@@ -381,6 +381,7 @@ export function ChartPanel({
         series = chart.addLineSeries({
           color: paint(overlay.color),
           lineWidth: 1,
+          lineStyle: overlay.dashed ? LineStyle.Dashed : LineStyle.Solid,
           title: overlay.title,
           priceLineVisible: false,
           lastValueVisible: false,
@@ -388,6 +389,7 @@ export function ChartPanel({
         });
         lines.set(overlay.key, series);
       }
+      series.applyOptions({ lineStyle: overlay.dashed ? LineStyle.Dashed : LineStyle.Solid });
       series.setData(overlay.data);
     }
   }, [overlays]);

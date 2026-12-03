@@ -34,7 +34,7 @@ const conn = (over: Partial<Mt5Connection> = {}): Mt5Connection => ({
 });
 
 const bot = (over: Partial<Mt5Deployment> = {}): Mt5Deployment => ({
-  id: "d1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", connection_id: "c1", label: "EMA cross", strategy_id: "s1", strategy_name: "EMA 9/21", strategy_version_id: "v1", strategy_version: 2,
+  id: "d1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", connection_id: "c1", label: "EMA cross", strategy_id: "s1", strategy_name: "EMA 9/21", strategy_version_id: "v1", strategy_version: 2, signal_model: null,
   symbol: "EURUSD.m", timeframe: "M1", sizing: { method: "fixed_lots", value: "0.01" }, mode: "auto",
   limits: { max_open_positions: 1, max_trades_per_day: null, daily_loss_limit: null }, on_stop: "keep", status: "running", status_note: "", bars_needed: 100,
   last_bar_at: null, gap: null, open_positions: [], pending_entries: 0, today: "0.00", started_at: null, stopped_at: null, created_at: "2026-12-04T10:00:00+00:00", ...over,
