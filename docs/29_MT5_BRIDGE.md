@@ -692,3 +692,370 @@ waits up to two minutes from when the position vanished for the deal before it g
 rows from the first run remain in the dev database's bot events; they are history and are not edited.
 Not walked: a late bar, a gap, a netting account, the daily-loss and trades-per-day limits and the
 kill switch on the terminal (all tested in the stand-in), and the phone layout on a real phone.
+
+
+## 14. Trendline Breaker (TLB): a built-in signal model (D117)
+
+TLB is a port of the owner's Pine Script indicator (`docs/reference/trendline_breaker.pine`; drawing, panel and
+alert code are not ported). It is a **built-in, versioned model with parameters**: no user code runs in the
+app. It reads **closed bars only**, is deterministic (the same bars and parameters always give the same
+events and the same hash), uses Decimal for every price and UTC for every time. Orders still go only through
+`orders.place` with every check of section 12, on a demo account.
+
+### 14.1 The model (`backend/app/strategies/trendline_breaker.py`, a pure function)
+
+Input: closed bars (time, open, high, low, close), the symbol's tick size, and the parameters
+`swing_length` (5), `retest_bars` (20), `direction` (both | long | short), `stop_buffer_ticks` (0),
+`risk_reward` (2.0) and `max_bars_in_trade` (0 = off). Output per bar: the current resistance and
+support lines (two anchor points and a state: none | active | broken) and events: `break`, `entry` (side,
+line price, stop, target), `rejected` ("structure broken") and `dropped` (retest window missed, invalid
+stop). Rules, in the order the source processes them inside one bar:
+
+1. **Swings.** A bar whose high (low) is the extreme of `swing_length` bars on each side. A swing is known
+   `swing_length` bars later and takes the time of the swing bar itself. A tie counts as a swing (a bar is a
+   swing when no other bar in the window is higher; this is how `ta.pivothigh` and `ta.pivotlow` are
+   usually rebuilt and is **not verified against TradingView**, see 14.9).
+2. **Lines.** Resistance uses the last two swing highs and is valid only if the newer is **lower** and later;
+   support uses the last two swing lows and is valid only if the newer is **higher**. The line's price at a
+   bar is a straight line through the two points by **time** (not bar count), so it continues across a
+   weekend gap the same way as the source.
+3. **Replacing a line.** A newer valid pair replaces the resistance only while no long is open (support:
+   while no short is open). A pair that is not valid leaves the current line alone.
+4. **Exits of the model's own trades** (used for the indicator-style result): time exit first
+   (`max_bars_in_trade` closes at that bar's open), then the stop, then the target. The stop is checked
+   before the target, also on the entry bar itself.
+5. **Break (long):** close above the line price. Stop = that bar's low minus the buffer
+   (`stop_buffer_ticks` x tick size). If the stop is not below the line price, the line is dropped.
+6. **Retest (long),** from 1 bar after the break up to `retest_bars` bars after it: low at or below the line
+   AND close above it. If the low reaches the stop: `rejected`, the line is dropped, no trade. Otherwise,
+   if line minus stop is more than 0, the signal is `entry` at the line price with stop and target =
+   line + `risk_reward` x (line - stop). After `retest_bars` bars without a retest the line is dropped.
+7. **Shorts** mirror 5 and 6 on the support line (stop = break bar's high + buffer).
+8. If a long and a short qualify on the same bar, a bullish bar (close above open) takes the long, otherwise
+   the short.
+9. One open trade per side; a long and a short may be open together.
+
+`TlbResult.digest()` hashes the parameters, the tick size (normalised) and every event: the reproducible
+result hash used by the overlay, the report and the tests.
+
+**Bid prices.** MT5 bars are bid prices and the store keeps the mid (`bid + spread x point / 2`, docs/17).
+The model runs on **bid** bars: mid minus half the stored spread, so a line is a bid price, as on the
+broker's own chart. Prices are rounded to the symbol's digits when shown.
+
+### 14.2 Strategy rules (schema 1.6)
+
+`signal_model` in the strategy document (`dsl_schema_version` "1.6"; `entry` and `exit` stay required but are
+ignored when a model is set): `{"type": "trendline_breaker", "swing_length", "retest_bars", "direction",
+"stop_buffer_ticks", "risk_reward", "max_bars_in_trade", "entry_mode", "target_basis", "max_chase"}`,
+validated and stored in the immutable version. The three live-trading parameters the indicator does not have:
+
+- `entry_mode`: **`close`** (default) a market order when the retest bar closes; **`limit_at_line`**: after a
+  break a pending limit order rests at the line price, is moved when a new bar changes the line price, and is
+  cancelled when the line is dropped, the window ends or the signal is rejected.
+- `target_basis`: **`fill`** (default) target = fill price +/- `risk_reward` x distance from the fill to the
+  stop; **`line`** the indicator's target price (usually refused by the order checks once price has moved,
+  because the take-profit would then be on the wrong side).
+- `max_chase`: optional; skip a `close` entry when the close is further from the line than this multiple of
+  the stop distance. Default off.
+
+Every engine that cannot run a signal model refuses it with `SIGNAL_MODEL_UNSUPPORTED` (422), as backtest-only
+features are refused: the paper runner, the live steps, the Forex backtest and the Indian backtest. Only the
+MT5 bot engine and the TLB overlay and report run it.
+
+### 14.3 Why the indicator's fill cannot be had in live trading
+
+The indicator fills at the line price on the retest bar, with no spread and no delay. A live order cannot do
+that. The signal exists only after the retest bar has **closed**, so a market order fills at the next price
+(ask for a buy, bid for a sell, usually away from the line and with the spread paid), and a limit order at
+the line fills only if price trades through the line. Both cost something the indicator ignores: the
+indicator-style result (a) is therefore an upper bound and is shown only for comparison with TradingView.
+Which of the two live ways is better depends on the symbol and timeframe, which is why the report shows
+both.
+
+### 14.4 Overlay and report routes (login needed, own data only; another user's connection is `404`)
+
+- `GET /connections/{id}/models/trendline-breaker?symbol=&timeframe=&to=&bars=&swing_length=...` runs the model
+  over the latest 1500 stored closed bars up to `to` (the cursor of a bar replay, so nothing from a later bar
+  is used) and returns `segments` (two-point lines with `dashed` once broken, dropped or used), `markers`
+  (B, S, TP, SL, X, CLOSE as in the source), `events`, the current line states, the number of bars and the
+  hash. The browser draws what the server returns; it has no second implementation. The bot uses the same
+  window, so the chart shows the bot's lines.
+- `GET .../models/trendline-breaker/report?symbol=&timeframe=&from=&to=&lots=&commission_per_lot=&target_basis=&max_chase=...`
+  runs the model over stored `fx_mt5` bars (500 bars of warm-up before `from`; at most 150,000 bars) and
+  returns three result sets: (a) **indicator-style**; (b) **entry_mode `close`**; (c) **`limit_at_line`**.
+  With the lots chosen it gives trades, win rate, total and average result in points and in account
+  currency (using the symbol's tick value), largest loss, longest losing run, up to 300 trade rows and a
+  reproducible hash for each set and for the whole report. If bars are missing, load history the usual way.
+
+How (b) and (c) are simulated: buy at **ask** (bid + the bar's stored spread) and sell at **bid**; long
+stops and targets are triggered on bid and short ones on ask; the stop is checked before the target when both
+fall in one bar; commission per lot is taken off each trade. (b) fills at the retest bar's close and
+measures stop and target from the fill (`target_basis`). (c) keeps a limit at the line for each bar after
+the break; it fills **only when price trades strictly through the line** (ask low below the line for a buy,
+bid high above it for a sell) at the better of the line and the bar's open; on the fill bar a target counts
+only if the bar closed beyond it; a retest bar that reaches the stop is a fill followed by a stop-out; the
+limit is cancelled when the line is dropped, replaced or used or the window ends. A trade still open at the
+end of the range is counted as open, not in the results. Limits of the simulation: the model's own line
+replacement and trade blocking in (b) and (c) still follow the indicator's own trade tracking, and a bar
+with no stored spread counts as zero spread (the report says so).
+
+### 14.5 The bot (`backend/app/mt5/tlb_bot.py`, `engine.py`, `bots.py`)
+
+A TLB version is a deployment like any other (section 13): approval or auto mode, fixed lots or percent
+risk to the stop, the same checks, the same limits, the kill switch, one decision per bar. The stop and
+target travel with the order. What is different:
+
+- The model reads the latest 1500 closed bars (`bars_needed` is 1500; warm-up asks for about 3 days of M1).
+- `close` mode: on a retest signal the bar's `analysis` gives side, line, stop and the line target; the
+  stop is rounded away from the price to the symbol's tick; the target follows `target_basis`; `max_chase`
+  can skip the entry.
+- `limit_at_line` mode: after a break a limit order is placed at the next bar's line price through
+  `orders.place` (needs approval in approval mode); when a new bar changes the line price the order is
+  **modified**, and it is **cancelled** when the line is dropped, the window ends or the signal is rejected.
+  Moves and cancels need no approval. A resting limit counts toward the bot's open positions, and a limit
+  entry counts as a trade of the day only when it is filled.
+- A time exit (`max_bars_in_trade`) is a close order sent when the bar that just closed brings the position's bars in trade to `max_bars_in_trade` minus 1 (it fills at the next price, about the open of the following bar, where the indicator closes).
+- **A netting or exchange account refuses direction "both"** (`check_model_account`, at preview, create and
+  start), because a long and a short may be open together; a hedging account accepts it.
+
+### 14.6 Screens
+
+- **Chart workspace:** the "Trendline Breaker" panel (Show on chart, the six parameters, Defaults) draws the
+  lines (amber for resistance, teal for support, dashed once broken) and the markers B, S, TP, SL, X and
+  CLOSE. It reads from the server up to the last bar on screen, so in bar replay nothing from a later bar is
+  shown. Settings are saved per user and connection. "Show on chart" on a TLB bot opens the chart with that
+  bot's parameters in the address (`&tlb=swing,retest,direction,buffer,rr,maxbars`).
+- **Forex > Bots > Trendline Breaker report:** the three sets side by side with a warning that (a) cannot be
+  achieved in live trading, a "Load history for this range" button, and the hash. Works at phone width.
+- There is **no Strategy Studio form for TLB yet**: a TLB version is created through the strategy API with a
+  1.6 document. Listed in 14.9.
+
+### 14.7 Tests
+
+`test_trendline_breaker.py` (18 hand-made sequences: swing ties, rising/falling validity, line across a
+weekend gap, break with invalid stop, retest inside and outside the window, rejection, both sides on one
+bar, replacement blocked while a trade is open, same-bar stop and target, time exit, stop buffer, determinism),
+`test_mt5_tlb.py` (a pinned real XAUUSD.m M1 sample of 3000 bars, `fixtures/tlb_xauusd_m1.csv`; ask and bid
+fills, the limit fill rule, stop before target, Decimal results; the overlay and report routes, replay prefix,
+404, 422; schema 1.6; the refusals), `test_mt5_tlb_bot.py` (both entry modes, limit placed, moved, cancelled,
+approval and auto, netting refusal, the window); frontend `mt5Tlb.test.ts`, `Mt5TlbReportView.test.tsx` and
+the overlay tests in `Mt5ChartWorkspace.test.tsx`.
+
+### 14.8 Switches and safety (unchanged)
+
+Demo only with both checks; `MT5_ORDERS_ENABLED` and `MT5_BOTS_ENABLED` default false; `InpAllowTrading` off
+by default; the overlay and the report send nothing to the broker; the bridge was not changed by TLB (it moved to 0.4.1 with the review fixes, section 15).
+
+### 14.9 Walked on the owner's demo account (2026-12-03 to 04, JustMarkets-Demo6, XAUUSD.m)
+
+**Overlay events** (parameters 5 / 20 / Both / 0 / 2 / 0, M1, the last 1500 closed bars, bid prices; the bar
+times are bar openings in UTC, add 5 h 30 min for IST). The last ten, newest last (hash `627f8c7d6514`, last
+bar 20:47 UTC):
+
+| UTC | event | side | line price | stop |
+|---|---|---|---|---|
+| 19:17 | break | short | 3759.38 | 3759.98 |
+| 19:34 | break | short | 3755.17 | 3756.73 |
+| 19:37 | break | long | 3756.96 | 3755.84 |
+| 19:55 | break | short | 3764.69 | 3765.51 |
+| 19:58 | dropped (retest window passed) | long | 3751.80 | |
+| 20:16 | break | long | 3756.95 | 3754.26 |
+| 20:16 | dropped | short | 3775.82 | |
+| 20:34 | rejected X ("structure broken") | long | 3749.66 | |
+| 20:40 | break | long | 3748.73 | 3748.58 |
+| 20:47 | break | short | 3748.01 | 3748.62 |
+
+An earlier read of the same series, 17:09 to 17:42 UTC, gave break long 3743.58 (stop 3742.29), **entry long
+3743.31 at 17:11 (B)** with stop 3742.29 and target 3745.34, SL at 17:16, break short 17:21, break long
+3744.33 at 17:31, **entry long 3744.21 at 17:34** with target 3747.57, **TP at 17:39**. The owner can put
+these beside the TradingView chart. They are a pinned regression, not verified against TradingView (14.10).
+
+**Report, XAUUSD.m, last 30 days** (2026-11-03 to 12-03, 0.01 lots, no commission, 5 / 20 / Both / 0 / 2 / 0,
+target from the fill). M1: 30,011 bars; M5: 6,014 bars (loaded by history requests). Points are price
+move / point (0.01); money is USD for 0.01 lots (1 point = 0.01 USD).
+
+| | trades | win rate | total | average | largest loss | longest losing run |
+|---|---|---|---|---|---|---|
+| M1 (a) indicator-style | 351 | 63.8 % | +38,504.5 pts, +385.04 | +109.7 pts, +1.10 | -518.8 pts, -5.19 | 6 |
+| M1 (b) close, ask/bid | 346 (+1 open) | 29.2 % | -13,808.0 pts, -138.08 | -39.9 pts, -0.40 | -2,476.0 pts, -24.76 | 11 |
+| M1 (c) limit at the line | 563 | 19.5 % | -13,795.5 pts, -137.95 | -24.5 pts, -0.25 | -650.0 pts, -6.50 | 23 |
+| M5 (a) indicator-style | 78 | 64.1 % | +17,355.6 pts, +173.56 | +222.5 pts, +2.23 | -1,195.9 pts, -11.96 | 4 |
+| M5 (b) close, ask/bid | 78 | 35.9 % | +7,956.0 pts, +79.56 | +102.0 pts, +1.02 | -1,310.0 pts, -13.10 | 8 |
+| M5 (c) limit at the line | 127 | 29.9 % | +2,061.0 pts, +20.61 | +16.2 pts, +0.16 | -1,326.7 pts, -13.27 | 16 |
+
+(a) is not achievable live (14.3). On M1 the costs of a live fill turn +385 into -138 (close) and -138 (limit).
+On M5 both live ways stay positive. One 30-day window on one symbol proves nothing about the future.
+
+**Bot on the demo account** (switches on only for the walk; XAUUSD.m, M1, auto, 0.01 lots, entry_mode
+`close`, target from the fill, max 2 open, "keep" on stop):
+
+- **TLB 5 / 20 / Both**, 18:18 to 20:35 UTC (2 h 17 min, 137 bars, 15 of them `late` after the 15-minute
+  backend outage of 15.5): **no signal, no order.** The overlay shows why: only breaks, one drop and one
+  rejection in that time; no retest completed. Fewer than two trades in the first hour is not unusual (the
+  M1 report has about 12 trades a day, unevenly spread), but it means the 5 / 20 settings were **not walked
+  through a trade**.
+- So that the order path was seen in use, a second bot with **swing length 2** (everything else the same) ran
+  from 20:05 to 20:48 UTC. It made **two trades, both shorts, both hit their targets**:
+
+| | signal bar closed (UTC) | model line price | stop sent | target sent | fill (bid) | fill minus line | bar close to fill | result |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 20:22:00 (arrived 1.3 s after) | 3754.46 | 3755.11 | 3748.15 | 3752.61 | 1.85 lower (better for a short) | 1.87 s (deal at 20:22:01.87; the order took 597 ms) | TP at 20:46:04, +4.46 USD |
+| 2 | 20:45:00 (arrived 1.3 s after) | 3749.054 | 3750.15 | 3747.27 | 3749.21 | 0.156 higher (better) | 2.04 s (deal at 20:45:02.04; the order took 781 ms) | TP at 20:47:29, +1.94 USD |
+
+  The signal comes after the retest bar has closed, and the line (a price the bar crossed earlier) is not
+  where the market order fills; here the difference was in the bot's favour twice and was 0.16 to 1.85 USD per
+  ounce, i.e. 0.0016 to 0.0185 USD on 0.01 lots. Net +6.40 USD, no commission or swap on this account. These
+  are two trades: they say the path works, not that the model pays.
+- **Afterwards:** both bots stopped, the backend restarted without `MT5_ORDERS_ENABLED` and
+  `MT5_BOTS_ENABLED`, `InpAllowTrading` turned off; the connection then reported `orders_enabled` and
+  `bots_enabled` false, `orders_allowed` false and the bridge input false, and a test order was refused with
+  `server_switch`.
+
+### 14.10 Not verified
+
+- The pivot tie rule (14.1 rule 1) against TradingView, and that the bid-price bars match TradingView's feed
+  for the same symbol (a broker feed differs from a chart feed). The ten events above are for the owner to
+  compare.
+- The pinned real sample (`tlb_xauusd_m1.csv`) is a regression pin of this implementation's own output.
+- The report's simulation assumptions (14.4), the "indicator tracking inside (b) and (c)" limitation, and a
+  longer test than 30 days or one symbol.
+- A TLB 5 / 20 bot trade on the demo account (none came in 2 h 17 min), limit_at_line on the terminal, the
+  chart overlay in a browser on a real phone, and a Strategy Studio form for TLB (not built).
+- Daylight-saving shifts in old bars (section 9): the M1 history was read with today's offset.
+
+
+## 15. Review fixes for steps 1 to 3 (W-5F, bridge 0.4.1)
+
+A code review of steps 1 to 3 found 21 problems. No feature was added; demo only, the two server
+switches and the single order path (`orders.place`) are unchanged. The rules below replace what
+sections 12 and 13 said where they differ.
+
+### 15.1 The order path
+
+1. **Status changes are conditional.** Every move out of `queued`, `sent` or `unknown` (expire, cancel,
+   unknown, done, rejected, sweep, settle) is one `UPDATE ... WHERE id = :id AND status IN (:expected)`
+   (`orders._finish`, `orders._mark_unknown`). When no row matched nothing is written and the order is
+   read again. A sweep never overwrites an order a check-in has just delivered, and a late `unknown`
+   never overwrites a recorded result. A result that arrives for an order already settled is a repeat.
+2. **Delivery is re-gated** (`orders.regate`), at the moment an order is put into a reply: the account is
+   a demo account, the server switch is on and, for an opening order, the kill switch is off and, for a
+   bot's order, `MT5_BOTS_ENABLED` is on and the deployment is still `running`. An order that fails is
+   cancelled with the reason and is not delivered. A closing or changing order is not blocked by the
+   kill switch.
+3. **The kill switch cancels queued opening orders in the same transaction** that turns it on
+   (`risk.cancel_queued_openings`). Pausing or stopping a bot cancels that bot's queued entry orders. An
+   entry already sent is followed: for 15 minutes after a stop with "close positions", a position the
+   bot's late entry opens is closed as soon as it shows in the position list (`engine._follow_stopped`).
+   A bot stopped with "keep positions" leaves it alone.
+4. **Expiry margin.** An order with less than 1500 ms left is expired, not handed out. `expires_in_ms` is
+   counted when the reply is built, after the bot tick, not at the start of the request (the check-in
+   route reads the clock again after the tick).
+5. **Quote freshness uses the tick's own time.** The bridge reports each tick's `time_msc` in UTC (it applies the
+   server offset itself), so the tick's age is `now - time_msc` (`orders.quote_age`). An opening order is refused,
+   check `quote_tick_fresh`, when the tick is older than 10 seconds (a feed that stopped, or a closed market);
+   the 3-second receipt check stays. A first version of this check subtracted the offset a second time; the walk
+   on the demo account showed every tick as 7201 s old, and it was corrected the same day.
+6. **Amounts and unreadable results.** An amount with more than 13 digits before the point is a 422
+   (`clean.amount`), never a database error. A result from the bridge that cannot be read (bad outcome,
+   amount too large, bad number) is stored on the order as an unreadable result, trimmed to 150
+   characters, the order becomes `unknown` and is settled from the terminal's later reports; the route
+   answers 200, so the bridge stops sending it.
+7. **A cancel left `unknown`** is settled as done only when the pending order is gone and the account's
+   deals (complete) show no fill for that order's ticket. If a deal shows it filled, that is recorded
+   instead ("had filled before the cancel"). While the deals are not in step it stays `unknown`.
+8. **The bridge's routes.** A body that does not validate gets a 422 that lists only where it is wrong
+   (`body.field`), never the input or the token. `/bridge/order-results` is limited to 30 results in 10
+   seconds for a connection, and a client that sends 10 unknown tokens in a minute gets 429 on the next
+   (`mt5.limits`, in memory, one process).
+
+### 15.2 Bots
+
+9. **Approvals re-check.** After an approval is claimed, the bot's status is read again and its own
+   limits (trades per day, daily loss, exit time, open positions) are run again before the order is made
+   (`engine._approval_refusal`). A refusal leaves the approval `refused` with the reason and makes no
+   order. A failure while placing is caught: the claim is used up, nothing is placed, the reason is stored
+   (never a 500).
+10. **Bot daily loss.** While one of a bot's positions has left the position list and its closing deal
+    has not arrived (and the bot has not given up waiting for it), a bot that has a daily loss limit
+    makes no new entry: "waiting for the closing result" (`engine._awaiting_close`).
+11. **Risk sizing** uses the point when the tick size is zero, as the stop and target code does, and
+    refuses clearly (text, no exception) when the tick size and the point, or the volume step, are zero.
+12. **Netting accounts.** The one-bot-per-symbol rule also counts a paused or stopped bot that still holds
+    a position or has an entry on its way. The start checks run under the connection lock
+    (`bots.start` takes `orders.connection_lock`), so two starts cannot both pass.
+13. **Recovery and decisions.** On backend start (`engine.recover`) a decision left `evaluating` becomes
+    `interrupted`. An approval links to its own decision by id, set by the bar that made it, never to
+    "any evaluating row".
+14. **Live bars on the grid.** A live bar must open on a multiple of its timeframe in broker server time
+    (`(time + server_utc_offset_seconds) % seconds == 0`); others are refused (422). With whole-hour
+    offsets this is `time % seconds == 0` for M1 to H1.
+
+`want.bars` entries now also carry `last`: the opening time (UTC epoch seconds) of the newest bar the app
+holds for the series, or null (item 17).
+
+### 15.3 The bridge (`mt5/AlgoBridge.mq5` 0.4.1)
+
+15. `close_position` is refused when the volume is more than the position's, on every account type; on a
+    netting or exchange account the message adds that a larger deal would reverse the position.
+16. **Carried-out ids.** The write of an id is checked (`FileWriteString`) and flushed before an order is
+    sent; if it fails the order is refused and reported. On load the newest ids are kept, a file with
+    more than 5000 ids or a bad line is written again, and the file never grows past the limit (the
+    oldest tenth goes when it is full). An id shorter than 8 or longer than 64 is refused before writing.
+17. **Live bars.** At most 10 are sent in a call, oldest first; the rest follow on the next timer until
+    the bridge has caught up. After a restart the bridge starts from `want.bars[].last` instead of the
+    newest bar it can see.
+18. **Long sends go a chunk at a time.** History (1000 bars a chunk), the symbol list (200) and deals (500)
+    are sent one chunk per timer tick, history first, with a check-in before each, so the connection
+    stays online and an order is handled at its next check-in while a big load runs.
+19. **The order deadline** is counted from when the check-in request was started, not from when its reply
+    arrived.
+20. The chart text never contains a server error body: only the status code and a fixed message. The
+    volume is rounded down to the symbol's step. A negative deviation is refused. A modify that does not
+    send `sl`, `tp` or `price` leaves it as it is; only an explicit `"0"` removes a stop. A result the
+    server answered with 5xx is kept and sent again.
+21. The count of open positions and pending orders is read again from the trade results of one reply
+    (`g_reply_base` + the opening orders carried out since), so `InpMaxOpenPositions` cannot be passed
+    when several orders arrive together.
+
+### 15.4 Tests
+
+`backend/tests/test_mt5_order_fixes.py` (items 1 to 8), `test_mt5_bot_fixes.py` (9 to 14),
+`test_mt5_orders_postgres.py` (item 1 on Postgres: a sweep and a check-in racing for one order, a late
+`unknown` against a result; skipped unless `TEST_POSTGRES_URL` is set; it makes its tables in a private
+schema and drops it). The stand-in bridge's ticks carry broker server time and follow the app's clock.
+The bridge items (15 to 21) cannot be unit-tested in MQL5: they are checked by the compile (0 errors, 0
+warnings) and by the walk in 15.5 where it could be done.
+
+### 15.5 Walked on the owner's demo account (2026-12-03 to 04, JustMarkets-Demo6, bridge 0.4.1)
+
+`MT5_ORDERS_ENABLED`, `MT5_BOTS_ENABLED` and `InpAllowTrading` were on **only for the walk** (section 14.9
+and this one ran together); afterwards they were turned off (see the end of 14.9).
+
+- **Kill switch.** A market order was queued and the kill switch turned on a moment later: the order was
+  `cancelled` ("the kill switch was turned on") before any check-in could carry it, still cancelled 3 s
+  later, and no position was opened.
+- **Stop within a second of a signal.** A bot (EURUSD.m, M1, auto, 0.01 lots, "close positions" on stop,
+  a rule that signals on every bar) was stopped 0.6 s after its entry order was seen. The order was
+  already `sent`. It filled; the bot's follow-up (`close_after_stop`) closed the position with its own
+  close order within 2 s; both orders `done`, 0 open positions, events `running`, `stopped`, `closed`.
+- **100,000 bars of M1 history with the connection online.** XAUUSD.m, 100 days: 98,689 bars received
+  (67,202 new) in 90 s, chunk by chunk. The connection state was `online` in all 41 samples taken a second
+  apart, and a manual market order placed 3 s into the load was `done` after 259 ms.
+- **Backend stopped for 15 minutes with an M1 bot's bars wanted** (19:34:31 to 19:49:42 UTC; the TLB bot
+  of section 14.9 was running). The bridge kept its place and, once the backend was back, sent the 15
+  missed bars oldest first, 10 in a call: they were recorded as `late, no action` (arrived 48 to 888 s
+  after their close; the window is 10 s) and no order was made. There was **no gap**, so the bot was not
+  paused, and the bar at 19:49 was evaluated normally (`no signal`, 61 s after its open). Bars still
+  stored: none lost.
+- **A close for more than the position's volume.** A position of 0.01 lots was open; a close order for
+  0.02 (put into the order table directly, since the app never makes one) was refused by the bridge: "the
+  close volume 0.0200 is more than the position's 0.0100". The position stayed open and a normal close
+  then worked.
+- **Found by the walk and fixed:** the first version of the tick-age check (item 5) subtracted the server
+  offset from a time that the bridge had already converted to UTC, so every tick looked 7201 s old and
+  every opening order was refused. The check now uses the UTC time as sent (commit `de2bc04`); the stand-in
+  bridge's ticks were corrected the same way, which is why the unit tests had not seen it.
+
+Not walked: item 16 (a failing id write, a file over the limit), item 20's modify semantics and 5xx retry,
+item 21 (several orders in one reply), the pause of a bot at a real gap, and Postgres under real
+concurrency beyond the three race tests.
