@@ -16,6 +16,7 @@ from app.core.errors import ValidationError
 MAX_TEXT = 80
 MAX_SYMBOL = 50
 MAX_INT = 2**63 - 1
+MAX_WHOLE_DIGITS = 13  # the money columns hold 14 digits before the point; nothing real is larger
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 SIDES = ("buy", "sell")
 ORDER_TYPES = (
@@ -68,7 +69,10 @@ def amount(value: Any, name: str) -> str:
         raise ValidationError(f"{name} is not a number") from None
     if not number.is_finite() or len(value) > 32:
         raise ValidationError(f"{name} is not a number")
-    return format(number, "f")
+    plain = format(number, "f")
+    if len(plain.lstrip("-").split(".")[0]) > MAX_WHOLE_DIGITS:
+        raise ValidationError(f"{name} is too large")
+    return plain
 
 
 def whole(value: Any, name: str, low: int = 0, high: int = MAX_INT) -> int:

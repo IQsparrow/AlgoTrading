@@ -9,6 +9,8 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -150,6 +152,26 @@ async def correlation_middleware(
 @app.exception_handler(AppError)
 async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
     return JSONResponse(status_code=exc.http_status, content={"error": exc.to_model().model_dump()})
+
+
+BRIDGE_PATH = "/api/v1/mt5/bridge/"
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_handler(request: Request, exc: RequestValidationError) -> Response:
+    """A bad body sent to the bridge's routes is answered with where it is wrong and nothing
+    else: the default answer repeats the input, and the input carries the pairing token."""
+    if not request.url.path.startswith(BRIDGE_PATH):
+        return await request_validation_exception_handler(request, exc)
+    fields = [
+        ".".join(str(part) for part in err.get("loc", ())[:6])[:80] for err in exc.errors()[:20]
+    ]
+    error = {
+        "code": "VALIDATION_ERROR",
+        "message": "the request body is not valid",
+        "details": {"fields": fields},
+    }
+    return JSONResponse(status_code=422, content={"error": error})
 
 
 app.include_router(health.router)

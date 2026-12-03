@@ -402,7 +402,7 @@ def test_quotes_arrive_for_watched_symbols_only_with_their_age(client, auth_head
     assert [q["symbol"] for q in before] == reply["watch"]
     assert all(q["bid"] is None and q["age_ms"] is None for q in before)  # none seen yet
 
-    now_ms = int(datetime.now(UTC).timestamp() * 1000)
+    now_ms = bridge.now_ms() + bridge.offset * 1000  # ticks carry broker server time
     bridge.tick("XAUUSD.m", "2650.12", "2650.47", 2, now_ms - 2500)
     bridge.tick("EURUSD.m", "1.08012", "1.08020", 5, now_ms)
     bridge.tick("GBPUSD.m", "1.27000", "1.27010", 5, now_ms)  # not watched

@@ -32,7 +32,7 @@ from app.db.models import (
     Mt5Watch,
     User,
 )
-from app.mt5 import account_data, bars, clean, history, risk, symbols
+from app.mt5 import account_data, bars, clean, history, limits, risk, symbols
 from app.mt5 import orders as order_flow
 
 ONLINE_WITHIN = timedelta(seconds=10)
@@ -42,6 +42,8 @@ TRADE_MODES = ("demo", "contest", "real")
 MARGIN_MODES = ("netting", "exchange", "hedging")  # netting and exchange: one position per symbol
 DEMO = "demo"
 MAX_OFFSET_SECONDS = 14 * 3600
+UNKNOWN_TOKENS = (10, 60.0)  # this many unknown tokens from one client in this many seconds: 429
+RESULTS_LIMIT = (30, 10.0)  # order results a connection may send in this many seconds
 NOTE_OFF = "Orders are switched off on the server (MT5_ORDERS_ENABLED is not true)."
 NOTE_NEVER = "Waiting for the bridge's first check-in."
 NOTE_OFFLINE = "The bridge is offline. No order can be queued."
@@ -229,12 +231,21 @@ def _check_bound_account(row: Mt5Connection, new: dict[str, Any]) -> None:
         )
 
 
-def bridge_row(db: Session, token: str) -> Mt5Connection:
-    """The connection a pairing token belongs to, or 401 without saying why."""
+def bridge_row(db: Session, token: str, client: str = "") -> Mt5Connection:
+    """The connection a pairing token belongs to, or 401 without saying why. A client that keeps
+    sending unknown tokens is slowed down with 429."""
     row = db.scalar(select(Mt5Connection).where(Mt5Connection.token_hash == hash_token(token)))
     if row is None:
+        if not limits.hit(f"unknown:{client}", *UNKNOWN_TOKENS):
+            raise BridgeTooFast("too many unknown tokens; slow down")
         raise BridgeUnknown("unknown bridge")
     return row
+
+
+def allow_result(row: Mt5Connection) -> None:
+    """Order results are limited per connection, as check-ins are."""
+    if not limits.hit(f"results:{row.id}", *RESULTS_LIMIT):
+        raise BridgeTooFast("the bridge is sending order results too often")
 
 
 def check_in(
@@ -252,11 +263,12 @@ def check_in(
     deals_total: int | None = None,
     trading: dict[str, Any] | None = None,
     now: datetime | None = None,
+    client: str = "",
 ) -> Mt5Connection:
     """Store what the bridge reports. Nothing is taken on trust: every field is checked before
     anything is stored, so a refused report changes nothing."""
     moment = now or now_utc()
-    row = bridge_row(db, token)
+    row = bridge_row(db, token, client)
     if row.last_seen_at is not None and moment - as_utc(row.last_seen_at) < MIN_INTERVAL:
         raise BridgeTooFast("the bridge is calling too often")
     new_account = clean_account(account)

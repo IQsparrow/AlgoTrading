@@ -18,6 +18,7 @@ Money, prices and volumes are Decimal here and strings in JSON. Text from the te
 
 from __future__ import annotations
 
+import json
 import threading
 import uuid
 from collections.abc import Iterator
@@ -38,6 +39,7 @@ from app.db.models import (
     MT5_ORDER_FINAL,
     Mt5Connection,
     Mt5Deal,
+    Mt5Deployment,
     Mt5Order,
     Mt5Symbol,
 )
@@ -48,7 +50,10 @@ UNKNOWN_AFTER = timedelta(seconds=10)  # sent, and no result: status unknown
 GIVE_UP_AFTER = timedelta(seconds=60)  # unknown and no trace at the broker: it was not carried out
 BRIDGE_FRESH = timedelta(seconds=3)  # the last check-in must be at least this recent
 QUOTE_FRESH = timedelta(seconds=3)
+QUOTE_TICK_MAX = timedelta(seconds=10)  # an opening order needs a tick no older than this
+MIN_LEFT = timedelta(milliseconds=1500)  # an order with less time left is expired, not handed out
 HAND_OUT_MAX = 5
+RAW_KEPT = 150  # how much of an unreadable result is kept
 MAX_DEVIATION = 1000
 DEFAULT_DEVIATION = 20
 OPENING = ("market", "limit", "stop")
@@ -194,6 +199,15 @@ def _price_text(value: Decimal | None, digits: int) -> str | None:
     if value is None:
         return None
     return format(value.quantize(Decimal(1).scaleb(-digits)), "f")
+
+
+def quote_age(time_msc: Any, offset_seconds: int | None, now: datetime) -> timedelta | None:
+    """How old a tick is by its own time. The terminal stamps ticks in broker server time, which
+    is UTC plus the server's offset; without the offset the age cannot be told."""
+    if not isinstance(time_msc, int) or offset_seconds is None:
+        return None
+    tick_utc_ms = time_msc - offset_seconds * 1000
+    return timedelta(milliseconds=int(now.timestamp() * 1000) - tick_utc_ms)
 
 
 def _minutes(clock: str) -> int:
@@ -362,6 +376,15 @@ class _Checker:
             f"no price for {sym.name} was reported in the last 3 seconds (watch the symbol)",
         )
         assert held is not None
+        if self.req.action in OPENING:
+            age = quote_age(held.get("time_msc"), self.row.server_utc_offset_seconds, self.now)
+            self.need(
+                "quote_tick_fresh",
+                age is None or age <= QUOTE_TICK_MAX,
+                "the tick is under 10 seconds old",
+                f"the last tick of {sym.name} is {0 if age is None else int(age.total_seconds())}"
+                " seconds old (the market may be closed or the feed has stopped)",
+            )
         return {"bid": Decimal(held["bid"]), "ask": Decimal(held["ask"])}
 
     def _in_flight(self, **match: int) -> list[Mt5Order]:
@@ -779,10 +802,46 @@ def close_all(db: Session, row: Mt5Connection, now: datetime | None = None) -> l
 # ------------------------------------------------------------------ moving orders along
 
 
-def _finish(order: Mt5Order, status: str, reason: str, now: datetime) -> None:
-    order.status = status
-    order.reason = _short(reason)
-    order.finished_at = now
+def _finish(
+    db: Session,
+    order: Mt5Order,
+    status: str,
+    reason: str,
+    now: datetime,
+    expected: tuple[str, ...] | None = None,
+    **extra: Any,
+) -> bool:
+    """Move an order out of `expected` (its status as last read, unless given) with one
+    conditional UPDATE ... WHERE id AND status. When another request moved it first, nothing is
+    written, the order is read again and False is returned: a sweep never overwrites an order a
+    check-in has just delivered, and a late `unknown` never overwrites a recorded result."""
+    states = expected or (order.status,)
+    moved = cast(
+        CursorResult[Any],
+        db.execute(
+            update(Mt5Order)
+            .where(Mt5Order.id == order.id, Mt5Order.status.in_(states))
+            .values(status=status, reason=_short(reason), finished_at=now, **extra)
+            .execution_options(synchronize_session=False)
+        ),
+    )
+    db.refresh(order)
+    return moved.rowcount == 1
+
+
+def _mark_unknown(db: Session, order: Mt5Order, reason: str, **extra: Any) -> bool:
+    """`sent` to `unknown` (not final, so no finish time), only while it is still `sent`."""
+    moved = cast(
+        CursorResult[Any],
+        db.execute(
+            update(Mt5Order)
+            .where(Mt5Order.id == order.id, Mt5Order.status == "sent")
+            .values(status="unknown", reason=_short(reason), **extra)
+            .execution_options(synchronize_session=False)
+        ),
+    )
+    db.refresh(order)
+    return moved.rowcount == 1
 
 
 def cancel_queue_if_offline(
@@ -793,42 +852,90 @@ def cancel_queue_if_offline(
         return
     for order in db.scalars(
         select(Mt5Order).where(Mt5Order.connection_id == row.id, Mt5Order.status == "queued")
-    ):
-        _finish(order, "cancelled", "the bridge was offline; nothing is replayed", now)
+    ).all():
+        _finish(
+            db,
+            order,
+            "cancelled",
+            "the bridge was offline; nothing is replayed",
+            now,
+            expected=("queued",),
+        )
     db.commit()
 
 
 def sweep(db: Session, row: Mt5Connection, now: datetime) -> None:
     """Queued orders past their expiry are expired (cancelled when the bridge has not checked in
-    since they were made); sent orders with no result after 10 seconds become unknown."""
-    changed = False
+    since they were made); sent orders with no result after 10 seconds become unknown. Every
+    change is conditional on the status the order had when it was read."""
     stmt = select(Mt5Order).where(
         Mt5Order.connection_id == row.id, Mt5Order.status.in_(("queued", "sent"))
     )
-    for order in db.scalars(stmt):
+    for order in db.scalars(stmt).all():
         if order.status == "queued" and as_utc(order.expires_at) <= now:
             offline = row.last_seen_at is None or as_utc(row.last_seen_at) <= as_utc(
                 order.created_at
             )
             if offline:
-                _finish(order, "cancelled", "the bridge was offline; nothing is replayed", now)
+                _finish(
+                    db,
+                    order,
+                    "cancelled",
+                    "the bridge was offline; nothing is replayed",
+                    now,
+                    expected=("queued",),
+                )
             else:
-                _finish(order, "expired", "too old when the bridge came for it; not sent", now)
-            changed = True
+                _finish(
+                    db,
+                    order,
+                    "expired",
+                    "too old when the bridge came for it; not sent",
+                    now,
+                    expected=("queued",),
+                )
         elif order.status == "sent" and order.sent_at is not None:
             if now - as_utc(order.sent_at) > UNKNOWN_AFTER:
-                order.status = "unknown"
-                order.reason = (
-                    "no result within 10 seconds; settled from the terminal's later reports"
+                _mark_unknown(
+                    db,
+                    order,
+                    "no result within 10 seconds; settled from the terminal's later reports",
                 )
-                changed = True
-    if changed:
-        db.commit()
+    db.commit()
+
+
+def regate(db: Session, row: Mt5Connection, order: Mt5Order) -> str | None:
+    """The gates again, at the moment an order is put into a reply (it may have waited a while
+    since `place`): demo account, server switch, and for an opening order the kill switch and,
+    for a bot's order, a deployment that is still running. The reason, or None to deliver."""
+    account = row.account_json
+    if account is None or account.get("trade_mode") != "demo":
+        return "the account is not a demo account; the order was not delivered"
+    settings = get_settings()
+    if not settings.mt5_orders_enabled:
+        return "orders are switched off at the server; the order was not delivered"
+    if order.action in OPENING:
+        killed = db.scalar(select(Mt5Connection.risk_kill_switch).where(Mt5Connection.id == row.id))
+        if killed:
+            return "the kill switch is on; the opening order was not delivered"
+        if order.source.startswith(BOT_SOURCE):
+            if not settings.mt5_bots_enabled:
+                return "bots are switched off at the server; the order was not delivered"
+            status = db.scalar(
+                select(Mt5Deployment.status).where(
+                    Mt5Deployment.id == order.source[len(BOT_SOURCE) :]
+                )
+            )
+            if status != "running":
+                return "the bot is no longer running; its entry was not delivered"
+    return None
 
 
 def hand_out(db: Session, row: Mt5Connection, now: datetime) -> list[dict[str, Any]]:
-    """Queued orders for the check-in reply. Each is marked `sent` by a conditional update before
-    it is returned, so it is delivered at most once even when two check-ins race."""
+    """Queued orders for the check-in reply. `now` is the time the reply is built. An order with
+    less than 1.5 seconds left is expired, one that fails the gates again is cancelled, and every
+    other is marked `sent` by a conditional update before it is returned, so it is delivered at
+    most once even when two check-ins race."""
     sweep(db, row, now)
     queued = list(
         db.scalars(
@@ -840,6 +947,20 @@ def hand_out(db: Session, row: Mt5Connection, now: datetime) -> list[dict[str, A
     )
     out: list[dict[str, Any]] = []
     for order in queued:
+        if as_utc(order.expires_at) - now < MIN_LEFT:
+            _finish(
+                db,
+                order,
+                "expired",
+                "less than 1.5 seconds left when the bridge came for it; not sent",
+                now,
+                expected=("queued",),
+            )
+            continue
+        refusal = regate(db, row, order)
+        if refusal is not None:
+            _finish(db, order, "cancelled", refusal, now, expected=("queued",))
+            continue
         claimed = cast(
             CursorResult[Any],
             db.execute(
@@ -892,16 +1013,6 @@ def record_result(
     result. Returns the order and whether this was a repeat."""
     moment = now or now_utc()
     order_id = clean.text(raw.get("id"), "id", 64)
-    outcome = raw.get("outcome")
-    if outcome not in OUTCOMES:
-        raise ValidationError(f"outcome must be one of {', '.join(OUTCOMES)}")
-    retcode = clean.whole(raw.get("retcode", 0), "retcode", 0, 2_000_000_000)
-    message = clean.text(raw.get("message", ""), "message", 200)
-    order_ticket = clean.whole(raw.get("order_ticket", 0), "order_ticket")
-    deal_ticket = clean.whole(raw.get("deal_ticket", 0), "deal_ticket")
-    price = Decimal(clean.amount(raw.get("price", "0"), "price"))
-    volume = Decimal(clean.amount(raw.get("volume", "0"), "volume"))
-    time_msc = clean.whole(raw.get("time_msc", 0), "time_msc")
     order = db.get(Mt5Order, order_id)
     if order is None or order.connection_id != row.id:
         raise NotFoundError("order not found", details={"id": order_id})
@@ -909,16 +1020,53 @@ def record_result(
         return order, True
     if order.status == "queued":
         raise OrderNotSent("that order was never handed to the bridge")
-    order.retcode = retcode
-    order.broker_message = message
-    order.result_order_ticket = order_ticket or None
-    order.result_deal_ticket = deal_ticket or None
-    order.fill_price = price if price > ZERO else None
-    order.filled_volume = volume if volume > ZERO else None
-    order.bridge_time_msc = time_msc or None
-    _finish(order, OUTCOMES[outcome], message or outcome, moment)
+    try:
+        parsed = _read_result(raw)
+    except ValidationError as problem:
+        # The order is ours, so a report that cannot be read must not make the bridge send it
+        # again for ever: keep what it said, trimmed, and let the later reports settle the order.
+        shown = clean.text(json.dumps(raw, default=str), "result", RAW_KEPT)
+        _mark_unknown(
+            db,
+            order,
+            "the bridge's result could not be read",
+            broker_message=_short(f"unreadable result ({problem.message}): {shown}"),
+        )
+        db.commit()
+        return order, False
+    moved = _finish(
+        db,
+        order,
+        OUTCOMES[parsed["outcome"]],
+        parsed["message"] or parsed["outcome"],
+        moment,
+        expected=("sent", "unknown"),
+        retcode=parsed["retcode"],
+        broker_message=parsed["message"],
+        result_order_ticket=parsed["order_ticket"] or None,
+        result_deal_ticket=parsed["deal_ticket"] or None,
+        fill_price=parsed["price"] if parsed["price"] > ZERO else None,
+        filled_volume=parsed["volume"] if parsed["volume"] > ZERO else None,
+        bridge_time_msc=parsed["time_msc"] or None,
+    )
     db.commit()
-    return order, False
+    return order, not moved
+
+
+def _read_result(raw: dict[str, Any]) -> dict[str, Any]:
+    outcome = raw.get("outcome")
+    if outcome not in OUTCOMES:
+        raise ValidationError(f"outcome must be one of {', '.join(OUTCOMES)}")
+    return {
+        "outcome": outcome,
+        "retcode": clean.whole(raw.get("retcode", 0), "retcode", 0, 2_000_000_000),
+        "message": clean.text(raw.get("message", ""), "message", 200),
+        "order_ticket": clean.whole(raw.get("order_ticket", 0), "order_ticket"),
+        "deal_ticket": clean.whole(raw.get("deal_ticket", 0), "deal_ticket"),
+        "price": Decimal(clean.amount(raw.get("price", "0"), "price")),
+        "volume": Decimal(clean.amount(raw.get("volume", "0"), "volume")),
+        "time_msc": clean.whole(raw.get("time_msc", 0), "time_msc"),
+    }
 
 
 def settle_unknown(db: Session, row: Mt5Connection, now: datetime) -> None:
@@ -936,21 +1084,30 @@ def settle_unknown(db: Session, row: Mt5Connection, now: datetime) -> None:
     in_step = row.deals_total is not None and row.deals_total == account_data.stored_deals(db, row)
     positions, orders = list(row.positions_json or []), list(row.orders_json or [])
     for order in pending:
-        found = _trace(db, row, order, positions, orders)
+        found = _trace(db, row, order, positions, orders, in_step)
         if found is not None:
-            order.retcode = None
-            order.broker_message = "settled from the terminal's later reports"
-            order.result_order_ticket = found.get("order_ticket")
-            order.result_deal_ticket = found.get("deal_ticket")
-            order.fill_price = found.get("price")
-            order.filled_volume = found.get("volume")
-            _finish(order, "done", found["why"], now)
+            _finish(
+                db,
+                order,
+                "done",
+                found["why"],
+                now,
+                expected=("unknown",),
+                retcode=None,
+                broker_message="settled from the terminal's later reports",
+                result_order_ticket=found.get("order_ticket"),
+                result_deal_ticket=found.get("deal_ticket"),
+                fill_price=found.get("price"),
+                filled_volume=found.get("volume"),
+            )
         elif in_step and order.sent_at is not None and now - as_utc(order.sent_at) > GIVE_UP_AFTER:
             _finish(
+                db,
                 order,
                 "expired",
                 "no trace at the broker a minute after sending; it was not carried out",
                 now,
+                expected=("unknown",),
             )
     db.commit()
 
@@ -965,6 +1122,7 @@ def _trace(
     order: Mt5Order,
     positions: list[dict[str, Any]],
     pendings: list[dict[str, Any]],
+    in_step: bool = True,
 ) -> dict[str, Any] | None:
     tag = order.tag
     action = order.action
@@ -1013,10 +1171,26 @@ def _trace(
         ):
             return {"why": "the pending order now has the requested values"}
         return None
-    # cancel_order
-    if not any(o["ticket"] == order.order_ticket for o in pendings):
-        return {"why": "the pending order is no longer open at the terminal"}
-    return None
+    # cancel_order: the pending order being gone is not enough, it may have filled instead. Settle
+    # as cancelled only when the account's deals (complete) show no fill for that order.
+    if any(o["ticket"] == order.order_ticket for o in pendings):
+        return None
+    fill = db.scalar(
+        select(Mt5Deal)
+        .where(Mt5Deal.connection_id == row.id, Mt5Deal.order_ticket == order.order_ticket)
+        .order_by(Mt5Deal.time_msc)
+    )
+    if fill is not None:
+        return {
+            "why": "the pending order had filled before the cancel; it was not cancelled",
+            "order_ticket": fill.order_ticket,
+            "deal_ticket": fill.ticket,
+            "price": fill.price,
+            "volume": fill.volume,
+        }
+    if not in_step:
+        return None
+    return {"why": "the pending order is gone and the deals show no fill: it was cancelled"}
 
 
 # ------------------------------------------------------------------ reading

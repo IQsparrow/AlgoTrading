@@ -645,7 +645,9 @@ def test_results_for_unknown_or_unsent_orders_and_bad_outcomes_are_refused(
     unsent = bridge.report(queued["id"], "done", "x")
     assert unsent.status_code == 409 and unsent.json()["error"]["code"] == "MT5_ORDER_NOT_SENT"
     bridge.check_in()
-    assert bridge.report(queued["id"], "maybe", "x").status_code == 422
+    # A result that cannot be read is kept (trimmed) and answered, so the bridge stops sending it.
+    unreadable = bridge.report(queued["id"], "maybe", "x")
+    assert unreadable.status_code == 200 and unreadable.json()["status"] == "unknown"
     other = FakeBridge(client, "x" * 30)
     assert other.report(queued["id"], "done", "x").status_code == 401
 

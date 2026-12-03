@@ -7,12 +7,14 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import ROUND_DOWN, Decimal, InvalidOperation
-from typing import Any
+from typing import Any, cast
 
+from sqlalchemy import CursorResult
+from sqlalchemy import update as sa_update
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError, ValidationError
-from app.db.models import Mt5Connection
+from app.db.models import Mt5Connection, Mt5Order
 from app.mt5 import clean, symbols
 
 DEFAULT_MAX_LOTS_PER_ORDER = Decimal("0.10")
@@ -160,5 +162,27 @@ def update(
         setattr(row, key, value)
     if staged:
         row.risk_updated_at = now
+    if staged.get("risk_kill_switch") is True:
+        cancel_queued_openings(db, row, "the kill switch was turned on", now)
     db.commit()
     return to_public(db, row)
+
+
+def cancel_queued_openings(
+    db: Session, row: Mt5Connection, why: str, now: datetime, source: str | None = None
+) -> int:
+    """Cancel every opening order of the connection (or of one source) that is still queued, with
+    conditional updates in the caller's transaction. An order already handed out is not touched."""
+    stmt = (
+        sa_update(Mt5Order)
+        .where(
+            Mt5Order.connection_id == row.id,
+            Mt5Order.status == "queued",
+            Mt5Order.action.in_(("market", "limit", "stop")),
+        )
+        .values(status="cancelled", reason=why[:200], finished_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if source is not None:
+        stmt = stmt.where(Mt5Order.source == source)
+    return int(cast(CursorResult[Any], db.execute(stmt)).rowcount)

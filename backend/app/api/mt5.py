@@ -11,7 +11,7 @@ import logging
 from decimal import Decimal
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from sqlalchemy.orm import Session
 
@@ -207,12 +207,17 @@ def delete_connection(
 # ------------------------------------------------------------------ the bridge's calls
 
 
+def _client(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
 @router.post("/bridge/check-in")
-def check_in(body: CheckIn, db: Session = Depends(get_db)) -> dict[str, Any]:
+def check_in(request: Request, body: CheckIn, db: Session = Depends(get_db)) -> dict[str, Any]:
     now = now_utc()
     row = service.check_in(
         db,
         body.token,
+        client=_client(request),
         bridge_version=body.bridge_version,
         terminal=body.terminal,
         account=body.account,
@@ -230,26 +235,32 @@ def check_in(body: CheckIn, db: Session = Depends(get_db)) -> dict[str, Any]:
     except Exception:  # a bot problem must not stop the bridge's check-in
         db.rollback()
         log.exception("bot housekeeping failed for connection %s", row.id)
+    reply_at = now_utc()  # the time left on an order is counted from now, after the bot tick
     return {
         "ok": True,
         "server_time": now.isoformat(),
         "connection_id": row.id,
-        "orders": orders.hand_out(db, row, now),
-        "want": service.want(db, row, now),
+        "orders": orders.hand_out(db, row, reply_at),
+        "want": service.want(db, row, reply_at),
     }
 
 
 @router.post("/bridge/order-results")
-def bridge_order_result(body: OrderResultBody, db: Session = Depends(get_db)) -> dict[str, Any]:
+def bridge_order_result(
+    request: Request, body: OrderResultBody, db: Session = Depends(get_db)
+) -> dict[str, Any]:
     """The bridge's report for one order, idempotent on the order id."""
-    row = service.bridge_row(db, body.token)
+    row = service.bridge_row(db, body.token, _client(request))
+    service.allow_result(row)
     order, repeat = orders.record_result(db, row, body.model_dump(exclude={"token"}))
     return {"ok": True, "status": order.status, "repeat": repeat}
 
 
 @router.post("/bridge/symbols")
-def bridge_symbols(body: SymbolsChunk, db: Session = Depends(get_db)) -> dict[str, Any]:
-    row = service.bridge_row(db, body.token)
+def bridge_symbols(
+    request: Request, body: SymbolsChunk, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    row = service.bridge_row(db, body.token, _client(request))
     done = symbols.receive_chunk(
         db, row, chunk=body.chunk, chunks=body.chunks, symbols=body.symbols, now=now_utc()
     )
@@ -257,8 +268,10 @@ def bridge_symbols(body: SymbolsChunk, db: Session = Depends(get_db)) -> dict[st
 
 
 @router.post("/bridge/history")
-def bridge_history(body: HistoryChunk, db: Session = Depends(get_db)) -> dict[str, Any]:
-    row = service.bridge_row(db, body.token)
+def bridge_history(
+    request: Request, body: HistoryChunk, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    row = service.bridge_row(db, body.token, _client(request))
     result = history.receive_chunk(
         db,
         row,
@@ -272,9 +285,11 @@ def bridge_history(body: HistoryChunk, db: Session = Depends(get_db)) -> dict[st
 
 
 @router.post("/bridge/bars")
-def bridge_bars(body: LiveBars, db: Session = Depends(get_db)) -> dict[str, Any]:
+def bridge_bars(
+    request: Request, body: LiveBars, db: Session = Depends(get_db)
+) -> dict[str, Any]:
     """Closed bars of the series running bots watch, sent once as each bar closes."""
-    row = service.bridge_row(db, body.token)
+    row = service.bridge_row(db, body.token, _client(request))
     done = bot_engine.receive_live_bars(
         db, row, symbol=body.symbol, timeframe=body.timeframe, raw=body.bars, now=now_utc()
     )
@@ -282,8 +297,10 @@ def bridge_bars(body: LiveBars, db: Session = Depends(get_db)) -> dict[str, Any]
 
 
 @router.post("/bridge/deals")
-def bridge_deals(body: DealsChunk, db: Session = Depends(get_db)) -> dict[str, Any]:
-    row = service.bridge_row(db, body.token)
+def bridge_deals(
+    request: Request, body: DealsChunk, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    row = service.bridge_row(db, body.token, _client(request))
     return {"ok": True, **account_data.store_deals(db, row, body.deals)}
 
 

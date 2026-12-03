@@ -36,6 +36,12 @@ DEAL_CHUNK = 500
 WEEK = {day: [["00:00", "24:00"]] for day in ("mon", "tue", "wed", "thu", "fri")}
 
 
+def _app_now() -> datetime:
+    from app.api import mt5 as api
+
+    return api.now_utc()
+
+
 def symbol(name: str, *, path: str | None = None, digits: int = 5, **over: Any) -> dict[str, Any]:
     """One symbol as the bridge reports it."""
     point = "1" if digits == 0 else "0." + "0" * (digits - 1) + "1"
@@ -167,20 +173,22 @@ class FakeBridge:
         self.login, self.server = "51234567", "VantageInternational-Demo"
         self.offset = 7200
         self.margin_mode: str | None = "hedging"
-        self.want_bars: list[dict[str, str]] = []  # what the last reply asked closed bars for
+        self.want_bars: list[dict[str, Any]] = []  # what the last reply asked closed bars for
         self.symbols = [
             symbol("XAUUSD.m", digits=2),
             symbol("EURUSD.m"),
             symbol("USDJPY.m", digits=3),
         ]
         self.ticks: dict[str, dict[str, Any]] = {}
+        self.live_ticks: set[str] = set()  # ticks given no time keep ticking with the clock
         self.watch: list[str] = []  # what the last reply asked to watch
         self.positions: list[dict[str, Any]] = []
         self.orders: list[dict[str, Any]] = []
         self.deals: list[dict[str, Any]] = []
         self.bars_now = int(datetime.now(UTC).timestamp())
         # The terminal's clock in milliseconds; a test with a frozen clock replaces it.
-        self.now_ms: Callable[[], int] = lambda: int(datetime.now(UTC).timestamp() * 1000)
+        # It follows the app's clock, so a test that freezes the clock gets matching tick times.
+        self.now_ms: Callable[[], int] = lambda: int(_app_now().timestamp() * 1000)
         self.sent_history: list[dict[str, Any]] = []
         # Step 2: what the real bridge keeps for trading: its inputs, counters and carried-out ids.
         self.trading_allowed = True
@@ -203,9 +211,25 @@ class FakeBridge:
             "symbol": name,
             "bid": bid,
             "ask": ask,
-            "time_msc": now_ms if time_msc is None else time_msc,
+            # The terminal stamps ticks in broker server time: UTC plus the offset.
+            "time_msc": now_ms + self.offset * 1000 if time_msc is None else time_msc,
             "digits": digits,
         }
+        if time_msc is None:
+            self.live_ticks.add(name)
+        else:
+            self.live_ticks.discard(name)
+
+    def _quotes(self) -> list[dict[str, Any]]:
+        out = []
+        for name in self.watch:
+            if name not in self.ticks:
+                continue
+            tick = dict(self.ticks[name])
+            if name in self.live_ticks:
+                tick["time_msc"] = self.now_ms() + self.offset * 1000
+            out.append(tick)
+        return out
 
     def body(self, **over: Any) -> dict[str, Any]:
         body: dict[str, Any] = {
@@ -235,7 +259,7 @@ class FakeBridge:
                 "time_msc": 1795850000000,
                 "digits": self.digits,
             },
-            "quotes": [self.ticks[n] for n in self.watch if n in self.ticks],
+            "quotes": self._quotes(),
             "positions": self.positions,
             "orders": self.orders,
             "deals_total": len(self.deals),
