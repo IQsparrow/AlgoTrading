@@ -38,6 +38,8 @@ import { SignalsPage } from "../SignalsPage";
 import { StrategyStudio } from "../StrategyStudio";
 import { UsersScreen } from "../UsersScreen";
 import { Mt5MarketsScreen } from "../mt5/Mt5MarketsScreen";
+import { Mt5ApprovalBanner } from "../mt5/Mt5ApprovalBanner";
+import { Mt5BotsScreen, type BotDraft } from "../mt5/Mt5BotsScreen";
 import { TradingScreen } from "../TradingScreen";
 import { BannerStack } from "./BannerStack";
 import { Placeholder } from "./Placeholder";
@@ -60,6 +62,9 @@ function Screen({
   optionHint,
   sweepDraft,
   onSweepDraftUsed,
+  botDraft,
+  onBotDraftUsed,
+  onCreateBot,
   onUseSweepValues,
   onCalendarSaved,
   onOpen,
@@ -77,6 +82,9 @@ function Screen({
   optionHint: "CE" | "PE" | null;
   sweepDraft: SweepDraft | null;
   onSweepDraftUsed: () => void;
+  botDraft: BotDraft | null;
+  onBotDraftUsed: () => void;
+  onCreateBot: (draft: BotDraft) => void;
   onUseSweepValues: (draft: SweepDraft) => void;
   onCalendarSaved: () => void;
   onOpen: (next: ViewId) => void;
@@ -92,7 +100,7 @@ function Screen({
       return <OptionChain onUseInStrategy={onUseInStrategy} />;
     case "strategies":
       return <StrategyStudio onOpenBacktests={onOpenBacktests} optionHint={optionHint} onOptionHintUsed={onOptionHintUsed} onOpenAiSettings={() => onOpen("ai")}
-        sweepDraft={sweepDraft} onSweepDraftUsed={onSweepDraftUsed} />;
+        sweepDraft={sweepDraft} onSweepDraftUsed={onSweepDraftUsed} onCreateBot={onCreateBot} />;
     case "backtests":
       return <BacktestsScreen target={backtestTarget} onDeploy={() => onOpen("deployments")} onOpenAiSettings={() => onOpen("ai")} onUseSweepValues={onUseSweepValues} />;
     case "deployments":
@@ -121,6 +129,8 @@ function Screen({
       return <Mt5Screen />;
     case "mt5-markets":
       return <Mt5MarketsScreen userId={user?.id ?? null} />;
+    case "mt5-bots":
+      return <Mt5BotsScreen userId={user?.id ?? null} draft={botDraft} onDraftUsed={onBotDraftUsed} />;
     case "connections":
       return <Connections role={role} />;
     case "alerts":
@@ -153,6 +163,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   const [backtestTarget, setBacktestTarget] = useState<BacktestTarget | null>(null);
   const [optionHint, setOptionHint] = useState<"CE" | "PE" | null>(null);
   const [sweepDraft, setSweepDraft] = useState<SweepDraft | null>(null);
+  const [botDraft, setBotDraft] = useState<BotDraft | null>(null);
   const [market, setMarket] = useState<MarketStatus | null>(null);
   const [marketFailed, setMarketFailed] = useState(false);
 
@@ -293,6 +304,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
           onSignOut={onSignOut}
         />
         <BannerStack banners={banners} onOpen={open} onDismiss={onDismissBanner} />
+        <Mt5ApprovalBanner enabled={user !== null} />
         {actionError !== "" && (
           <p className="shell-error" role="alert">
             {actionError}
@@ -309,6 +321,12 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
             optionHint={optionHint}
             sweepDraft={sweepDraft}
             onSweepDraftUsed={() => setSweepDraft(null)}
+            botDraft={botDraft}
+            onBotDraftUsed={() => setBotDraft(null)}
+            onCreateBot={(draft) => {
+              setBotDraft(draft);
+              open("mt5-bots");
+            }}
             onUseSweepValues={(draft) => {
               setSweepDraft(draft);
               open("strategies");

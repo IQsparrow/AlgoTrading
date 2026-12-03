@@ -16,6 +16,7 @@ const PATHS: Record<ViewId | "menu" | "fold" | "unfold", string[]> = {
   "fx-tools": ["M6 3h12v18H6z", "M9 7h6", "M9 12h1M14 12h1M9 16h1M14 16h1"],
   "fx-backtest": [circle(12, 12, 9), "M12 7v5l3 2", "M3 21h4"],
   "mt5-markets": ["M3 20h18", "M6 20V10", "M12 20V4", "M18 20v-7"],
+  "mt5-bots": ["M5 8h14v10H5z", "M12 4v4", "M9 13h.01M15 13h.01", "M9 16h6"],
   mt5: ["M4 5h16v11H4z", "M8 20h8M12 16v4", "M7 12l3-3 2 2 4-4"],
   connections: ["M9 3v5M15 3v5", "M6 8h12v3a6 6 0 0 1-12 0z", "M12 17v4"],
   rates: ["M19 5L5 19", circle(7, 7, 2), circle(17, 17, 2)],

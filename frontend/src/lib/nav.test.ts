@@ -35,7 +35,7 @@ describe("navigation groups", () => {
       ["Chart", "Option chain"],
       ["Strategies", "Backtests"],
       ["Deployments", "Signals", "Journal", "Daily summary"],
-      ["Pairs and chart", "Calculators", "Forex backtest", "Markets (MT5)", "MT5"],
+      ["Pairs and chart", "Calculators", "Forex backtest", "Markets (MT5)", "Bots (MT5)", "MT5"],
       ["Connections", "Charges and margin", "AI", "Alerts", "Users", "Account"],
     ]);
   });

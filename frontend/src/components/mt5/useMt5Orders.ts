@@ -18,7 +18,7 @@ export interface Live {
   reload: () => Promise<void>;
 }
 
-function useEvery(run: () => void, ms: number, enabled: boolean): void {
+export function useEvery(run: () => void, ms: number, enabled: boolean): void {
   // The callback is kept in a ref: a timer that restarted on every render would never fire on a screen
   // that renders more often than once per interval.
   const latest = useRef(run);

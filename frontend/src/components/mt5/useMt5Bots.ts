@@ -1,0 +1,120 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { errorMessage } from "../../api/client";
+import {
+  getMt5Deployment, getMt5DeploymentResults, listMt5Approvals, listMt5Decisions, listMt5DeploymentOrders, listMt5Deployments,
+  type Mt5Approval, type Mt5BotResults, type Mt5Decision, type Mt5Deployment, type Mt5DeploymentDetail, type Mt5OrderRecord,
+} from "../../api/mt5";
+import { useEvery } from "./useMt5Orders";
+
+/** Bots and their decisions change with each closed bar; two seconds is quick enough and cheap. */
+export const BOT_POLL_MS = 2000;
+/** An approval has 60 seconds: while one waits it is read every second; otherwise every 3 seconds. */
+export const APPROVAL_POLL_MS = 1000;
+export const APPROVAL_IDLE_POLL_MS = 3000;
+
+export interface Deployments {
+  items: Mt5Deployment[] | null;
+  botsEnabled: boolean;
+  error: string;
+  reload: () => Promise<void>;
+}
+
+/** The bots of one connection, read while the screen is visible. */
+export function useMt5Deployments(connectionId: string, enabled = true): Deployments {
+  const [items, setItems] = useState<Mt5Deployment[] | null>(null);
+  const [botsEnabled, setBotsEnabled] = useState(false);
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+
+  const reload = useCallback(async () => {
+    if (connectionId === "" || inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const got = await listMt5Deployments(connectionId);
+      setItems(got.items);
+      setBotsEnabled(got.bots_enabled);
+      setError("");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      inFlight.current = false;
+    }
+  }, [connectionId]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    setItems(null);
+    void reload();
+  }, [reload, enabled]);
+  useEvery(() => void reload(), BOT_POLL_MS, enabled && connectionId !== "");
+  return { items, botsEnabled, error, reload };
+}
+
+export interface BotPage {
+  detail: Mt5DeploymentDetail | null;
+  decisions: Mt5Decision[] | null;
+  decisionsTotal: number;
+  orders: Mt5OrderRecord[] | null;
+  results: Mt5BotResults | null;
+  error: string;
+  reload: () => Promise<void>;
+}
+
+/** One bot with its decisions, orders and results, read together so the page never shows a mixed state. */
+export function useMt5BotPage(connectionId: string, deploymentId: string, decisionLimit = 50): BotPage {
+  const [state, setState] = useState<Omit<BotPage, "reload" | "error">>({ detail: null, decisions: null, decisionsTotal: 0, orders: null, results: null });
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+
+  const reload = useCallback(async () => {
+    if (connectionId === "" || deploymentId === "" || inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const [detail, decisions, orders, results] = await Promise.all([
+        getMt5Deployment(connectionId, deploymentId),
+        listMt5Decisions(connectionId, deploymentId, { limit: decisionLimit }),
+        listMt5DeploymentOrders(connectionId, deploymentId, { limit: 50 }),
+        getMt5DeploymentResults(connectionId, deploymentId),
+      ]);
+      setState({ detail, decisions: decisions.items, decisionsTotal: decisions.total, orders: orders.items, results });
+      setError("");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      inFlight.current = false;
+    }
+  }, [connectionId, deploymentId, decisionLimit]);
+
+  useEffect(() => {
+    setState({ detail: null, decisions: null, decisionsTotal: 0, orders: null, results: null });
+    void reload();
+  }, [reload]);
+  useEvery(() => void reload(), BOT_POLL_MS, connectionId !== "" && deploymentId !== "");
+  return { ...state, error, reload };
+}
+
+/** Orders waiting for the owner, on every connection. Read while the app is visible. */
+export function useMt5Approvals(enabled: boolean): { items: Mt5Approval[]; error: string; reload: () => Promise<void> } {
+  const [items, setItems] = useState<Mt5Approval[]>([]);
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+
+  const reload = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      setItems((await listMt5Approvals()).items);
+      setError("");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      inFlight.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (enabled) void reload();
+  }, [reload, enabled]);
+  useEvery(() => void reload(), items.length > 0 ? APPROVAL_POLL_MS : APPROVAL_IDLE_POLL_MS, enabled);
+  return { items, error, reload };
+}

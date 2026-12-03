@@ -10,6 +10,7 @@ import type { StrategyGraph } from "../lib/strategyDsl";
 import { addOptionSelector, focusTarget, setIn } from "../lib/strategyForm";
 import { formatIstDate, formatIstTime } from "../lib/format";
 import { AiDraftPanel } from "./AiDraftPanel";
+import { Mt5StudioTarget } from "./mt5/Mt5StudioTarget";
 import { StrategyImportDrawer } from "./StrategyImportDrawer";
 import { StrategyForm } from "./StrategyForm";
 import { Badge } from "./ui/Badge";
@@ -36,10 +37,12 @@ interface Props {
   /** Values from a parameter sweep row: opens that strategy with the document as an unsaved draft. */
   sweepDraft?: { strategyId: string; dsl: StrategyDsl; label: string } | null;
   onSweepDraftUsed?: () => void;
+  /** Opens the Bots screen with a new bot started from a saved version and an MT5 symbol. */
+  onCreateBot?: (draft: { strategyId: string; versionId: string; symbol: string; timeframe: "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1" }) => void;
 }
 
 /** Strategies: list, form and JSON editors kept in sync, validation next to fields, versions. */
-export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHintUsed, onOpenAiSettings, sweepDraft = null, onSweepDraftUsed }: Props) {
+export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHintUsed, onOpenAiSettings, sweepDraft = null, onSweepDraftUsed, onCreateBot }: Props) {
   const [templates, setTemplates] = useState<StrategyTemplate[]>([]);
   const [strategies, setStrategies] = useState<StrategySummary[]>([]);
   const [strategyId, setStrategyId] = useState("");
@@ -309,6 +312,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
       <aside className="panel studio-rail" aria-label="Strategy details">
         <Tabs label="Strategy details" value={railTab} onChange={setRailTab} items={[
           { id: "validation", label: "Validation" }, { id: "ai", label: "AI draft" }, { id: "versions", label: "Versions" },
+          ...(onCreateBot ? [{ id: "mt5", label: "MT5" }] : []),
         ]} />
         <div role="tabpanel">
           {railTab === "validation" && (!parsed.ok ? <Banner tone="danger" text="The DSL is not valid JSON." />
@@ -335,6 +339,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
               setNotice("AI draft loaded. It is not saved; review it, then Save version.");
             }} />
           )}
+          {railTab === "mt5" && onCreateBot && (<Mt5StudioTarget dsl={parsed.ok ? parsed.dsl : null} strategyId={strategyId} versionId={openedId} onCreateBot={onCreateBot} />)}
           {railTab === "versions" && (strategyId === "" ? <EmptyState message="Select a strategy to see its versions." />
             : versions.length === 0 ? <EmptyState message="No saved versions yet." /> : (
               <ul className="studio-versions">

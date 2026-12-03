@@ -13,6 +13,7 @@ import {
   type ParsedRoute, type WorkspaceLayout,
 } from "../../lib/mt5Chart";
 import { buildIndicatorLayers, specQuery, specSignature, type IndicatorSpec } from "../../lib/mt5Indicators";
+import { botMarkers } from "../../lib/mt5Bots";
 import { istUtcText, quoteStatus, toggleWatch } from "../../lib/mt5Market";
 import { drawingsKey } from "../../lib/drawingsStore";
 import { Badge } from "../ui/Badge";
@@ -277,6 +278,9 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
     return lines;
   }, [replay.active, quoteLive, quote, live.positions, live.orders, symbol]);
 
+  // Entries and exits of the strategy bots on this symbol, from their carried-out orders. Only bars on screen get a mark.
+  const botMarks = useMemo(() => botMarkers(log.items ?? [], symbol, shown), [log.items, symbol, shown]);
+
   const user = userId ?? "anonymous";
   const drawingsStorageKey = symbol !== "" && userId !== null ? drawingsKey(drawingScope(user, connectionId, symbol), timeframe) : null;
   const drawings = useDrawings(drawingsStorageKey, true);
@@ -430,7 +434,7 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
               showUtc
               priceLines={priceLines}
               forming={forming}
-              markers={[]}
+              markers={botMarks}
               onNearStart={series.loadEarlier}
               onAnchorChange={() => undefined}
               drawings={drawings.drawings}
