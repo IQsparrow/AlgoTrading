@@ -35,7 +35,7 @@ from app.db.models import (
     StrategyVersion,
     User,
 )
-from app.mt5 import clean, history, service, symbols
+from app.mt5 import clean, history, risk, service, symbols
 from app.mt5 import orders as order_flow
 from app.strategies.checks_v15 import refuse_backtest_only
 from app.strategies.dsl import StrategyDSL
@@ -326,7 +326,16 @@ def drop_waiting(db: Session, dep: Mt5Deployment, now: datetime, why: str) -> No
 
 
 def start(db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetime) -> Mt5Deployment:
-    """Load the history the rules need, then run. A bot cannot start without it."""
+    """Load the history the rules need, then run. A bot cannot start without it. The checks run
+    under the connection lock, so two starts cannot both pass the same limit."""
+    with order_flow.connection_lock(db, row):
+        db.refresh(dep)
+        return _start_locked(db, row, dep, now)
+
+
+def _start_locked(
+    db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetime
+) -> Mt5Deployment:
     settings = get_settings()
     if not settings.mt5_bots_enabled:
         raise BotsOff("bots are switched off at the server (MT5_BOTS_ENABLED)")
@@ -358,6 +367,22 @@ def start(db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetime) ->
             f"this is a {margin_mode} account: only one bot may run on {dep.symbol}; "
             "another bot already does"
         )
+    if margin_mode in SINGLE_POSITION_MODES:
+        # A paused or stopped bot that still holds a position (or has an order on its way) keeps
+        # the symbol's one position, so another bot may not start on it.
+        for held in db.scalars(
+            select(Mt5Deployment).where(
+                Mt5Deployment.connection_id == row.id,
+                Mt5Deployment.symbol == dep.symbol,
+                Mt5Deployment.id != dep.id,
+                Mt5Deployment.status.in_(("paused", "stopped")),
+            )
+        ):
+            if owned(db, row, held).count > 0:
+                raise BotConflict(
+                    f"this is a {margin_mode} account: bot {held.label or held.id[:8]} "
+                    f"({held.status}) still holds a position on {dep.symbol}"
+                )
     version = db.get(StrategyVersion, dep.strategy_version_id)
     assert version is not None
     dsl = StrategyDSL.model_validate(version.dsl_json)
@@ -400,6 +425,9 @@ def pause(db: Session, dep: Mt5Deployment, now: datetime) -> Mt5Deployment:
     dep.status = "paused"
     dep.status_note = "paused by the owner; open positions are kept"
     drop_waiting(db, dep, now, "paused: waiting approvals dropped")
+    row = db.get(Mt5Connection, dep.connection_id)
+    if row is not None:
+        risk.cancel_queued_openings(db, row, "the bot was paused", now, source_of(dep))
     _event(db, dep, "paused", "paused by the owner", now)
     db.commit()
     return dep
@@ -414,6 +442,7 @@ def stop(db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetime) -> 
     dep.warmup_request_id = dep.gap_request_id = None
     dep.gap_from = dep.gap_to = None
     drop_waiting(db, dep, now, "stopped: waiting approvals dropped")
+    risk.cancel_queued_openings(db, row, "the bot was stopped", now, source_of(dep))
     _event(db, dep, "stopped", f"stopped by the owner; on_stop is {dep.on_stop}", now)
     db.commit()
     placed: list[Mt5Order] = []
@@ -598,7 +627,10 @@ def lots_for(
     balance lost if the stop is hit, using the symbol's tick value (account currency per tick)."""
     if dep.sizing_method == "fixed_lots":
         return dep.sizing_value
-    ticks = stop_distance / sym.tick_size
+    tick = sym.tick_size if sym.tick_size > ZERO else sym.point
+    if tick <= ZERO or sym.volume_step <= ZERO:
+        return "the symbol's tick size or volume step is not usable for risk sizing"
+    ticks = stop_distance / tick
     loss_per_lot = ticks * sym.tick_value
     if loss_per_lot <= ZERO:
         return "the symbol's tick value is not usable for risk sizing"

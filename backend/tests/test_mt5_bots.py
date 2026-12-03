@@ -239,7 +239,11 @@ def test_the_reply_asks_for_bars_of_running_bots_only(
     bridge, base, dep_id, _ = _env(client, auth_headers, db, user, clock)
     assert bridge.check_in().json()["want"]["bars"] == []
     _start(client, auth_headers, base, bridge, clock, dep_id)
-    assert bridge.check_in().json()["want"]["bars"] == [{"symbol": "EURUSD.m", "timeframe": "M5"}]
+    (series,) = bridge.check_in().json()["want"]["bars"]
+    assert (series["symbol"], series["timeframe"]) == ("EURUSD.m", "M5")
+    # the newest bar the app holds, for a bridge that restarted: it carries on from there
+    assert isinstance(series["last"], int) and series["last"] % 300 == 0
+    assert series["last"] <= int(clock.now.timestamp())
     client.post(f"{base}/deployments/{dep_id}/stop", headers=auth_headers)
     assert bridge.check_in().json()["want"]["bars"] == []
 

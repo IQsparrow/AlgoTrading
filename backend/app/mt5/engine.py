@@ -46,6 +46,7 @@ log = logging.getLogger(__name__)
 
 GAP_RETRY_AFTER = timedelta(seconds=30)
 CLOSE_GRACE = timedelta(seconds=1)  # the position list must be this much newer than the fill
+FOLLOW_STOPPED = timedelta(minutes=15)  # how long a stopped bot follows a late entry
 DEALS_WAIT = timedelta(minutes=2)  # how long a vanished position waits for its closing deal
 _VANISHED: dict[str, datetime] = {}  # order id -> when its position was first seen missing
 
@@ -98,7 +99,7 @@ def receive_live_bars(
     sym = _symbol(db, row, name)
     if sym is None:
         raise ValidationError("symbol does not exist or is not active on this connection")
-    checked = bars.check_live(sym, timeframe, raw, now)
+    checked = bars.check_live(sym, timeframe, raw, now, row.server_utc_offset_seconds)
     stored = duplicates = 0
     for bar in checked:
         at = datetime.fromtimestamp(bar.time, UTC)
@@ -160,11 +161,14 @@ def _on_bar(
         return
     db.refresh(dep)
     db.refresh(row)
+    db.info["mt5_decision"] = decision.id  # an approval made now belongs to this decision
     try:
         result, values = _decide(db, row, dep, sym, at, gap_after, now)
     except Exception as exc:  # a bad bar must not stop the bridge's call; the row shows why
         log.exception("bot %s failed on a bar", dep.id)
         result, values = Outcome("error", f"{type(exc).__name__}: {exc}"[:200]), {}
+    finally:
+        db.info.pop("mt5_decision", None)
     decision.outcome = result.outcome
     decision.reason = result.reason[:200]
     decision.values_json = values
@@ -509,11 +513,47 @@ def _entry_block(
         if done >= dep.max_trades_per_day:
             return f"{done} trades today; the limit is {dep.max_trades_per_day}"
     limits = [x for x in (dep.daily_loss_limit, dsl.risk.max_daily_loss) if x is not None]
+    if limits and _awaiting_close(db, row, dep):
+        return "waiting for the closing result of a position before the daily loss is known"
     if limits:
         closed, floating = bots.today_result(db, row, dep, now)
         if closed + floating <= -min(limits):
             return f"the bot's daily loss limit of {clean.show(min(limits))} is reached"
     return None
+
+
+def _awaiting_close(db: Session, row: Mt5Connection, dep: Mt5Deployment) -> bool:
+    """A position of the bot has left the terminal's list and its closing deal has not arrived
+    (and has not been given up on): its loss is not known yet, so it must not count as zero."""
+    if row.snapshot_at is None:
+        return False
+    seen = as_utc(row.snapshot_at)
+    positions = list(row.positions_json or [])
+    recorded = set(
+        db.scalars(
+            select(Mt5BotEvent.order_id).where(
+                Mt5BotEvent.deployment_id == dep.id, Mt5BotEvent.kind == "closed"
+            )
+        )
+    )
+    closed = {t.entry_order_id for t in bots.trades(db, row, dep) if t.closed_ms is not None}
+    for entry in bots.entry_orders(db, dep):
+        if entry.status != "done" or entry.finished_at is None or entry.id in recorded:
+            continue
+        if entry.id in closed or any(entry.tag in p["comment"] for p in positions):
+            continue
+        if seen <= as_utc(entry.finished_at) + CLOSE_GRACE:
+            continue  # the position list may simply not show the fill yet
+        if entry.action == "limit" and not db.scalar(
+            select(Mt5Deal.id).where(
+                Mt5Deal.connection_id == row.id,
+                Mt5Deal.entry == "in",
+                Mt5Deal.comment.contains(entry.tag),
+            )
+        ):
+            continue  # a limit order that never filled has nothing to wait for
+        return True
+    return False
 
 
 # ------------------------------------------------------------------ sending orders
@@ -637,15 +677,9 @@ def _ask(
         created_at=now,
         expires_at=now + bots.APPROVAL_TTL,
     )
+    approval.decision_id = db.info.get("mt5_decision", "")  # the decision being made, by its id
     db.add(approval)
     db.flush()
-    decision = db.scalar(
-        select(Mt5Decision).where(
-            Mt5Decision.deployment_id == dep.id, Mt5Decision.outcome == "evaluating"
-        )
-    )
-    if decision is not None:
-        approval.decision_id = decision.id
     return approval
 
 
@@ -716,34 +750,74 @@ def approve(db: Session, user: User, approval_id: str, now: datetime) -> dict[st
         raise bots.BotConflict("this request was decided a moment ago")
     db.commit()
     db.refresh(approval)
-    order: Mt5Order | None
-    if approval.action == "exit":
-        ticket = approval.plan_json["position_ticket"]
-        if not any(p["ticket"] == ticket for p in bots.owned(db, row, dep).positions):
-            text, order = f"position {ticket} is no longer open", None
-        else:
-            order = _place_close(db, row, dep, ticket, now)
-            text = f"close {order.status}"
+    db.refresh(dep)
+    db.refresh(row)
+    order: Mt5Order | None = None
+    refusal = _approval_refusal(db, row, dep, approval, now)
+    if refusal is not None:
+        # The status and the limits may have changed since the request was made: the claim is
+        # used up, nothing is placed, and the reason is recorded.
+        approval.status = "refused"
+        text = f"not placed: {refusal}"
     else:
-        sym = _symbol(db, row, dep.symbol)
-        assert sym is not None
-        plan = approval.plan_json
-        if plan.get("model") == "tlb":
-            order, text = _place_model_entry(db, row, dep, _dsl(db, dep), sym, plan, now)
-        else:
-            atr = None if plan.get("atr") is None else Decimal(plan["atr"])
-            order, text = _place_entry(db, row, dep, _dsl(db, dep), sym, plan["side"], atr, now)
+        try:
+            order, text = _place_approved(db, row, dep, approval, now)
+        except Exception as exc:  # the claim is used up: refuse cleanly and say why
+            log.exception("bot %s could not place an approved order", dep.id)
+            db.rollback()
+            approval = db.get(Mt5Approval, approval.id) or approval
+            dep = db.get(Mt5Deployment, dep.id) or dep
+            order, text = None, f"not placed: {type(exc).__name__}: {exc}"[:190]
+            approval.status = "refused"
     approval.order_id = None if order is None else order.id
     decision = db.get(Mt5Decision, approval.decision_id) if approval.decision_id else None
     if decision is not None and order is not None:
         decision.order_id = order.id
-    _event(db, dep, "approved", f"approved: {text}", now, None if order is None else order.id)
+    kind = "approved" if refusal is None and order is not None else "approval_refused"
+    _event(db, dep, kind, f"approved: {text}"[:200], now, None if order is None else order.id)
     db.commit()
     return {
         "approval": bots.approval_public(approval, dep, now),
         "order": None if order is None else order_flow.public_many(db, row, [order])[0],
         "note": text,
     }
+
+
+def _approval_refusal(
+    db: Session, row: Mt5Connection, dep: Mt5Deployment, approval: Mt5Approval, now: datetime
+) -> str | None:
+    """Re-check, after the claim and just before the order is made: the bot still runs, and for an
+    entry the bot's own limits (trades per day, daily loss, exit time, open positions) still
+    allow it. The account-wide checks are run by the order function itself."""
+    if dep.status != "running":
+        return f"the bot is {dep.status}"
+    if approval.action != "enter":
+        return None
+    plan = approval.plan_json
+    at = as_utc(datetime.fromisoformat(plan["bar"]))
+    dsl = _dsl(db, dep)
+    step = timedelta(seconds=history.TIMEFRAMES[dep.timeframe][1])
+    time_exit = dsl.signal_model is None and time_exit_due(dsl, at + step)
+    return _entry_block(db, row, dep, dsl, bots.owned(db, row, dep), at, time_exit, now)
+
+
+def _place_approved(
+    db: Session, row: Mt5Connection, dep: Mt5Deployment, approval: Mt5Approval, now: datetime
+) -> tuple[Mt5Order | None, str]:
+    if approval.action == "exit":
+        ticket = approval.plan_json["position_ticket"]
+        if not any(p["ticket"] == ticket for p in bots.owned(db, row, dep).positions):
+            return None, f"position {ticket} is no longer open"
+        order = _place_close(db, row, dep, ticket, now)
+        return order, f"close {order.status}"
+    sym = _symbol(db, row, dep.symbol)
+    if sym is None:
+        return None, f"{dep.symbol} is not a symbol of this connection any more"
+    plan = approval.plan_json
+    if plan.get("model") == "tlb":
+        return _place_model_entry(db, row, dep, _dsl(db, dep), sym, plan, now)
+    atr = None if plan.get("atr") is None else Decimal(plan["atr"])
+    return _place_entry(db, row, dep, _dsl(db, dep), sym, plan["side"], atr, now)
 
 
 def reject(db: Session, user: User, approval_id: str, now: datetime) -> dict[str, Any]:
@@ -782,7 +856,38 @@ def tick(db: Session, row: Mt5Connection, now: datetime) -> None:
         if dep.status in ("running", "paused") and dep.gap_from is not None:
             _mend_gap(db, row, dep, now)
         _reconcile(db, row, dep, now)
+        _follow_stopped(db, row, dep, now)
     db.commit()
+
+
+def _follow_stopped(db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetime) -> None:
+    """A bot stopped with "close positions" may still have an entry on its way to the terminal.
+    For a while after the stop, a position that entry opens is closed as soon as it shows."""
+    if dep.status != "stopped" or dep.on_stop != "close" or dep.stopped_at is None:
+        return
+    if now - as_utc(dep.stopped_at) > FOLLOW_STOPPED:
+        return
+    source = bots.source_of(dep)
+    for position in bots.owned(db, row, dep).positions:
+        recent = db.scalar(
+            select(Mt5Order.id).where(
+                Mt5Order.source == source,
+                Mt5Order.action == "close_position",
+                Mt5Order.position_ticket == position["ticket"],
+                Mt5Order.created_at > now - timedelta(seconds=5),
+            )
+        )
+        if recent is not None:
+            continue
+        placed = _place_close(db, row, dep, position["ticket"], now)
+        _event(
+            db,
+            dep,
+            "close_after_stop",
+            f"position {position['ticket']} opened after the stop; closing it ({placed.status})",
+            now,
+            placed.id,
+        )
 
 
 def _warm_up(db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetime) -> None:
@@ -967,5 +1072,16 @@ def recover(factory: sessionmaker[Session], now: datetime) -> int:
             _event(
                 db, dep, "restart", "the backend restarted; state is rebuilt from stored rows", now
             )
+        # A bar that was being evaluated when the process stopped has a decision row that never
+        # finished. It is closed as interrupted: the bar is not evaluated again.
+        db.execute(
+            update(Mt5Decision)
+            .where(Mt5Decision.outcome == "evaluating")
+            .values(
+                outcome="interrupted",
+                reason="the backend stopped while this bar was being evaluated; no action",
+            )
+            .execution_options(synchronize_session=False)
+        )
         db.commit()
         return len(deps)

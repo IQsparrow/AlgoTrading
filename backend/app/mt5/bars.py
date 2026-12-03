@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -26,19 +26,43 @@ SAMPLE_EVERY = 1800  # seconds between the points tested for "was the market ope
 SAMPLE_MAX = 3000
 
 
-def wanted(db: Session, row: Mt5Connection) -> list[dict[str, str]]:
-    """The symbol and timeframe pairs the reply asks the bridge to send closed bars for."""
+def latest_bar(db: Session, row: Mt5Connection, symbol: str, timeframe: str) -> int | None:
+    """The opening time (UTC epoch seconds) of the newest bar stored for the series."""
+    instrument = _instrument(db, row, symbol)
+    if instrument is None:
+        return None
+    found = db.scalar(
+        select(func.max(Candle.ts_utc)).where(
+            Candle.instrument_id == instrument.id,
+            Candle.timeframe == history.TIMEFRAMES[timeframe][0],
+        )
+    )
+    return None if found is None else int(as_utc(found).timestamp())
+
+
+def wanted(db: Session, row: Mt5Connection) -> list[dict[str, Any]]:
+    """The series the reply asks the bridge to send closed bars for, each with the opening time of
+    the newest bar the app holds, so a restarted bridge carries on from there (None: no bar yet)."""
     found = db.execute(
         select(Mt5Deployment.symbol, Mt5Deployment.timeframe)
         .where(Mt5Deployment.connection_id == row.id, Mt5Deployment.status.in_(WATCHING))
         .distinct()
         .order_by(Mt5Deployment.symbol, Mt5Deployment.timeframe)
     )
-    return [{"symbol": s, "timeframe": t} for s, t in found]
+    return [
+        {"symbol": s, "timeframe": t, "last": latest_bar(db, row, s, t)} for s, t in found.all()
+    ]
 
 
-def check_live(symbol: Mt5Symbol, timeframe: str, raw: list[Any], now: datetime) -> list[clean.Bar]:
-    """Every bar is checked before any is stored: closed, on the timeframe's grid, ascending."""
+def check_live(
+    symbol: Mt5Symbol,
+    timeframe: str,
+    raw: list[Any],
+    now: datetime,
+    offset_seconds: int | None = None,
+) -> list[clean.Bar]:
+    """Every bar is checked before any is stored: closed, on the timeframe's grid, ascending. The
+    grid is the broker's: a bar opens on a multiple of the timeframe in server time."""
     if timeframe not in history.TIMEFRAMES:
         raise ValidationError(f"timeframe must be one of {', '.join(history.TIMEFRAMES)}")
     if not symbol.active:
@@ -52,6 +76,8 @@ def check_live(symbol: Mt5Symbol, timeframe: str, raw: list[Any], now: datetime)
     seen: dict[int, clean.Bar] = {}
     for item in raw:
         bar = clean.clean_bar(item)
+        if (bar.time + (offset_seconds or 0)) % seconds != 0:
+            raise ValidationError(f"a {timeframe} bar must open on the timeframe's grid")
         if bar.time + seconds > now_s:
             raise ValidationError("a bar that is still forming cannot be stored")
         seen.setdefault(bar.time, bar)
