@@ -29,6 +29,7 @@ export const OUTCOME_TEXT: Record<Mt5DecisionOutcome, string> = {
   no_data: "Not enough bars",
   error: "Error",
   evaluating: "Deciding",
+  interrupted: "Interrupted by a restart, no action",
 };
 
 /** A bot can be started from these states; pause and stop apply while it is live. */

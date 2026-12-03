@@ -488,7 +488,7 @@ export interface Mt5DeploymentPreview {
   margin_mode?: string | null;
 }
 
-export type Mt5DecisionOutcome = "none" | "enter_long" | "enter_short" | "exit" | "blocked" | "late" | "gap" | "no_data" | "error" | "evaluating";
+export type Mt5DecisionOutcome = "none" | "enter_long" | "enter_short" | "exit" | "blocked" | "late" | "gap" | "no_data" | "error" | "evaluating" | "interrupted";
 
 export interface Mt5Decision {
   id: string;
@@ -545,7 +545,7 @@ export interface Mt5Approval {
   timeframe: Mt5Timeframe;
   action: "enter" | "exit";
   plan: { side?: "buy" | "sell"; position_ticket?: number; why?: string };
-  status: "waiting" | "approved" | "rejected" | "expired";
+  status: "waiting" | "approved" | "rejected" | "expired" | "refused";
   created_at: string;
   expires_at: string;
   expires_in_ms: number;
