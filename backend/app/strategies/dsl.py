@@ -34,6 +34,8 @@ DSL_SCHEMA_VERSION_OPTIONS = "1.2"
 DSL_SCHEMA_VERSION_TIME_EXIT = "1.3"
 DSL_SCHEMA_VERSION_FX_SESSIONS = "1.4"
 DSL_SCHEMA_VERSION_PARTIAL_MULTILEG = "1.5"  # partial exits and multi-leg options (D111)
+DSL_SCHEMA_VERSION_SIGNAL_MODEL = "1.6"  # built-in signal models, MT5 bots only (D117)
+VERSIONS_FROM_15 = ("1.5", "1.6")
 MAX_PARTIAL_STEPS = 3
 MIN_OPTION_LEGS = 2
 MAX_OPTION_LEGS = 4
@@ -258,13 +260,38 @@ class OptionLeg(StrictModel):
         return self
 
 
+class SignalModel(StrictModel):
+    """A built-in signal model with parameters (docs/29 section 14). No code is stored: the model
+    is named, and its rules live in the app. Only MT5 bots run it."""
+
+    type: Literal["trendline_breaker"]
+    swing_length: Annotated[int, Field(strict=True, ge=1, le=100)] = 5
+    retest_bars: Annotated[int, Field(strict=True, ge=1, le=1000)] = 20
+    direction: Literal["both", "long", "short"] = "both"
+    stop_buffer_ticks: Annotated[int, Field(strict=True, ge=0, le=100_000)] = 0
+    risk_reward: PositiveDecimal = Decimal("2")
+    max_bars_in_trade: Annotated[int, Field(strict=True, ge=0, le=100_000)] = 0
+    # Live trading: a market order when the retest bar closes, or a limit order resting at the line.
+    entry_mode: Literal["close", "limit_at_line"] = "close"
+    # The target from the fill price, or the model's own target price (measured from the line).
+    target_basis: Literal["fill", "line"] = "fill"
+    # Skip a "close" entry when the close is further from the line than this many stop distances.
+    max_chase: PositiveDecimal | None = None
+
+    @model_validator(mode="after")
+    def _bounds(self) -> SignalModel:
+        if self.risk_reward > 100:
+            raise ValueError("risk_reward must be at most 100")
+        return self
+
+
 class StrategyDSL(StrictModel):
     """v1.0 is long-only. v1.1 adds shorts. v1.2 adds an option selector. v1.3 adds a time exit
     (and may use shorts and the option selector). v1.4 adds Forex market sessions (and may use
     everything before it). v1.5 adds partial exits and a list of option legs, for the Indian
     backtest only (docs/28). Older documents stay valid."""
 
-    dsl_schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"]
+    dsl_schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"]
     meta: Meta
     context: Context
     indicators: list[IndicatorSpec] = Field(default_factory=list, max_length=MAX_INDICATORS)
@@ -277,6 +304,9 @@ class StrategyDSL(StrictModel):
         default=None, min_length=MIN_OPTION_LEGS, max_length=MAX_OPTION_LEGS
     )
     risk: Risk
+    # v1.6: a built-in signal model decides entries, stops and targets. `entry` and `exit` stay in
+    # the document (the format needs them) and are ignored while a model is set.
+    signal_model: SignalModel | None = None
 
     @model_validator(mode="after")
     def _version_features(self) -> StrategyDSL:
@@ -287,7 +317,13 @@ class StrategyDSL(StrictModel):
             )
         if (self.short_entry is None) != (self.short_exit is None):
             raise ValueError("short_entry and short_exit must both be set")
-        if self.option is not None and self.dsl_schema_version not in ("1.2", "1.3", "1.4", "1.5"):
+        if self.option is not None and self.dsl_schema_version not in (
+            "1.2",
+            "1.3",
+            "1.4",
+            "1.5",
+            "1.6",
+        ):
             raise ValueError(
                 "option selector requires dsl_schema_version 1.2; stored 1.0 and 1.1 documents "
                 "stay unchanged"
@@ -296,16 +332,22 @@ class StrategyDSL(StrictModel):
             "1.3",
             "1.4",
             "1.5",
+            "1.6",
         ):
             raise ValueError("exit_time requires dsl_schema_version 1.3")
         if self.context.market_sessions is not None and self.dsl_schema_version not in (
             "1.4",
             "1.5",
+            "1.6",
         ):
             raise ValueError("market_sessions requires dsl_schema_version 1.4")
-        if self.dsl_schema_version != DSL_SCHEMA_VERSION_PARTIAL_MULTILEG:
+        if self.dsl_schema_version not in VERSIONS_FROM_15:
             if self.risk.partial_exits is not None:
                 raise ValueError("risk.partial_exits requires dsl_schema_version 1.5")
             if self.options is not None:
                 raise ValueError("options (multi-leg) requires dsl_schema_version 1.5")
+        if self.signal_model is not None and self.dsl_schema_version != (
+            DSL_SCHEMA_VERSION_SIGNAL_MODEL
+        ):
+            raise ValueError("signal_model requires dsl_schema_version 1.6")
         return self

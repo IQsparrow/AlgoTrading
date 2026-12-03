@@ -151,7 +151,7 @@ def test_option_legs_need_version_1_5(version):
 
 
 def test_an_unknown_version_is_still_rejected():
-    doc = base("1.6")
+    doc = base("1.7")
     assert paths(doc) == ["dsl_schema_version"]
 
 

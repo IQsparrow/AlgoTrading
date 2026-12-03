@@ -47,6 +47,7 @@ from app.fno.rates import configured_lot_size, rate
 from app.fno.series import load_continuous, load_specific
 from app.live.errors import LiveDataGap
 from app.options.pricer import OptionPricer
+from app.strategies.checks_v15 import refuse_signal_model
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 from app.strategies.validator import shorts_rejected
@@ -275,6 +276,7 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
 
     version = _load_owned_version(db, user, params.strategy_version_id)
     dsl = StrategyDSL.model_validate(version.dsl_json)
+    refuse_signal_model(dsl, "the Indian backtest")
     timeframe = dsl.context.timeframe
 
     instrument = db.get(Instrument, params.instrument_id)

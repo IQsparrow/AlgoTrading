@@ -10,12 +10,13 @@ from decimal import Decimal
 from typing import Any
 
 from app.core.errors import ValidationError
-from app.strategies.dsl import DSL_SCHEMA_VERSION_PARTIAL_MULTILEG, StrategyDSL
+from app.strategies.dsl import StrategyDSL
 from app.strategies.issues import ValidationIssue
 
 HUNDRED = Decimal(100)
 MAX_NET_STOP_PERCENT = Decimal(1000)
 VERSION_GATE_TEXT = "requires dsl_schema_version 1.5"
+SIGNAL_GATE = "requires dsl_schema_version 1.6"
 PARTIAL_EXITS = "partial exits"
 MULTI_LEG = "multi-leg options"
 
@@ -46,13 +47,31 @@ def refuse_backtest_only(dsl: StrategyDSL, where: str) -> None:
         )
 
 
+class SignalModelUnsupported(ValidationError):
+    """The strategy uses a built-in signal model, and only MT5 bots run those (D117)."""
+
+    code = "SIGNAL_MODEL_UNSUPPORTED"
+
+
+def refuse_signal_model(dsl: StrategyDSL, where: str) -> None:
+    """Called by every engine that cannot run a signal model, before anything else is done."""
+    if dsl.signal_model is not None:
+        raise SignalModelUnsupported(
+            f"this strategy uses the built-in signal model {dsl.signal_model.type}, which only "
+            f"MT5 bots run; {where} does not support it (docs/29 section 14)",
+            details={"model": dsl.signal_model.type, "where": where},
+        )
+
+
 def version_gate_issues(raw: Any) -> list[ValidationIssue]:
-    """Path-named findings for a 1.5 feature in an older document, read from the raw JSON."""
-    if not isinstance(raw, dict) or raw.get("dsl_schema_version") == (
-        DSL_SCHEMA_VERSION_PARTIAL_MULTILEG
-    ):
+    """Path-named findings for a 1.5 or 1.6 feature in an older document, read from the raw JSON."""
+    if not isinstance(raw, dict):
         return []
     issues: list[ValidationIssue] = []
+    if raw.get("dsl_schema_version") != "1.6" and raw.get("signal_model") is not None:
+        issues.append(ValidationIssue("signal_model", f"a signal model {SIGNAL_GATE}"))
+    if raw.get("dsl_schema_version") in ("1.5", "1.6"):
+        return issues
     risk = raw.get("risk")
     if isinstance(risk, dict) and risk.get("partial_exits") is not None:
         issues.append(ValidationIssue("risk.partial_exits", f"partial exits {VERSION_GATE_TEXT}"))

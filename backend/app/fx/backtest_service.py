@@ -33,7 +33,7 @@ from app.fx.costs import FxCostModel
 from app.fx.math import Rates, conversion_rate
 from app.fx.pairs import list_pairs, pair_for
 from app.fx.service import terms_of
-from app.strategies.checks_v15 import refuse_backtest_only
+from app.strategies.checks_v15 import refuse_backtest_only, refuse_signal_model
 from app.strategies.dsl import StrategyDSL
 
 OPTION_KEYS = {
@@ -192,6 +192,7 @@ def prepare_fx_backtest(
     """Load the pair, the conversion pairs and the checks once. `execute` replays a rule document
     over them and stores nothing."""
     refuse_backtest_only(dsl, "the Forex simulator")
+    refuse_signal_model(dsl, "the Forex simulator")
     options = _options(params.fx)
     account_ccy: str = options["account_currency"]
     model: FxCostModel = options["cost_model"]

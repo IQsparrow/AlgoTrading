@@ -1,0 +1,506 @@
+//@version=6
+// Trendline Breaker
+// Resistance joins the latest two falling swing highs. Support joins the latest two rising swing lows.
+// A close through the line is the break. The entry is a later retest: the wick touches the line and the close stays on the break side.
+// The fill is the line price. The stop is the break candle plus the buffer. The target is the reward multiple.
+// A retest candle that also trades through that stop is rejected. No order is placed, because the break structure is already gone.
+// One open trade per side. When a long and a short both qualify on the same candle, a bullish close takes the long.
+// A newer valid swing pair replaces a line that is not in a trade. A pair that is not valid leaves the current line alone.
+// A retest that misses the window is dropped.
+// Swings confirm after Swing Length bars, so a line does not repaint once it is drawn.
+// Report From and To choose which closed trades are added into profit, loss, and net.
+
+indicator("Trendline Breaker", "TLB", overlay = true, max_lines_count = 500, max_labels_count = 500)
+
+string G_LINE = "TRENDLINE"
+string G_TRADE = "TRADE SETTINGS"
+string G_PANEL = "CONTROL PANEL"
+string G_REPORT = "REPORT"
+
+int swingLen = input.int(5, "Swing Length", minval = 1, group = G_LINE, tooltip = "Bars on each side of a swing. The line is drawn after the right-hand bars have closed.")
+int retestBars = input.int(20, "Retest Window (bars)", minval = 1, group = G_LINE, tooltip = "Bars after the break that are allowed to retest the line.")
+color resColor = input.color(color.orange, "Resistance", group = G_LINE)
+color supColor = input.color(color.teal, "Support", group = G_LINE)
+
+string sideMode = input.string("Both", "Direction", options = ["Both", "Long only", "Short only"], group = G_TRADE)
+int stopBuffer = input.int(0, "Stop Buffer (ticks)", minval = 0, group = G_TRADE, tooltip = "Ticks beyond the break candle. A long stop sits under the break low. A short stop sits over the break high.")
+float rr = input.float(2.0, "Risk:Reward Ratio", minval = 0.0, step = 0.1, group = G_TRADE, tooltip = "Target distance as a multiple of the stop distance. 2 means the target is twice the stop distance.")
+int maxTradeBars = input.int(0, "Max Bars In Trade", minval = 0, group = G_TRADE, tooltip = "0 keeps the trade open until the stop or the target. Any other value closes the trade at the open of that bar.")
+
+bool showPanel = input.bool(true, "Show Panel", group = G_PANEL)
+string panelAnchor = input.string("Top Right", "Anchor", options = ["Top Left", "Top Center", "Top Right", "Middle Left", "Middle Right", "Bottom Left", "Bottom Center", "Bottom Right"], group = G_PANEL)
+string panelScale = input.string("Small", "Scale", options = ["Tiny", "Small", "Normal", "Large"], group = G_PANEL)
+
+int fromDate = input.time(1577836800000, "From", group = G_REPORT, tooltip = "Closed trades before this time are left out of profit, loss, and net.")
+int toDate = input.time(4102444800000, "To", group = G_REPORT, tooltip = "Closed trades after this time are left out. The chart must have those bars loaded.")
+
+bool allowLongs = sideMode != "Short only"
+bool allowShorts = sideMode != "Long only"
+
+string panelPos = switch panelAnchor
+    "Top Left" => position.top_left
+    "Top Center" => position.top_center
+    "Middle Left" => position.middle_left
+    "Middle Right" => position.middle_right
+    "Bottom Left" => position.bottom_left
+    "Bottom Center" => position.bottom_center
+    "Bottom Right" => position.bottom_right
+    => position.top_right
+
+string panelSize = switch panelScale
+    "Tiny" => size.tiny
+    "Normal" => size.normal
+    "Large" => size.large
+    => size.small
+
+float unitSize = syminfo.type == "forex" ? syminfo.mintick * 10.0 : 1.0
+string resultUnit = syminfo.type == "forex" ? "pips" : "pts"
+float tickBuffer = stopBuffer * syminfo.mintick
+
+int MAX_LINE = 450
+int MAX_LABEL = 450
+int MAX_TRADES = 2000
+
+var line[] lineArchive = array.new_line()
+var label[] labelArchive = array.new_label()
+var int[] closeWhen = array.new_int()
+var float[] closeResult = array.new_float()
+
+var float resP1 = na
+var float resP2 = na
+var int resT1 = na
+var int resT2 = na
+var float useResP1 = na
+var float useResP2 = na
+var int useResT1 = na
+var int useResT2 = na
+var int resGen = 0
+var int resArmed = -1
+var bool resOn = false
+var bool resBroken = false
+var int resBreakBar = na
+var float resStop = na
+var line resLn = na
+
+var float supP1 = na
+var float supP2 = na
+var int supT1 = na
+var int supT2 = na
+var float useSupP1 = na
+var float useSupP2 = na
+var int useSupT1 = na
+var int useSupT2 = na
+var int supGen = 0
+var int supArmed = -1
+var bool supOn = false
+var bool supBroken = false
+var int supBreakBar = na
+var float supStop = na
+var line supLn = na
+
+var bool longOpen = false
+var float longEntry = na
+var float longStop = na
+var float longTarget = na
+var int longEntryBar = na
+var line longEntryLn = na
+var line longSlLn = na
+var line longTpLn = na
+
+var bool shortOpen = false
+var float shortEntry = na
+var float shortStop = na
+var float shortTarget = na
+var int shortEntryBar = na
+var line shortEntryLn = na
+var line shortSlLn = na
+var line shortTpLn = na
+
+var table panel = na
+
+bool longEntryMark = false
+bool shortEntryMark = false
+bool longTpMark = false
+bool shortTpMark = false
+bool longSlMark = false
+bool shortSlMark = false
+bool longStructMark = false
+bool shortStructMark = false
+bool timeExitMark = false
+
+float ph = ta.pivothigh(high, swingLen, swingLen)
+float pl = ta.pivotlow(low, swingLen, swingLen)
+if not na(ph)
+    resP1 := resP2
+    resT1 := resT2
+    resP2 := ph
+    resT2 := time[swingLen]
+    resGen += 1
+if not na(pl)
+    supP1 := supP2
+    supT1 := supT2
+    supP2 := pl
+    supT2 := time[swingLen]
+    supGen += 1
+
+lineAt(float p1, float p2, int t1, int t2) =>
+    p2 + (p2 - p1) / float(t2 - t1) * (time - t2)
+
+bool resValid = not na(resP1) and not na(resP2) and resT2 > resT1 and resP2 < resP1
+bool supValid = not na(supP1) and not na(supP2) and supT2 > supT1 and supP2 > supP1
+
+if not longOpen and resArmed != resGen
+    if resValid
+        if resOn and not na(resLn) and useResT2 != useResT1
+            line.set_xy2(resLn, time, lineAt(useResP1, useResP2, useResT1, useResT2))
+        resLn := na
+        resOn := false
+        resBroken := false
+        resBreakBar := na
+        resStop := na
+        useResP1 := resP1
+        useResP2 := resP2
+        useResT1 := resT1
+        useResT2 := resT2
+        resLn := line.new(useResT1, useResP1, time, lineAt(useResP1, useResP2, useResT1, useResT2), xloc = xloc.bar_time, color = resColor, width = 2)
+        array.push(lineArchive, resLn)
+        resOn := true
+    resArmed := resGen
+
+if not shortOpen and supArmed != supGen
+    if supValid
+        if supOn and not na(supLn) and useSupT2 != useSupT1
+            line.set_xy2(supLn, time, lineAt(useSupP1, useSupP2, useSupT1, useSupT2))
+        supLn := na
+        supOn := false
+        supBroken := false
+        supBreakBar := na
+        supStop := na
+        useSupP1 := supP1
+        useSupP2 := supP2
+        useSupT1 := supT1
+        useSupT2 := supT2
+        supLn := line.new(useSupT1, useSupP1, time, lineAt(useSupP1, useSupP2, useSupT1, useSupT2), xloc = xloc.bar_time, color = supColor, width = 2)
+        array.push(lineArchive, supLn)
+        supOn := true
+    supArmed := supGen
+
+float resPx = resOn and useResT2 != useResT1 ? lineAt(useResP1, useResP2, useResT1, useResT2) : na
+float supPx = supOn and useSupT2 != useSupT1 ? lineAt(useSupP1, useSupP2, useSupT1, useSupT2) : na
+
+if longOpen
+    if maxTradeBars > 0 and bar_index - longEntryBar >= maxTradeBars
+        timeExitMark := true
+        array.push(closeWhen, time)
+        array.push(closeResult, (open - longEntry) / unitSize)
+        longOpen := false
+    else if low <= longStop
+        longSlMark := true
+        array.push(closeWhen, time)
+        array.push(closeResult, (longStop - longEntry) / unitSize)
+        longOpen := false
+    else if high >= longTarget
+        longTpMark := true
+        array.push(closeWhen, time)
+        array.push(closeResult, (longTarget - longEntry) / unitSize)
+        longOpen := false
+
+if shortOpen
+    if maxTradeBars > 0 and bar_index - shortEntryBar >= maxTradeBars
+        timeExitMark := true
+        array.push(closeWhen, time)
+        array.push(closeResult, (shortEntry - open) / unitSize)
+        shortOpen := false
+    else if high >= shortStop
+        shortSlMark := true
+        array.push(closeWhen, time)
+        array.push(closeResult, (shortEntry - shortStop) / unitSize)
+        shortOpen := false
+    else if low <= shortTarget
+        shortTpMark := true
+        array.push(closeWhen, time)
+        array.push(closeResult, (shortEntry - shortTarget) / unitSize)
+        shortOpen := false
+
+bool takeLong = false
+bool takeShort = false
+bool dropRes = false
+bool dropSup = false
+float pendLongEntry = na
+float pendLongStop = na
+float pendLongTarget = na
+float pendShortEntry = na
+float pendShortStop = na
+float pendShortTarget = na
+
+if allowLongs and resOn and not longOpen and not na(resPx)
+    if not resBroken
+        if close > resPx
+            float stopPx = low - tickBuffer
+            if stopPx < resPx
+                resBroken := true
+                resBreakBar := bar_index
+                resStop := stopPx
+            else
+                dropRes := true
+    else
+        int age = bar_index - resBreakBar
+        float risk = resPx - resStop
+        bool touched = low <= resPx and close > resPx
+        if age > retestBars
+            dropRes := true
+        else if age >= 1 and touched
+            if low <= resStop
+                dropRes := true
+                longStructMark := true
+            else if risk > 0
+                takeLong := true
+                pendLongEntry := resPx
+                pendLongStop := resStop
+                pendLongTarget := resPx + rr * risk
+            else
+                dropRes := true
+
+if allowShorts and supOn and not shortOpen and not na(supPx)
+    if not supBroken
+        if close < supPx
+            float stopPx = high + tickBuffer
+            if stopPx > supPx
+                supBroken := true
+                supBreakBar := bar_index
+                supStop := stopPx
+            else
+                dropSup := true
+    else
+        int age = bar_index - supBreakBar
+        float risk = supStop - supPx
+        bool touched = high >= supPx and close < supPx
+        if age > retestBars
+            dropSup := true
+        else if age >= 1 and touched
+            if high >= supStop
+                dropSup := true
+                shortStructMark := true
+            else if risk > 0
+                takeShort := true
+                pendShortEntry := supPx
+                pendShortStop := supStop
+                pendShortTarget := supPx - rr * risk
+            else
+                dropSup := true
+
+if takeLong and takeShort
+    if close > open
+        takeShort := false
+    else
+        takeLong := false
+
+if dropRes and not na(resLn)
+    if not na(resPx)
+        line.set_xy2(resLn, time, resPx)
+        line.set_style(resLn, line.style_dashed)
+    resLn := na
+    resOn := false
+    resBroken := false
+if dropSup and not na(supLn)
+    if not na(supPx)
+        line.set_xy2(supLn, time, supPx)
+        line.set_style(supLn, line.style_dashed)
+    supLn := na
+    supOn := false
+    supBroken := false
+
+if takeLong
+    if not na(resLn) and not na(resPx)
+        line.set_xy2(resLn, time, resPx)
+        line.set_style(resLn, line.style_dashed)
+    resLn := na
+    resOn := false
+    resBroken := false
+    longEntry := pendLongEntry
+    longStop := pendLongStop
+    longTarget := pendLongTarget
+    longEntryBar := bar_index
+    longEntryMark := true
+    if low <= longStop
+        longSlMark := true
+        array.push(closeWhen, time)
+        array.push(closeResult, (longStop - longEntry) / unitSize)
+    else if high >= longTarget
+        longTpMark := true
+        array.push(closeWhen, time)
+        array.push(closeResult, (longTarget - longEntry) / unitSize)
+    else
+        longOpen := true
+
+if takeShort
+    if not na(supLn) and not na(supPx)
+        line.set_xy2(supLn, time, supPx)
+        line.set_style(supLn, line.style_dashed)
+    supLn := na
+    supOn := false
+    supBroken := false
+    shortEntry := pendShortEntry
+    shortStop := pendShortStop
+    shortTarget := pendShortTarget
+    shortEntryBar := bar_index
+    shortEntryMark := true
+    if high >= shortStop
+        shortSlMark := true
+        array.push(closeWhen, time)
+        array.push(closeResult, (shortEntry - shortStop) / unitSize)
+    else if low <= shortTarget
+        shortTpMark := true
+        array.push(closeWhen, time)
+        array.push(closeResult, (shortEntry - shortTarget) / unitSize)
+    else
+        shortOpen := true
+
+while array.size(closeWhen) > MAX_TRADES
+    array.shift(closeWhen)
+    array.shift(closeResult)
+
+if longEntryMark
+    longEntryLn := line.new(time, longEntry, time, longEntry, xloc = xloc.bar_time, color = color.white, width = 2)
+    longSlLn := line.new(time, longStop, time, longStop, xloc = xloc.bar_time, color = color.red, width = 2)
+    longTpLn := line.new(time, longTarget, time, longTarget, xloc = xloc.bar_time, color = color.lime, width = 2)
+    array.push(lineArchive, longEntryLn)
+    array.push(lineArchive, longSlLn)
+    array.push(lineArchive, longTpLn)
+    label longInfo = label.new(time, longStop, "BUY " + str.tostring(longEntry, format.mintick) + "\nSL " + str.tostring(longStop, format.mintick) + "\nTP " + str.tostring(longTarget, format.mintick), xloc = xloc.bar_time, style = label.style_label_up, color = color.new(color.green, 20), textcolor = color.white, size = size.small)
+    array.push(labelArchive, longInfo)
+if shortEntryMark
+    shortEntryLn := line.new(time, shortEntry, time, shortEntry, xloc = xloc.bar_time, color = color.white, width = 2)
+    shortSlLn := line.new(time, shortStop, time, shortStop, xloc = xloc.bar_time, color = color.red, width = 2)
+    shortTpLn := line.new(time, shortTarget, time, shortTarget, xloc = xloc.bar_time, color = color.lime, width = 2)
+    array.push(lineArchive, shortEntryLn)
+    array.push(lineArchive, shortSlLn)
+    array.push(lineArchive, shortTpLn)
+    label shortInfo = label.new(time, shortStop, "SELL " + str.tostring(shortEntry, format.mintick) + "\nSL " + str.tostring(shortStop, format.mintick) + "\nTP " + str.tostring(shortTarget, format.mintick), xloc = xloc.bar_time, style = label.style_label_down, color = color.new(color.red, 20), textcolor = color.white, size = size.small)
+    array.push(labelArchive, shortInfo)
+
+if resOn and not na(resLn) and not na(resPx)
+    line.set_xy1(resLn, useResT1, useResP1)
+    line.set_xy2(resLn, time, resPx)
+    line.set_style(resLn, resBroken ? line.style_dashed : line.style_solid)
+    line.set_color(resLn, resColor)
+if supOn and not na(supLn) and not na(supPx)
+    line.set_xy1(supLn, useSupT1, useSupP1)
+    line.set_xy2(supLn, time, supPx)
+    line.set_style(supLn, supBroken ? line.style_dashed : line.style_solid)
+    line.set_color(supLn, supColor)
+
+int oneBar = math.max(time - nz(time[1], time), 1)
+if not na(longEntryLn)
+    int longRight = not longOpen and longEntryBar == bar_index ? time + oneBar : time
+    line.set_x2(longEntryLn, longRight)
+    line.set_x2(longSlLn, longRight)
+    line.set_x2(longTpLn, longRight)
+    if not longOpen
+        longEntryLn := na
+        longSlLn := na
+        longTpLn := na
+if not na(shortEntryLn)
+    int shortRight = not shortOpen and shortEntryBar == bar_index ? time + oneBar : time
+    line.set_x2(shortEntryLn, shortRight)
+    line.set_x2(shortSlLn, shortRight)
+    line.set_x2(shortTpLn, shortRight)
+    if not shortOpen
+        shortEntryLn := na
+        shortSlLn := na
+        shortTpLn := na
+
+int lineGuard = 0
+while array.size(lineArchive) > MAX_LINE and lineGuard < MAX_LINE
+    lineGuard += 1
+    line oldLine = array.shift(lineArchive)
+    bool liveLine = oldLine == resLn or oldLine == supLn or oldLine == longEntryLn or oldLine == longSlLn or oldLine == longTpLn or oldLine == shortEntryLn or oldLine == shortSlLn or oldLine == shortTpLn
+    if liveLine
+        array.push(lineArchive, oldLine)
+        break
+    line.delete(oldLine)
+while array.size(labelArchive) > MAX_LABEL
+    label.delete(array.shift(labelArchive))
+
+if longEntryMark
+    alert("BUY " + syminfo.ticker + " entry " + str.tostring(longEntry, format.mintick) + " SL " + str.tostring(longStop, format.mintick) + " TP " + str.tostring(longTarget, format.mintick), alert.freq_once_per_bar)
+if shortEntryMark
+    alert("SELL " + syminfo.ticker + " entry " + str.tostring(shortEntry, format.mintick) + " SL " + str.tostring(shortStop, format.mintick) + " TP " + str.tostring(shortTarget, format.mintick), alert.freq_once_per_bar)
+
+paintRow(int row, string side, string statusTxt, bool showPx, float entry, float stopPx, float target, bool isLong, bool isOpen, color sideColor) =>
+    float pnl = isOpen ? (isLong ? close - entry : entry - close) : na
+    string pnlTxt = "—"
+    color pnlColor = color.silver
+    if not na(pnl)
+        pnlTxt := (pnl > 0 ? "+" : "") + str.tostring(pnl / unitSize, "0.0")
+        pnlColor := pnl >= 0 ? color.lime : color.red
+    color cellBg = color.new(#131722, 0)
+    color statusColor = statusTxt == "OPEN" ? color.white : statusTxt == "WAIT RETEST" ? color.yellow : color.silver
+    table.cell(panel, 0, row, side, text_color = color.white, bgcolor = sideColor, text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 1, row, statusTxt, text_color = statusColor, bgcolor = cellBg, text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 2, row, showPx ? str.tostring(entry, format.mintick) : "—", text_color = color.white, bgcolor = cellBg, text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 3, row, showPx and not na(stopPx) ? str.tostring(stopPx, format.mintick) : "—", text_color = color.red, bgcolor = cellBg, text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 4, row, showPx and not na(target) ? str.tostring(target, format.mintick) : "—", text_color = color.lime, bgcolor = cellBg, text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 5, row, pnlTxt, text_color = pnlColor, bgcolor = cellBg, text_size = panelSize, text_halign = text.align_center)
+
+float profitShow = 0.0
+float lossShow = 0.0
+if barstate.islast
+    int tradeCount = array.size(closeResult)
+    if tradeCount > 0
+        for i = 0 to tradeCount - 1
+            int closedAt = array.get(closeWhen, i)
+            if closedAt >= fromDate and closedAt <= toDate
+                float got = array.get(closeResult, i)
+                if got >= 0
+                    profitShow += got
+                else
+                    lossShow += -got
+
+bool longWait = resOn and resBroken and not longOpen
+bool shortWait = supOn and supBroken and not shortOpen
+string longStatus = longOpen ? "OPEN" : longWait ? "WAIT RETEST" : "IDLE"
+string shortStatus = shortOpen ? "OPEN" : shortWait ? "WAIT RETEST" : "IDLE"
+float longShowEntry = longOpen ? longEntry : resPx
+float longShowStop = longOpen ? longStop : resStop
+float longShowRisk = longShowEntry - longShowStop
+float longShowTarget = longOpen ? longTarget : longShowRisk > 0 ? longShowEntry + rr * longShowRisk : na
+float shortShowEntry = shortOpen ? shortEntry : supPx
+float shortShowStop = shortOpen ? shortStop : supStop
+float shortShowRisk = shortShowStop - shortShowEntry
+float shortShowTarget = shortOpen ? shortTarget : shortShowRisk > 0 ? shortShowEntry - rr * shortShowRisk : na
+
+if barstate.islast and showPanel
+    if na(panel)
+        panel := table.new(panelPos, 6, 4, bgcolor = color.new(#131722, 0), frame_color = resColor, frame_width = 1, border_color = color.new(resColor, 40), border_width = 1)
+    table.set_position(panel, panelPos)
+    color headBg = color.new(resColor, 75)
+    color sumBg = color.new(#131722, 0)
+    float netShow = profitShow - lossShow
+    table.cell(panel, 0, 0, "TRADE", text_color = color.white, bgcolor = headBg, text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 1, 0, "STATUS", text_color = color.white, bgcolor = headBg, text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 2, 0, "ENTRY", text_color = color.white, bgcolor = headBg, text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 3, 0, "STOP LOSS", text_color = color.white, bgcolor = headBg, text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 4, 0, "TARGET", text_color = color.white, bgcolor = headBg, text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 5, 0, "P&L", text_color = color.white, bgcolor = headBg, text_size = panelSize, text_halign = text.align_center)
+    paintRow(1, "LONG", longStatus, longOpen or longWait, longShowEntry, longShowStop, longShowTarget, true, longOpen, color.new(color.green, 55))
+    paintRow(2, "SHORT", shortStatus, shortOpen or shortWait, shortShowEntry, shortShowStop, shortShowTarget, false, shortOpen, color.new(color.red, 55))
+    table.cell(panel, 0, 3, "PROFIT", text_color = color.white, bgcolor = color.new(color.green, 55), text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 1, 3, str.tostring(profitShow, "0.0"), text_color = color.lime, bgcolor = sumBg, text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 2, 3, resultUnit, text_color = color.silver, bgcolor = sumBg, text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 3, 3, "LOSS", text_color = color.white, bgcolor = color.new(color.red, 55), text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 4, 3, str.tostring(lossShow, "0.0"), text_color = color.red, bgcolor = sumBg, text_size = panelSize, text_halign = text.align_center)
+    table.cell(panel, 5, 3, (netShow > 0 ? "+" : "") + str.tostring(netShow, "0.0"), text_color = netShow >= 0 ? color.lime : color.red, bgcolor = sumBg, text_size = panelSize, text_halign = text.align_center)
+else if barstate.islast and not na(panel)
+    table.delete(panel)
+    panel := na
+
+plotshape(longEntryMark, title = "Buy Signal", style = shape.triangleup, location = location.belowbar, color = color.lime, size = size.tiny, text = "B", textcolor = color.lime)
+plotshape(shortEntryMark, title = "Sell Signal", style = shape.triangledown, location = location.abovebar, color = color.red, size = size.tiny, text = "S", textcolor = color.red)
+plotshape(longTpMark, title = "Long Target Hit", style = shape.triangleup, location = location.abovebar, color = color.lime, size = size.tiny, text = "TP", textcolor = color.lime)
+plotshape(shortTpMark, title = "Short Target Hit", style = shape.triangledown, location = location.belowbar, color = color.lime, size = size.tiny, text = "TP", textcolor = color.lime)
+plotshape(longSlMark, title = "Long Stop Loss", style = shape.triangledown, location = location.belowbar, color = color.red, size = size.tiny, text = "SL", textcolor = color.red)
+plotshape(shortSlMark, title = "Short Stop Loss", style = shape.triangleup, location = location.abovebar, color = color.red, size = size.tiny, text = "SL", textcolor = color.red)
+plotshape(longStructMark, title = "Long Structure Broken", style = shape.xcross, location = location.belowbar, color = color.orange, size = size.tiny, text = "X", textcolor = color.orange)
+plotshape(shortStructMark, title = "Short Structure Broken", style = shape.xcross, location = location.abovebar, color = color.orange, size = size.tiny, text = "X", textcolor = color.orange)
+plotshape(timeExitMark, title = "Time Exit", style = shape.diamond, location = location.abovebar, color = color.silver, size = size.tiny, text = "CLOSE", textcolor = color.silver)
