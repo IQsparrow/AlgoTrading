@@ -108,3 +108,47 @@ Status: partly implemented 2026-11-26 (D62–D65). Not done: a real broker provi
 ## 5. Handoff
 
 After each sub-phase: update `CONTINUE_HERE.md` (repo root) status, add decisions to `docs/11_DECISION_LOG.md`, list caveats honestly (synthetic data, rates unverified, what was not browser-tested).
+
+## 6. I-1: all F&O underlyings and all indices from the broker's files (D119)
+
+Before: five underlyings were hard-coded in `app/fno/underlyings.py` and ten indices in `app/data/universe.py`. Now both come from the broker's public contract files. Paper only; nothing here logs in to a broker or sends an order, and `LIVE_RUNNER_ENABLED` is unchanged.
+
+### 6.1 Files (LP-02, file part of LP-04)
+
+The links are on the Pi docs page (`pi.flattrade.in/docs`, Scrip Master), read from its page script; they are plain downloads under `https://flattrade.s3.ap-south-1.amazonaws.com/scripmaster/`. Imported: `Nfo_Index_Derivatives.csv`, `Nfo_Equity_Derivatives.csv`, `Bfo_Index_Derivatives.csv`, and the index lists `NSE_Equity.csv` and `BSE_Equity.csv`. Not imported: `Bfo_Equity_Derivatives.csv` (the same stocks on BSE; out of scope), currency and commodity files. The links are settings (`FNO_MASTER_URL_*`); an empty value turns that file off.
+
+**Layout result.** The real layout did not match `SCRIP_MASTER_CSV` (which had been written from another broker's documentation):
+
+| | Old guess | Real file |
+|---|---|---|
+| columns | `exchange_token, tradingsymbol, name, expiry, strike, tick_size, lot_size, instrument_type` | `Exchange, Token, Lotsize, Symbol, Tradingsymbol, Instrument, Expiry, Strike, Optiontype` |
+| instrument | `FUT`, `CE`, `PE`, `EQ` | `FUTIDX`, `FUTSTK`, `OPTIDX`, `OPTSTK`; `INDEX`, `EQ`, `BE`, `UNDIND` in the lists |
+| underlying | `name` | `Symbol` (`Tradingsymbol` is the contract, for example `NIFTY08DEC26C24000`) |
+| expiry | `26NOV2026` | `26-NOV-2026` |
+| strike | `-1` on a future | `-0.01` on NFO futures, `0` on BFO futures; `XX` or empty right |
+| tick size | a column | **not in the file** (the 0.05 instrument default stays, unverified) |
+| exchange | `NSE` | `NFO` or `BFO` (stored as NSE and BSE, sent as NFO and BFO) |
+
+Other facts found on the real files (downloaded 2026-12-04): all rows parse, no duplicate contracts; stock symbols can hold `-` and `&` (`BAJAJ-AUTO`, `M&M`, `GVT&D`, `NAM-INDIA`); several stocks have two lot sizes across expiries (HDFCBANK 650 and 750, TCS 225 and 250), so a lot size is per expiry and "today" is the nearest future's; SENSEX is 20 then 25. In the NSE list, the INDEX row of an F&O index has the derivative key in `Symbol` and the display name in `Tradingsymbol` (NIFTY / "Nifty 50", token 26000); MIDCPNIFTY has no INDEX row (its index is "NIFTY MID SELECT", token 26074, linked by a named override) and NIFTYFPI only matches "Nifty FPI 150", listed twice with two tokens (left unlinked; the repeat is reported). India VIX is token 26017. The NSE list holds two exchange test indices. The BSE list has only four indices (SENSEX, SENSEX50, BANKEX, FOCIT) and about 116 junk rows with exchange `NULL`.
+
+### 6.2 What was built
+
+- `app/fno/scrip_master.py`: parsers for the derivatives files and the lists, bulk import, per-kind snapshot digest. A file that mixes kinds is refused.
+- `app/fno/master_files.py`: download (https only, time and size limits, a one-file zip is opened), import per file in one transaction, `fno_master_imports` log (status, reason, sha256, counts), the daily job (08:30 IST, retry after 30 minutes, never raises) and `refresh_all`. A file under half the size of the last good one is not trusted.
+- `app/fno/indices.py`: the lists become IDX instruments with broker tokens; placeholder rows are adopted; India VIX and test indices are `tradable = false`.
+- `app/fno/underlyings.py` and table `fno_underlyings` (migration `0024`): key, kind, segment, spot link, aliases, active flag, strike step, expiries from the contracts, first and last seen. Not in a complete new file means inactive, not deleted. The five old names stay as a labelled offline sample (`source = synthetic_sample`), the only names with synthetic data.
+- Routes: `GET /fno/underlyings` (search, kind, exchange, active, paging), `GET /fno/underlyings/{key}` (lot today, per-expiry lots, expiries, strike step, spot instrument), `GET /fno/master`, `POST /fno/master/refresh` (owner). `expiries`, `continuous`, `live-expiries` and `chain/live` accept any active underlying; the as-of synthetic `chain` accepts the sample names only and says so. `/instruments` now returns `tradable` and the token, and `q` also matches the name.
+- Screens: one `UnderlyingPicker` (search, Indices and Stocks, NSE and BSE), a segment filter with Indices in the instrument picker, "not tradable" tags, and a "Contract files" card with last import, counts, digest and "Refresh now" on the Connections screen.
+
+### 6.3 Rules kept
+
+- Lot size, expiry and strike are never guessed: an unknown or inactive underlying, a name with no spot token, or a name with no listed options (no strike step) is refused. Lot-size history rules (D55, D69) are unchanged.
+- The strike step is derived: from the nearest expiry that lists three strikes, the smallest gap that most strikes in the middle half of the chain repeat, otherwise the most common gap (tie: the smaller). This matters for stocks such as INFY, whose chain has extra off-grid strikes (gaps 14 and 6 on a grid of 20).
+- Margin and the other per-name rates (`app/fno/rates.py`) keep their documented `DEFAULT` class; a new underlying falls back to it, and the rate sets (D97) can add a per-name entry.
+- The live index token comes from the underlying's spot instrument. A deployment whose underlying has no spot token is skipped by the runner's watch and reported by its own step; the others keep running.
+- The runner's own 08:45 refresh (`refresh_scrip_master`) still works and now also updates the underlyings.
+
+### 6.4 Not verified
+
+Tick size per contract; margin per name; the file's behaviour on holidays or on a day it is empty; BSE stock derivatives; the strike-step rule against the exchange's published steps for every name; the MIDCPNIFTY override; whether the S3 links stay stable (a failed download shows its reason on the screen and changes nothing).
+

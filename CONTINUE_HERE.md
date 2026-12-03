@@ -8,7 +8,8 @@ Read in this order: `AGENTS.md` → `docs/21_DEV_OPERATING_MODEL.md` (how we wor
 |---|---|
 | M1–M6: foundation, charts, indicators, replay, strategy DSL, backtest, paper trading | Done |
 | Phase 1b-a/b: futures, shorts, rollover, expiry, margin, options, Greeks, IV | Done on SYNTHETIC data |
-| Phase 1b-c: NSE bhavcopy and scrip-master importers | Built; not yet checked on a real file |
+| Phase 1b-c: NSE bhavcopy and scrip-master importers | Bhavcopy built; not yet checked on a real file. The scrip-master importer now reads the broker's real public files (D119, I-1) |
+| F&O underlyings and indices from the broker's contract files (D119, `docs/19` section 6) | Done and walked on the real files: five public files (NSE index, NSE stock and BSE index derivatives; NSE and BSE index lists) are downloaded daily from 08:30 IST (and by "refresh now" on the Connections screen, owner only); table `fno_underlyings` (migration `0024`) holds 228 underlyings (6 NSE index, 4 BSE index, 218 NSE stock) and 146 indices have broker tokens, India VIX flagged not tradable. One picker everywhere an underlying is chosen. The five old names remain only as a labelled offline sample (synthetic data). Open: the file has no tick size or margin per name (documented defaults), MIDCPNIFTY's spot index is linked by a named override, NIFTYFPI has no spot, BSE stock derivatives are not imported |
 | Phase 1b-d: live paper trading on Flattrade market data (no orders) | Built and tested on a fake feed; first real login pending (board LP-01..06) |
 | Broker framework (D90–D92): contract, registry, encrypted per-user connections, broker-neutral live stack, conformance kit | Done (backend); Connections screen is task B-20. Add a broker: `docs/24` |
 | AI framework (D94): provider contract, encrypted key, budget and call log; idea → strategy draft; explain backtest | Done (backend), tested with a fake provider; not yet run against the real Anthropic API; UI is task B-23 |

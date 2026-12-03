@@ -8,9 +8,10 @@ Only the docs-keeper (or the tool finishing a task) edits this file. History of 
 | ID | Task | Agent | Status | Commit / note |
 |---|---|---|---|---|
 | LP-01 | Real login through Connect Flattrade; note redirect parameter and message | Owner | Todo | Key approved, values in `.env` |
-| LP-02 | Download NFO scrip master; run `inspect_fno_file`; report layout | Owner | Todo | Sets `FLATTRADE_SCRIP_MASTER_URL_NFO` |
+| I-1 | All F&O underlyings and all indices from the broker's public contract files (D119): real layout, daily refresh and "refresh now", `fno_underlyings` table (migration `0024`), underlying routes, one picker, import card | data-dev | Review | Walked on the real files: 228 underlyings, 146 indices; `docs/19` section 6 |
+| LP-02 | Download NFO scrip master; run `inspect_fno_file`; report layout | data-dev | Done | Files are public links on the Pi docs page; layout fixed (`docs/20` section 2.5). `FLATTRADE_SCRIP_MASTER_URL_NFO` is no longer needed by the daily job |
 | LP-03 | Diagnostics call: body encoding, timestamp time zone, history depth | Owner | Todo | docs/20 §7 step 3 |
-| LP-04 | Fix `layouts.py` and `app/live/clock.py` from LP-02/LP-03 results; tests | data-dev | Todo | Blocked by LP-02, LP-03 |
+| LP-04 | Fix `layouts.py` and `app/live/clock.py` from LP-02/LP-03 results; tests | data-dev | Doing | `layouts.py` (file part) done in I-1; `app/live/clock.py` still waits for LP-03 |
 | LP-05 | First market-hours run: NIFTY future + NIFTY ATM CE, 30 min | Owner + qa-reviewer | Todo | Blocked by LP-04 |
 | LP-00 | Enter the NSE holiday list (System → market calendar, or `PUT /market/holidays`) from the exchange's published list | Owner | Todo | Until then every weekday counts as a trading day (D102) |
 | LP-06 | Phase 1b-d close-out and tag | docs-keeper | Todo | Blocked by LP-05 |
