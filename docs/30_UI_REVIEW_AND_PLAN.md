@@ -1,6 +1,6 @@
 # 30 - UI review and fix plan
 
-Status: proposal, 2026-12-05. Nothing in this document is built yet.
+Status: structure proposed 2026-12-05; look and palette (section 3.6) approved by the owner 2026-12-06. Nothing in this document is built yet.
 
 How this review was done: by reading the frontend code at commit `45490b2` (navigation, shell,
 every screen's layout, the stylesheet). The app was **not** opened in a browser for this review,
@@ -181,7 +181,55 @@ current market with a clear "on" state, approvals bell, clock (IST, with UTC on 
 - The MT5 style rules are replaced by the shared layout classes; market-specific rules remain only
   where something really is specific.
 
-### 3.6 Forms
+### 3.6 Visual direction (added 2026-12-06)
+
+A design canvas with two screens (Home and Chart workspace) shows this direction:
+https://claude.ai/artifact/MjRmCk6ZuzVGtWhiKrFUfm. It is the owner's reference for look and feel;
+it is a picture, not code to copy. If the owner approves it, it replaces the "Midnight" token values
+in `docs/25` section 4 and changes 3.1 as noted below.
+
+- **Font:** Urbanist (open licence) for all text, weight 500 for body and 600 for titles, with
+  slightly tight letter spacing on large titles and numbers. JetBrains Mono with tabular figures
+  for every price, size and amount.
+- **Navigation moves to the top:** the market switch and the seven menu items become one row of
+  pills under the header instead of a sidebar, so the content gets the full width. On a phone the
+  pills wrap or scroll. This replaces the sidebar described in 3.1; the items are the same.
+- **Home screen:** a new first screen per market with one sentence that says what is running and
+  what is waiting, four number tiles, the account equity curve, the approvals waiting for the
+  owner, the automation list and the watch list.
+- **No blue.** The owner does not want blue anywhere: not as an accent, a link colour, a focus ring,
+  a chart line or a tinted background. The palette is neutral with three meaning colours.
+- **Colour grading (final values, dark theme).** Every text pair below was measured; all pass the
+  4.5:1 contrast rule with room to spare.
+
+  | Token | Value | Used for |
+  |---|---|---|
+  | `--bg` | `#0c0c0d` | Page |
+  | `--chart` | `#101011` | Chart background |
+  | `--surface` | `#151516` | Cards (24 px corners, hairline border, soft shadow) |
+  | `--well` | `#1e1e20` | Inner rows, inputs, the dock (14 to 18 px corners) |
+  | `--raised` | `#29292c` | A highlighted tile |
+  | `--line` / `--line-strong` | white at 8% / 15% | Borders and dividers |
+  | `--text` | `#f3f3f1` | Text (17.6:1 on the page, 16.4:1 on a card) |
+  | `--muted` | `#a6a6ab` | Labels and secondary text (7.5:1 on a card) |
+  | `--ink` / `--on-ink` | `#f3f3f1` / `#0c0c0d` | The selected pill and the one main action on a screen |
+  | `--up` | `#4fd1a1` | Up, buy, connected, approve (9.5:1 on a card); text on a green fill is `#06231a` |
+  | `--down` | `#ff8a7a` | Down, sell, kill switch, errors (8.0:1) |
+  | `--wait` | `#e8b954` | Demo, approval, waiting, warnings (10.0:1) |
+  | tints | the meaning colour at 13% | Chip backgrounds behind text of the same colour |
+
+  Links are the text colour, underlined. The focus ring is the text colour. The equity line and
+  indicator lines are neutral; only up, down and waiting carry colour, and never for decoration.
+  Up and down also differ in lightness and always come with a sign or a word, so they do not rely
+  on hue alone.
+- **Motion:** 180 to 200 ms ease on hover, selection and tab changes only. No motion on prices.
+  Respect the reduced-motion setting.
+- **Floating dock:** search, new order and settings in a small pill at the bottom of long screens.
+- **Size and spacing:** body 14 px, labels 12.5 px, card titles 17 px, page title 34 px, large
+  numbers 30 to 34 px. This supersedes the five sizes in 3.5; the rule of a small fixed scale stays.
+- A light theme uses the same structure with a warm off-white page; not in the first pass.
+
+### 3.7 Forms
 
 - Long forms (new bot, new signal deployment, strategy) become steps with a summary at the end.
 - The order ticket shows only what the chosen order type needs; advanced fields are collapsed.
@@ -200,6 +248,12 @@ Each task is one Copilot prompt. Screens keep working after every task.
 | UX-3 | Messages: the one-banner rule, panel-level errors, toasts, hints into tooltips. | Touches every screen, so it follows the layout work. |
 | UX-4 | Tokens and density: remove hard-coded colours, the type and spacing scales, three breakpoints, delete unused rules. | Safe once layouts are stable. |
 | UX-5 | Forms: step-by-step create flows, slimmer order ticket, table column chooser. | Last, on top of the settled layout. |
+
+**Owner approved the look in section 3.6 on 2026-12-06 (palette final, no blue).** That changes the
+order slightly: UX-1 now also applies the font and the colour tokens, and builds the top pill
+navigation instead of a sidebar, so every later task lands in the approved look. The Home screen is
+its own task, UX-1b, after UX-1 (it needs a small summary route). UX-4 shrinks to removing what is
+left of the old sizes, spacing and breakpoints.
 
 T-1 (Telegram signals) can run after UX-1, so its screens land in Automation > Signals instead of
 a new menu item.
