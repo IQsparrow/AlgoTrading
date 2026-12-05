@@ -56,6 +56,7 @@ export function OptionChain({ onUseInStrategy }: { onUseInStrategy?: (right: "CE
   const [empty, setEmpty] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
+  const [strikesEachSide, setStrikesEachSide] = useState(10);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,7 +99,9 @@ export function OptionChain({ onUseInStrategy }: { onUseInStrategy?: (right: "CE
     let cancelled = false;
     const fetchChain = () => {
       const request =
-        mode === "live" ? getLiveChain(underlying, expiry) : getSyntheticChain(underlying, expiry, asOf);
+        mode === "live"
+          ? getLiveChain(underlying, expiry, strikesEachSide)
+          : getSyntheticChain(underlying, expiry, asOf);
       request
         .then((data) => {
           if (!cancelled) {
@@ -122,7 +125,7 @@ export function OptionChain({ onUseInStrategy }: { onUseInStrategy?: (right: "CE
         window.clearInterval(timer);
       }
     };
-  }, [underlying, mode, expiry, asOf, expiryFor, key, reload]);
+  }, [underlying, mode, expiry, asOf, expiryFor, key, reload, strikesEachSide]);
 
   const rows = useMemo(
     () => (chain === null ? [] : groupByStrike(chain.rows, chain.atm_strike)),
@@ -173,6 +176,14 @@ export function OptionChain({ onUseInStrategy }: { onUseInStrategy?: (right: "CE
             }} />
         )}
         {mode === "asof" && <FormField label="As of" type="date" value={asOf} max={expiry || undefined} onValueChange={setAsOf} />}
+        {mode === "live" && (
+          <FormField
+            label="Strikes each side"
+            type="number"
+            value={String(strikesEachSide)}
+            onValueChange={(value) => setStrikesEachSide(Math.max(1, Math.min(40, Number(value) || 10)))}
+          />
+        )}
       </div>
 
       {error !== null && <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => setReload((n) => n + 1) }} />}

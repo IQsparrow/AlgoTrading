@@ -85,7 +85,7 @@ export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
       if (!active) return;
       setAccounts(nextAccounts); setInstruments(nextInstruments);
       setAccountId((current) => current || nextAccounts[0]?.id || "");
-      setInstrument((current) => current ?? nextInstruments.find((item) => item.symbol === "NIFTY 50") ?? nextInstruments[0] ?? null);
+      setInstrument((current) => current ?? nextInstruments.find((item) => item.symbol.toUpperCase() === "NIFTY 50") ?? nextInstruments[0] ?? null);
       const options = groups.flatMap((group) => group.versions.map((version) => ({ id: version.id, label: `${group.strategy.name} v${version.version_int}`, backtestOnly: backtestOnlyFeatures(version.dsl_json).length > 0 })));
       setVersions(options); setDepVersionId((current) => current || options.find((o) => !o.backtestOnly)?.id || "");
     }).catch((error: unknown) => { if (active) setLoadError(errorMessage(error)); })

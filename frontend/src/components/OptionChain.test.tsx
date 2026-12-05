@@ -13,13 +13,13 @@ const row = (strike: string, right: "CE" | "PE"): ChainRow => ({
   delta: right === "CE" ? "0.5123" : "-0.4877", gamma: "0.000123", theta: "-3.2", vega: "11.1",
 });
 const chain: ChainData = {
-  underlying: "NIFTY", expiry: "2026-12-03", as_of: "2026-11-27", spot: "24012.50", strike_step: "100", atm_strike: "24000",
+  underlying: "NIFTY", expiry: "2099-12-03", as_of: "2099-11-27", spot: "24012.50", strike_step: "100", atm_strike: "24000",
   data_source: "synthetic", iv_source: "assumed", rates_status: "RATES_TO_REVIEW", caveat: "Placeholder volatility.",
   rows: ["23900", "24000", "24100"].flatMap((s) => [row(s, "CE"), row(s, "PE")]),
 };
 
 beforeEach(() => {
-  vi.mocked(fno.listSyntheticExpiries).mockResolvedValue({ underlying: "NIFTY", expiries: ["2026-12-03", "2026-12-10"] });
+  vi.mocked(fno.listSyntheticExpiries).mockResolvedValue({ underlying: "NIFTY", expiries: ["2099-12-03", "2099-12-10"] });
   vi.mocked(fno.getSyntheticChain).mockResolvedValue(chain);
 });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
@@ -51,7 +51,7 @@ describe("Option chain", () => {
     render(<OptionChain onUseInStrategy={onUse} />);
     fireEvent.click(await screen.findByRole("button", { name: "Strike 24,000 details" }));
     const drawer = await screen.findByRole("dialog");
-    expect(within(drawer).getByText("NIFTY 2026-12-03 24,000")).toBeTruthy();
+    expect(within(drawer).getByText("NIFTY 2099-12-03 24,000")).toBeTruthy();
     const call = within(drawer).getByLabelText("CE detail");
     expect(within(call).getByText("0.5123")).toBeTruthy();
     expect(within(call).getByText("0.000123")).toBeTruthy();
@@ -86,7 +86,7 @@ describe("Option chain", () => {
     await screen.findByLabelText("Chain labels");
     fireEvent.focus(screen.getByRole("combobox", { name: "Underlying" }));
     fireEvent.click(await screen.findByRole("option", { name: /FINNIFTY/ }));
-    await waitFor(() => expect(fno.getLiveChain).toHaveBeenCalledWith("FINNIFTY", "2026-12-29"));
+    await waitFor(() => expect(fno.getLiveChain).toHaveBeenCalledWith("FINNIFTY", "2026-12-29", 10));
     expect(fno.listLiveExpiries).toHaveBeenCalledWith("FINNIFTY");
     expect(screen.getByRole("tab", { name: /As-of snapshot/ }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByRole("tab", { name: /Live/ }).getAttribute("aria-selected")).toBe("true");
@@ -107,7 +107,7 @@ describe("Option chain", () => {
 
   it("polls live mode every 3 s and never the as-of snapshot", async () => {
     const spy = vi.spyOn(window, "setInterval");
-    vi.mocked(fno.listLiveExpiries).mockResolvedValue({ underlying: "NIFTY", expiries: ["2026-12-03"] });
+    vi.mocked(fno.listLiveExpiries).mockResolvedValue({ underlying: "NIFTY", expiries: ["2099-12-03"] });
     vi.mocked(fno.getLiveChain).mockResolvedValue({ ...chain, data_source: "flattrade_live", iv_source: "market" });
     render(<OptionChain />);
     await screen.findByLabelText("Chain labels");

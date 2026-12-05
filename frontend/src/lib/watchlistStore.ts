@@ -163,6 +163,24 @@ export function moveItem(state: WatchlistState, listId: string, instrumentId: st
 /** First-use content: marks the default list filled and puts the given instruments in it, once. */
 export function seedState(state: WatchlistState, items: Instrument[]): WatchlistState {
   if (state.seeded) return state;
-  const clean = items.filter((i) => !isForex(i)).slice(0, 5);
-  return { ...mapList(state, state.activeId, (l) => (l.items.length === 0 ? { ...l, items: clean } : l)), seeded: true };
+  const fixed = [
+    ["NIFTY 50"],
+    ["NIFTY BANK", "BANKNIFTY"],
+    ["NIFTY FIN SERVICE", "FINNIFTY"],
+    ["NIFTY MID SELECT", "MIDCPNIFTY"],
+    ["SENSEX"],
+    ["INDIA VIX", "INDIAVIX"],
+  ];
+  const clean = fixed
+    .map((names) =>
+      items.find((i) =>
+        names.some((name) => i.symbol.toUpperCase() === name),
+      ),
+    )
+    .filter((i): i is Instrument => i !== undefined && !isForex(i));
+  const namedSeed = clean.length > 0;
+  const chosen = namedSeed
+    ? clean.slice(0, 6)
+    : items.filter((i) => !isForex(i)).slice(0, 5);
+  return { ...mapList(state, state.activeId, (l) => (l.items.length === 0 ? { ...l, items: chosen } : l)), seeded: true };
 }

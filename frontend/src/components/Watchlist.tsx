@@ -91,7 +91,7 @@ export function Watchlist({ selectedId, onSelect, focusSearchSignal = 0 }: Props
     }
   }
 
-  // Initial selection: NIFTY 50 when present, otherwise the first index.
+  // Initial selection: exact NIFTY 50 lookup, never a result-position guess.
   useEffect(() => {
     if (selectedId) {
       return;

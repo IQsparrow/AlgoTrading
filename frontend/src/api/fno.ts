@@ -168,7 +168,15 @@ export function getSyntheticChain(
   return apiRequest<OptionChain>(`${BASE}/chain?${query.toString()}`);
 }
 
-export function getLiveChain(underlying: string, expiry: string): Promise<OptionChain> {
-  const query = new URLSearchParams({ underlying, expiry });
+export function getLiveChain(
+  underlying: string,
+  expiry: string,
+  strikesEachSide = 10,
+): Promise<OptionChain> {
+  const query = new URLSearchParams({
+    underlying,
+    expiry,
+    strikes_each_side: String(strikesEachSide),
+  });
   return apiRequest<OptionChain>(`${BASE}/chain/live?${query.toString()}`);
 }
