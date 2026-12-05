@@ -9,6 +9,7 @@ Only the docs-keeper (or the tool finishing a task) edits this file. History of 
 |---|---|---|---|---|
 | LP-01 | Real login through Connect Flattrade; note redirect parameter and message | Owner | Todo | Key approved, values in `.env` |
 | I-1 | All F&O underlyings and all indices from the broker's public contract files (D119): real layout, daily refresh and "refresh now", `fno_underlyings` table (migration `0024`), underlying routes, one picker, import card | data-dev | Review | Walked on the real files: 228 underlyings, 146 indices; `docs/19` section 6 |
+| I-2 | F&O review fixes, live data feed, live quotes and option chains, history paging, daily login reminder | data-dev | In progress | Backend switches default off: `LIVE_FEED_ENABLED=false`, `LOGIN_REMINDER_ENABLED=false`. Live session walk blocked until the owner adds/logs in to Flattrade; the page is open on the Connections screen |
 | LP-02 | Download NFO scrip master; run `inspect_fno_file`; report layout | data-dev | Done | Files are public links on the Pi docs page; layout fixed (`docs/20` section 2.5). `FLATTRADE_SCRIP_MASTER_URL_NFO` is no longer needed by the daily job |
 | LP-03 | Diagnostics call: body encoding, timestamp time zone, history depth | Owner | Todo | docs/20 §7 step 3 |
 | LP-04 | Fix `layouts.py` and `app/live/clock.py` from LP-02/LP-03 results; tests | data-dev | Doing | `layouts.py` (file part) done in I-1; `app/live/clock.py` still waits for LP-03 |

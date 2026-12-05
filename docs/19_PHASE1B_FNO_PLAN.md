@@ -152,3 +152,22 @@ Other facts found on the real files (downloaded 2026-12-04): all rows parse, no 
 
 Tick size per contract; margin per name; the file's behaviour on holidays or on a day it is empty; BSE stock derivatives; the strike-step rule against the exchange's published steps for every name; the MIDCPNIFTY override; whether the S3 links stay stable (a failed download shows its reason on the screen and changes nothing).
 
+## 7. I-2 — review fixes and live data
+
+- Real data wins. `source=scrip_master` makes every route and run use the listed contracts and lot
+  history. `source=synthetic_sample` is used only for an explicitly sample/synthetic run and stays
+  labelled in the result. A real run never falls back to a placeholder lot.
+- The watchlist's first-use seed is a fixed named list (NIFTY 50, NIFTY BANK, NIFTY FIN SERVICE,
+  NIFTY MID SELECT, SENSEX and INDIA VIX), matched exactly and retaining only names that exist.
+  PaperPanel and initial chart selection look up NIFTY 50 exactly.
+- Contract-file downloads use HTTPS for every redirect and leave the stored data untouched on
+  failure. The 08:30 run that is unchanged is retried once at 09:05 IST on a trading day.
+- The live feed switch and login-reminder settings are documented and default false. They do not
+  place, modify or cancel an order.
+- Live quotes use each instrument's own token/exchange, not a name table. The subscription manager
+  is reference-counted and LRU-capped.
+- Live option chains use the contracts and expiries from the file. The chain width is configurable
+  from 1 to 40 strikes on each side. Missing quote fields stay empty.
+- History is on demand, paged, UTC and closed-bar-only. TPSeries supplies intraday ranges and
+  EODChartData supplies 1d; stored rows are unique on instrument/timeframe/bar-open.
+

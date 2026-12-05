@@ -361,3 +361,48 @@ Walk limits: fake ticks only; the walk strategies have no signal exit, so positi
 **Verification at `0999c5b`:** backend `ruff check .` rc 0; `pytest -q` with Postgres tests on a fresh database: 491 passed, 0 skipped; `alembic check` clean (the new state fields are stored in the existing JSON column). Frontend `npm run lint` rc 0; `npm run test` 97 passed; `npm run build` rc 0; `npm audit --omit=dev` 0.
 
 **Not done:** a fresh fake-tick browser walk of the new forced-exit timing and gap events. Tests cover them; the walk was not rerun.
+
+## 14. I-2 — live feed, quotes, option chains and history (D120)
+
+**Data-only feed switch.** `LIVE_FEED_ENABLED=false` is the default. It starts only the existing
+broker-neutral `LiveFeed` and quote book; it cannot start `LiveRunner` and has no order methods.
+`LIVE_RUNNER_ENABLED` also stays false.
+
+**Session state.** `/broker/live/status` reports `connected`, issued and expiry UTC times, and never
+the token. The Connections screen and top bar show not connected, connected or stale. A page is not
+logged in until the owner has completed the browser login.
+
+**Login on a phone.** The app must be on an HTTPS address, for example a TLS reverse proxy, and
+that exact public address must be the redirect URL registered in the Flattrade API key. Options:
+(1) same VPS/Caddy/Tailscale HTTPS, low setup, but the public link can be exposed if the router
+proxy is not restricted; (2) an HTTPS tunnel, convenient for a phone but temporary and less private;
+(3) a VPN only and a private HTTPS host, safest but the owner must keep the VPN connected. The app
+must not handle or store the Flattrade password or one-time code. The owner completes login on the
+Flattrade page and the app exchanges only the short-lived redirect code.
+
+**Phone login reminder.** `LOGIN_REMINDER_ENABLED=false` in code and `.env.example` by default.
+The reminder setting can be turned on in `.env` by the owner. Slots are 08:45, 09:10 and 09:30 IST,
+fixed text is used, and Telegram is already available for alerts. No secret or redirect query is
+included. `PUBLIC_APP_URL` is optional and only controls the login link. The owner confirmed
+`LOGIN_REMINDER_ENABLED=true` in the I-2 request, but no `.env` value was read or changed in this
+run; the setting remains off until the owner adds it to `.env`.
+
+**Live quotes.** The instrument table is authoritative: `exchange`, `instrument_token`, segment and
+symbol decide the feed key. No name or token is hard-coded. A quote has Decimal LTP/bid/ask/volume,
+open interest when sent, UTC feed/received times and a stale flag. A shared reference-counted LRU
+subscription manager drops the least recently viewed key at `LIVE_MAX_SUBSCRIPTIONS`.
+
+**Option chains.** `/fno/live-expiries` comes from listed `OPT` contracts. `/fno/chain/live` uses
+those strikes for the selected expiry, nearest-to-live-spot ATM, and `strikes_each_side` 1–40
+(default 10). It never constructs strikes from the step. A missing leg quote stays empty. The
+response includes put/call ratio, max pain and futures price when the live quote is available.
+
+**History.** `/candles/history` returns stored bars and, if a session is logged in, fetches an older
+range with TPSeries (1m/5m/15m/1h) or EODChartData (1d). A forming intraday bar is not stored.
+Bars are idempotent on `(instrument_id, timeframe, ts_utc)`. Real and synthetic series keep separate
+instrument sources and are never mixed.
+
+**Not verified in this run.** No Flattrade broker connection or session was available. Real
+subscription cap, quote-call limit, exchange feed fields, 5-minute bars and historical depth remain
+unmeasured; the market was closed (NSE status showed closed for the weekend). No browser walk,
+real login or live quote call was performed.
