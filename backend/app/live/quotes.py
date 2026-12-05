@@ -42,6 +42,7 @@ class Quote:
     bid_qty: Decimal | None = None
     ask_qty: Decimal | None = None
     volume: Decimal | None = None
+    open_interest: Decimal | None = None
     exchange_ts: datetime | None = None
 
 
@@ -64,6 +65,8 @@ class QuoteBook:
         for field_name, attr in QTY_FIELDS.items():
             if field_name in data:
                 setattr(quote, attr, _number(data[field_name]))
+        if "oi" in data:
+            quote.open_interest = _number(data["oi"])
         if "ft" in data:
             try:
                 quote.exchange_ts = flattrade_to_utc(data["ft"])

@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     spread_min_ticks: int = 2
     entry_cutoff_ist: str = "15:00"  # D84
     live_runner_enabled: bool = False  # D80
+    live_feed_enabled: bool = False  # I-2: market data only; never starts the live runner
+    login_reminder_enabled: bool = False
+    login_reminder_at_ist: str = "08:45"
+    public_app_url: str = ""
     mt5_orders_enabled: bool = False  # D115: the server switch for MT5 orders (demo accounts only)
     mt5_bots_enabled: bool = False  # D116: the server switch for MT5 bots; orders must be on too
 

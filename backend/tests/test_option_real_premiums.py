@@ -112,7 +112,7 @@ def world(db: Session, user: User, monkeypatch):
                 expiry_date=EXPIRY,
                 strike=STRIKE,
                 option_type="CE",
-                lot_size=75,
+                lot_size=50,
                 data_source=SCRIP_MASTER_SOURCE,
             ),
             Strategy(id="strat-1", user_id=user.id, name="atm ce"),
@@ -243,22 +243,19 @@ def test_model_runs_keep_the_hash_they_had_before(
     report = _report(client, auth_headers, run["id"])
     assert "premium_source" not in report["data_snapshot"], "the hashed report is unchanged"
 
-    live = _run(client, auth_headers).json()
-    assert live["result_sha256"] == MODEL_HASH_LIVE_INDEX
-    assert live["premium_source"]["source"] == "MODEL"
-    assert "NIFTY-LIVE has no stored 15m candles" in live["premium_source"]["reason"]
+    live = _run(client, auth_headers)
+    assert live.status_code == 422, live.text
+    assert "no real premiums" in live.json()["error"]["message"]
 
 
-def test_missing_real_premiums_keep_the_model_for_the_whole_run_and_say_so(
+def test_missing_real_premiums_refuse_the_real_run_instead_of_falling_back(
     client: TestClient, auth_headers, db: Session, world
 ):
-    """Real index candles alone are not enough. The whole run stays on the model and the synthetic
-    underlying, exactly as before: the stored index candles are not read."""
+    """Real index candles alone are not enough. A real run is refused, never synthetic."""
     _add_index_candles(db, "inst-live")
-    run = _run(client, auth_headers).json()
-    assert run["premium_source"]["source"] == "MODEL"
-    assert "no real NIFTY option contract has stored 15m candles" in run["premium_source"]["reason"]
-    assert run["result_sha256"] == MODEL_HASH_LIVE_INDEX
+    run = _run(client, auth_headers)
+    assert run.status_code == 422, run.text
+    assert "no real premiums" in run.json()["error"]["message"]
 
     # Premiums for the other right do not count for a call strategy.
     db.add(
@@ -276,9 +273,9 @@ def test_missing_real_premiums_keep_the_model_for_the_whole_run_and_say_so(
     )
     db.commit()
     _add_premium_candles(db, "inst-put")
-    run = _run(client, auth_headers).json()
-    assert run["premium_source"]["source"] == "MODEL"
-    assert run["result_sha256"] == MODEL_HASH_LIVE_INDEX
+    run = _run(client, auth_headers)
+    assert run.status_code == 422, run.text
+    assert "no real premiums" in run.json()["error"]["message"]
 
 
 def test_an_entry_without_a_real_premium_is_skipped_not_priced_by_the_model(
@@ -339,9 +336,8 @@ def test_a_real_option_contract_backtests_on_its_own_candles(
     _add_premium_candles(db, "inst-call")
 
     no_index = _run(client, auth_headers, "inst-call", version_id="ver-pinned")
-    assert no_index.status_code == 200, no_index.text
-    assert no_index.json()["premium_source"]["source"] == "MODEL"
-    assert "NIFTY-LIVE has no stored 15m candles" in no_index.json()["premium_source"]["reason"]
+    assert no_index.status_code == 422, no_index.text
+    assert "no real premiums" in no_index.json()["error"]["message"]
 
     _add_index_candles(db, "inst-live")
     real = _run(client, auth_headers, "inst-call", version_id="ver-pinned")
@@ -349,7 +345,6 @@ def test_a_real_option_contract_backtests_on_its_own_candles(
     assert real.json()["premium_source"]["source"] == "REAL"
     report = _report(client, auth_headers, real.json()["id"])
     assert Decimal(report["trades"][0]["entry_price"]) == Decimal("121.10")
-    assert real.json()["result_sha256"] != no_index.json()["result_sha256"]
 
 
 def test_a_sweep_uses_one_premium_source_on_both_sides_of_the_split(
@@ -364,9 +359,7 @@ def test_a_sweep_uses_one_premium_source_on_both_sides_of_the_split(
     }
     mixed = client.post(SWEEPS, json=body, headers=auth_headers)
     assert mixed.status_code == 422, mixed.text
-    assert "different premium sources" in mixed.json()["error"]["message"]
-    assert mixed.json()["error"]["details"]["in_sample"]["source"] == "MODEL"
-    assert mixed.json()["error"]["details"]["out_of_sample"]["source"] == "REAL"
+    assert "no real premiums" in mixed.json()["error"]["message"]
 
     _add_premium_candles(db, "inst-call", skip=tuple(range(50, 100)))  # now the first two days too
     real = client.post(SWEEPS, json=body, headers=auth_headers)

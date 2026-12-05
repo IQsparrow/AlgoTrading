@@ -271,7 +271,7 @@ def add_contract(db: Session, contract_id: str, right: str, strike: int) -> None
             expiry_date=EXPIRY,
             strike=Decimal(strike),
             option_type=right,
-            lot_size=75,
+            lot_size=50,
             data_source=SCRIP_MASTER_SOURCE,
         )
     )
@@ -340,27 +340,15 @@ def test_real_premiums_are_used_only_when_every_leg_has_real_candles(
     assert again.json()["result_sha256"] == run.json()["result_sha256"]
 
 
-def test_one_leg_without_real_candles_keeps_the_model_for_every_leg_and_says_so(
+def test_one_leg_without_real_candles_refuses_the_real_run(
     client: TestClient, auth_headers, db: Session, real_world, monkeypatch
 ):
-    import app.live.premium as live_premium
-
     add_premiums(db, "inst-c24000", 120)
     doc = held_to_exit([leg("BUY", "CE", "ATM"), leg("BUY", "PE", "ATM")])  # no real put exists
     store(db, "ver-mixed", doc)
-    monkeypatch.setattr(
-        live_premium.LiveOptionPricer,
-        "_bar",
-        lambda *a, **k: pytest.fail("a real candle priced a leg of a model run"),
-    )
     run = client.post(BACKTESTS, json=body("ver-mixed", "inst-live"), headers=auth_headers)
-    assert run.status_code == 200, run.text
-    source = run.json()["premium_source"]
-    assert source["source"] == "MODEL"
-    assert "never priced from different sources" in source["reason"]
-    report = report_of(client, auth_headers, run.json()["id"])
-    assert "premium_source" not in report["data_snapshot"]
-    assert all("-OPT-CE-" in t["legs"][0]["symbol"] for t in report["trades"])  # model symbols
+    assert run.status_code == 422, run.text
+    assert "no real premiums for every leg" in run.json()["error"]["message"]
 
 
 def test_a_real_entry_missing_one_leg_is_skipped_whole_and_a_hole_while_held_refuses_the_run(

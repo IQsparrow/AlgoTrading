@@ -144,14 +144,42 @@ def underlying_strike_step(db: Session, key: str) -> Decimal | None:
     return strike_step(key) if row.sample else None
 
 
-def config_lot_size(db: Session, key: str, *, fallback: int | None = None) -> int:
-    """The lot size a run's config carries. The sample names keep their placeholder; any other
-    underlying uses the listed contract's own lot (`fallback`, or the nearest listed contract's),
-    and without one the run is refused. Per-leg lots still come from the lot history."""
+def config_lot_size(
+    db: Session,
+    key: str,
+    *,
+    data_source: str = "real",
+    fallback: int | None = None,
+) -> int:
+    """Lot size for a run. `data_source="synthetic"` may use placeholders only for an explicit
+    offline-sample run. Every real (scrip-master) run uses listed contracts and history, never a
+    placeholder. Per-leg lot history is still authoritative."""
     from app.fno.rates import configured_lot_size
 
-    if is_sample(db, key):
+    row = get_underlying(db, key)
+    real = data_source != "synthetic" and (
+        row is not None and row.source == SOURCE_FILE
+    )
+    if data_source == "synthetic":
+        require_sample_for_synthetic(db, key)
         return configured_lot_size(key)
+    if real:
+        if fallback is not None and fallback > 0:
+            return fallback
+        nearest = db.scalar(
+            select(Instrument.lot_size)
+            .where(
+                Instrument.underlying_symbol == key,
+                Instrument.segment.in_(("FUT", "OPT")),
+                Instrument.data_source == SOURCE_FILE,
+                Instrument.active.is_(True),
+                Instrument.lot_size > 0,
+            )
+            .order_by(Instrument.expiry_date, Instrument.segment)
+            .limit(1)
+        )
+        if nearest:
+            return int(nearest)
     if fallback is not None and fallback > 0:
         return fallback
     nearest = db.scalar(

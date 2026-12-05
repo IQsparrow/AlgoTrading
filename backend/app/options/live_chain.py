@@ -21,6 +21,7 @@ from app.fno.rates import dividend_yield, rate, risk_free_rate
 from app.fno.real_contracts import REAL_LIVE_SOURCE, SCRIP_MASTER_SOURCE
 from app.fno.underlyings import require_strike_step
 from app.live.fills import FillQuote, option_fill_price
+from app.live.master import nse_venue
 from app.live.quotes import QuoteRules
 from app.options.pricer import year_fraction
 from app.options.pricing import Greeks, Right, greeks, implied_vol
@@ -75,6 +76,9 @@ class LiveChain:
     strike_step: Decimal
     atm: Decimal
     rows: list[LiveChainRow]
+    put_call_ratio: Decimal | None = None
+    max_pain: Decimal | None = None
+    futures_price: Decimal | None = None
 
 
 def live_expiries(db: Session, underlying: str, today: date) -> list[date]:
@@ -156,9 +160,7 @@ def _row(
     snapshot = _latest_quote(db, contract.id, now)
     quote_at = None if snapshot is None else snapshot.quote_at_utc
     fill_quote = (
-        None
-        if snapshot is None
-        else FillQuote(snapshot.bid, snapshot.ask, snapshot.quote_at_utc)
+        None if snapshot is None else FillQuote(snapshot.bid, snapshot.ask, snapshot.quote_at_utc)
     )
     _, reason = option_fill_price(fill_quote, "BUY", now, rules, contract.tick_size)
     usable = reason is None and snapshot is not None
@@ -187,7 +189,12 @@ def _row(
 
 
 def build_live_chain(
-    db: Session, underlying: str, expiry: date, now: datetime, rules: QuoteRules
+    db: Session,
+    underlying: str,
+    expiry: date,
+    now: datetime,
+    rules: QuoteRules,
+    strikes_each_side: int = 10,
 ) -> LiveChain | None:
     """The chain for one expiry from stored real data, or None while there is no live spot."""
     spot_row = _latest_spot(db, underlying, now)
@@ -196,7 +203,8 @@ def build_live_chain(
     spot, spot_at = spot_row
     step = require_strike_step(db, underlying)
     atm = atm_strike(spot, step)
-    reach = step * rate("chain_wings")
+    low = atm - step * strikes_each_side
+    high = atm + step * strikes_each_side
     contracts = db.scalars(
         select(Instrument)
         .where(
@@ -212,8 +220,59 @@ def build_live_chain(
     ).all()
     rows: list[LiveChainRow] = []
     for contract in contracts:
-        if contract.strike is None or abs(contract.strike - atm) > reach:
+        if contract.strike is None or contract.strike < low or contract.strike > high:
             continue
         right: Right = "CE" if contract.option_type == "CE" else "PE"
         rows.append(_row(db, contract, right, spot, expiry, now, rules))
-    return LiveChain(underlying, expiry, spot, spot_at, step, atm, rows)
+    call_oi = sum(
+        ((row.oi or Decimal("0")) for row in rows if row.right == "CE"),
+        Decimal("0"),
+    )
+    put_oi = sum(
+        ((row.oi or Decimal("0")) for row in rows if row.right == "PE"),
+        Decimal("0"),
+    )
+    put_call_ratio = put_oi / call_oi if call_oi > 0 else None
+    strike_to_pain: dict[Decimal, Decimal] = {}
+    strikes = sorted({row.strike for row in rows})
+    for test in strikes:
+        pain = Decimal("0")
+        for row in rows:
+            if row.oi is None:
+                continue
+            if row.right == "CE" and test > row.strike:
+                pain += (test - row.strike) * row.oi
+            elif row.right == "PE" and test < row.strike:
+                pain += (row.strike - test) * row.oi
+        strike_to_pain[test] = pain
+    max_pain = min(strike_to_pain, key=strike_to_pain.__getitem__) if strike_to_pain else None
+    future = db.scalar(
+        select(Instrument)
+        .where(
+            Instrument.underlying_symbol == underlying,
+            Instrument.segment == "FUT",
+            Instrument.data_source == SCRIP_MASTER_SOURCE,
+            Instrument.active.is_(True),
+            Instrument.expiry_date == expiry,
+        )
+        .limit(1)
+    )
+    futures_price = None
+    if future is not None:
+        from app.live.runtime import get_runtime
+
+        exchange = nse_venue(future)
+        quote = get_runtime().quotes.get(exchange, future.instrument_token or "")
+        futures_price = None if quote is None else quote.ltp
+    return LiveChain(
+        underlying,
+        expiry,
+        spot,
+        spot_at,
+        step,
+        atm,
+        rows,
+        put_call_ratio=put_call_ratio,
+        max_pain=max_pain,
+        futures_price=futures_price,
+    )

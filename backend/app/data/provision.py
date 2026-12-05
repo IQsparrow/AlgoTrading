@@ -17,7 +17,7 @@ from app.data.synthetic import SyntheticAdapter
 from app.data.timeframes import INTERVAL_SECONDS, Timeframe
 from app.db.models import Candle, Instrument
 from app.fno.feed import FutureSyntheticAdapter
-from app.fno.real_contracts import REAL_LIVE_SOURCE, is_real_fno
+from app.fno.real_contracts import REAL_LIVE_SOURCE, SCRIP_MASTER_SOURCE, is_real_fno
 from app.fno.synthetic import ContractSpec
 from app.fx.data import FxSyntheticAdapter
 from app.fx.pairs import is_fx
@@ -74,7 +74,7 @@ def ensure_market_data(db: Session, instrument: Instrument, now: datetime) -> bo
     # (D63, D82, D113).
     if (
         is_real_fno(instrument)
-        or instrument.data_source in (REAL_LIVE_SOURCE, MT5_SOURCE)
+        or instrument.data_source in (SCRIP_MASTER_SOURCE, REAL_LIVE_SOURCE, MT5_SOURCE)
         or has_candles(db, instrument.id)
     ):
         return False

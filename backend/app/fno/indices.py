@@ -85,7 +85,7 @@ def import_index_list(
                 segment="IDX",
                 name=item.name[:120],
                 lot_size=1,
-                data_source="",
+                data_source="scrip_master",
                 active=True,
             )
             db.add(found)
@@ -98,13 +98,14 @@ def import_index_list(
         found.instrument_token = item.token
         found.name = item.name[:120]
         found.underlying_symbol = item.symbol.upper()
+        found.data_source = "scrip_master"
         found.tradable = tradable
         found.active = True
     for instrument in held.values():
         if (
             instrument.id not in matched
             and instrument.instrument_token
-            and instrument.data_source == ""
+            and instrument.data_source in ("", "scrip_master")
             and instrument.active
         ):
             instrument.active = False
@@ -132,13 +133,14 @@ def import_index_list(
                         name=listed.symbol,
                         lot_size=1,
                         instrument_token=listed.token,
-                        data_source="",
+                        data_source="scrip_master",
                         active=True,
                     )
                 )
                 report.equities_created += 1
             elif equity.instrument_token != listed.token:
                 equity.instrument_token = listed.token
+                equity.data_source = "scrip_master"
                 report.equities_updated += 1
     db.flush()
     return report

@@ -354,12 +354,21 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
             rows = leg_premiums.rows
             premium_snapshot = leg_premiums.snapshot
         else:
+            if instrument.data_source in ("scrip_master", "flattrade_live"):
+                raise BacktestRefused(
+                    f"real {underlying} run has no real premiums for every leg; "
+                    "it cannot fall back to the synthetic option pricer"
+                )
             rows = underlying_rows(db, underlying, timeframe, params.to_ts, now)
         bars = bars_from_rows(rows)
         config = SimConfig(
             initial_capital=params.initial_capital,
             slippage_bps=params.slippage_bps,
-            lot_size=config_lot_size(db, underlying),
+            lot_size=config_lot_size(
+                db,
+                underlying,
+                data_source="real" if leg_premiums.source == REAL else "synthetic",
+            ),
             tick_size=instrument.tick_size,
             cost_model=cost_model,
             segment="OPT",
@@ -377,17 +386,31 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
         )
         premium_source = premiums.label
         if premiums.source == REAL and premiums.pricer is not None:
+            real_premiums = True
             option_pricer = premiums.pricer
             rows = premiums.rows
             premium_snapshot = premiums.snapshot
         else:
+            real_instrument = instrument.data_source in (
+                "scrip_master",
+                "flattrade_live",
+            ) or instrument.segment in ("FUT", "OPT")
+            if real_instrument:
+                raise BacktestRefused(
+                    f"real {option_pricer.underlying} run has no real premiums; "
+                    "it cannot fall back to the synthetic option pricer"
+                )
             rows = underlying_rows(db, option_pricer.underlying, timeframe, params.to_ts, now)
         bars = bars_from_rows(rows)
         underlying = option_pricer.underlying
         config = SimConfig(
             initial_capital=params.initial_capital,
             slippage_bps=params.slippage_bps,
-            lot_size=config_lot_size(db, underlying),
+            lot_size=config_lot_size(
+                db,
+                underlying,
+                data_source="real" if premiums.source == REAL else "synthetic",
+            ),
             tick_size=instrument.tick_size,
             cost_model=cost_model,
             segment="OPT",
@@ -412,6 +435,9 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
             config_lot_size(
                 db,
                 underlying,
+                data_source="synthetic"
+                if instrument.data_source not in ("scrip_master", "fx_mt5")
+                else "real",
                 fallback=instrument.lot_size if instrument.segment in ("FUT", "OPT") else None,
             )
             if underlying

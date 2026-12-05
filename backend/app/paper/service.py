@@ -1023,6 +1023,9 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
                 config_lot_size(
                     db,
                     fno_underlying,
+                    data_source="synthetic"
+                    if instrument.data_source not in ("scrip_master", "fx_mt5")
+                    else "real",
                     fallback=instrument.lot_size if instrument.segment in ("FUT", "OPT") else None,
                 )
                 if fno_underlying

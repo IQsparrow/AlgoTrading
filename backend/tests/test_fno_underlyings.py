@@ -318,9 +318,10 @@ def test_an_unknown_underlying_fails_closed_everywhere(db: Session):
 
 def test_the_sample_keeps_its_placeholders_and_a_real_name_never_uses_them(db: Session):
     assert str(underlying_strike_step(db, "NIFTY")) == "50"  # placeholder until a file is loaded
-    assert config_lot_size(db, "NIFTY") == 50
+    assert config_lot_size(db, "NIFTY", data_source="synthetic") == 50
     load(db, "nfo_index", "nfo_index_sample.csv")
-    assert config_lot_size(db, "NIFTY") == 50  # sample: the placeholder, as before
+    assert config_lot_size(db, "NIFTY") == 65  # real: the listed lot, never the placeholder
+    assert config_lot_size(db, "NIFTY", data_source="synthetic") == 50  # explicit offline run
     assert config_lot_size(db, "MIDCPNIFTY") == 120  # real: the listed contract's own lot
     with pytest.raises(ValidationError):
         config_lot_size(db, "NOPE")

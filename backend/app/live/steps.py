@@ -417,7 +417,14 @@ def _build_inputs(
         initial_capital=cash,
         slippage_bps=dep.slippage_bps,
         lot_size=(
-            config_lot_size(db, underlying, fallback=instrument.lot_size)
+            config_lot_size(
+                db,
+                underlying,
+                data_source="synthetic"
+                if instrument.data_source not in ("scrip_master", "fx_mt5")
+                else "real",
+                fallback=instrument.lot_size,
+            )
             if underlying
             else instrument.lot_size
         ),
@@ -496,7 +503,13 @@ def _option_inputs(
     config = SimConfig(
         initial_capital=cash,
         slippage_bps=dep.slippage_bps,
-        lot_size=config_lot_size(db, underlying),
+        lot_size=config_lot_size(
+            db,
+            underlying,
+            data_source="synthetic"
+            if instrument.data_source not in ("scrip_master", "fx_mt5")
+            else "real",
+        ),
         tick_size=index.tick_size,
         cost_model=fno_cost_model("OPT"),
         segment="OPT",

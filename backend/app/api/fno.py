@@ -105,7 +105,8 @@ def list_expiries(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     name = _underlying_or_400(db, underlying)
-    if not is_sample(db, name):
+    row = require_underlying(db, name)
+    if row.source == "scrip_master":
         return _listed_expiries(db, name)
     upsert_synthetic_contracts(db, to_ist(now_utc()).date())
     db.commit()
@@ -275,6 +276,7 @@ def live_option_expiries(
 def live_option_chain(
     underlying: str,
     expiry: date,
+    strikes_each_side: int = Query(default=10, ge=1, le=40),
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -282,7 +284,14 @@ def live_option_chain(
     shows its stored bid, ask and last price and no IV or Greeks."""
     name = _underlying_or_400(db, underlying)
     now = now_utc()
-    chain = build_live_chain(db, name, expiry, now, rules_from_settings(get_settings()))
+    chain = build_live_chain(
+        db,
+        name,
+        expiry,
+        now,
+        rules_from_settings(get_settings()),
+        strikes_each_side=strikes_each_side,
+    )
     if chain is None:
         raise ValidationError(
             "no live index data yet for this underlying", details={"underlying": name}
@@ -299,5 +308,12 @@ def live_option_chain(
         "rates_as_of": str(FNO_RATES["rates_as_of"]),
         "rates_status": str(FNO_RATES["status"]),
         "caveat": str(FNO_RATES["caveat"]),
+        "put_call_ratio": None
+        if chain.put_call_ratio is None
+        else str(chain.put_call_ratio),
+        "max_pain": None if chain.max_pain is None else str(chain.max_pain),
+        "futures_price": None
+        if chain.futures_price is None
+        else str(chain.futures_price),
         "rows": [row.to_json() for row in chain.rows],
     }

@@ -76,6 +76,15 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         tasks.append(asyncio.create_task(runtime.feed.run(stop)))
         tasks.append(asyncio.create_task(runtime.runner.run_forever(stop)))
         release.append(runtime.runner.release_lock)
+    elif settings.live_feed_enabled:
+        from app.brokers import service as broker_connections
+        from app.db.base import SessionLocal as LiveSession
+        from app.live.runtime import get_runtime
+
+        with LiveSession() as live_db:
+            broker_connections.refresh_live(live_db)
+        runtime = get_runtime()
+        tasks.append(asyncio.create_task(runtime.feed.run(stop)))
     if settings.fno_master_refresh_enabled:  # D119: public contract files, no broker login
         from app.db.base import SessionLocal as MasterSession
         from app.fno import master_files
@@ -89,6 +98,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             asyncio.create_task(poller.run_forever(stop, float(settings.telegram_poll_seconds)))
         )
         release.append(poller.release_lock)
+    if settings.login_reminder_enabled:
+        from app.live.login_reminder import run_login_reminder
+
+        tasks.append(asyncio.create_task(run_login_reminder(stop, settings)))
     try:
         yield
     finally:

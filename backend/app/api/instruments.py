@@ -10,7 +10,8 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.core.errors import NotFoundError
+from app.core.errors import AppError, NotFoundError, ValidationError
+from app.core.time import now_utc
 from app.db.base import get_db
 from app.db.models import Instrument, User
 from app.fx import FX_EXCHANGE
@@ -85,3 +86,59 @@ def get_instrument(
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": instrument_id})
     return serialize_instrument(instrument)
+
+
+@router.get("/{instrument_id}/quote")
+def get_instrument_quote(
+    instrument_id: str,
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """One live quote for an instrument with a broker token. It never provides a model price."""
+    instrument = db.get(Instrument, instrument_id)
+    if instrument is None:
+        raise NotFoundError("instrument not found", details={"instrument_id": instrument_id})
+    if not instrument.instrument_token:
+        raise ValidationError(
+            "this instrument has no broker token",
+            details={"instrument_id": instrument_id},
+        )
+    from app.live.quote_subscriptions import get_quote_subscription_manager
+    from app.live.runtime import get_runtime
+
+    runtime = get_runtime()
+    stack = runtime.stack
+    if stack is None:
+        raise ValidationError("the live market-data stack is not available")
+    exchange = stack.exchange_of(instrument)
+    manager = get_quote_subscription_manager(runtime.settings.live_max_subscriptions, runtime.feed)
+    dropped = manager.acquire(exchange, instrument.instrument_token)
+    try:
+        stack.pull_quote(exchange, instrument.instrument_token, now_utc())
+    except AppError:
+        raise
+    now = now_utc()
+    quote = runtime.quotes.get(exchange, instrument.instrument_token)
+    age = runtime.quotes.age_seconds(exchange, instrument.instrument_token, now)
+    stale = quote is None or age is None or age > runtime.settings.feed_stale_seconds
+    dropped_notice = manager.drop_notice(exchange, instrument.instrument_token)
+    return {
+        "instrument_id": instrument.id,
+        "exchange": exchange,
+        "token": instrument.instrument_token,
+        "ltp": None if quote is None or quote.ltp is None else str(quote.ltp),
+        "bid": None if quote is None or quote.bid is None else str(quote.bid),
+        "ask": None if quote is None or quote.ask is None else str(quote.ask),
+        "volume": None if quote is None or quote.volume is None else str(quote.volume),
+        "open_interest": (
+            None if quote is None or quote.open_interest is None else str(quote.open_interest)
+        ),
+        "feed_time": (
+            None if quote is None or quote.exchange_ts is None else quote.exchange_ts.isoformat()
+        ),
+        "received_at": None if quote is None else quote.received_at.isoformat(),
+        "age_seconds": None if age is None else round(age, 3),
+        "stale": stale,
+        "dropped": dropped_notice,
+        "dropped_keys": [{"exchange": ex, "token": tok} for ex, tok in dropped],
+    }

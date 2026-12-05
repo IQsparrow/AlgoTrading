@@ -21,6 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any, Final
+from urllib.parse import urljoin
 
 import httpx
 from sqlalchemy import func, select
@@ -87,21 +88,35 @@ def download(url: str, settings: Settings | None = None) -> bytes:
     cfg = settings or get_settings()
     if not url.lower().startswith("https://"):
         raise DownloadFailed("the link is not an https address")
+    current = url
     try:
-        with httpx.stream(
-            "GET",
-            url,
-            timeout=cfg.fno_master_timeout_seconds,
-            follow_redirects=True,
-            headers={"User-Agent": USER_AGENT},
-        ) as response:
-            if response.status_code != 200:
-                raise DownloadFailed(f"the download answered HTTP {response.status_code}")
-            body = bytearray()
-            for chunk in response.iter_bytes():
-                body.extend(chunk)
-                if len(body) > cfg.fno_master_max_bytes:
-                    raise DownloadFailed("the file is larger than the allowed size")
+        for _ in range(5):
+            with httpx.stream(
+                "GET",
+                current,
+                timeout=cfg.fno_master_timeout_seconds,
+                follow_redirects=False,
+                headers={"User-Agent": USER_AGENT},
+            ) as response:
+                if response.is_redirect:
+                    location = response.headers.get("location", "")
+                    if not location:
+                        raise DownloadFailed("the download redirect has no location")
+                    redirected = urljoin(current, location)
+                    if not redirected.lower().startswith("https://"):
+                        raise DownloadFailed("the download redirected away from https")
+                    current = redirected
+                    continue
+                if response.status_code != 200:
+                    raise DownloadFailed(f"the download answered HTTP {response.status_code}")
+                body = bytearray()
+                for chunk in response.iter_bytes():
+                    body.extend(chunk)
+                    if len(body) > cfg.fno_master_max_bytes:
+                        raise DownloadFailed("the file is larger than the allowed size")
+                break
+        else:
+            raise DownloadFailed("the download has too many redirects")
     except httpx.HTTPError as exc:
         raise DownloadFailed(f"the download failed ({type(exc).__name__})") from exc
     data = bytes(body)
@@ -441,15 +456,32 @@ def _due(db: Session, now: datetime, at: time) -> bool:
     for spec in FILE_KINDS:
         if not str(getattr(get_settings(), spec.setting)):
             continue
-        done = db.scalar(
-            select(func.count()).where(
+        latest_today = db.scalar(
+            select(FnoMasterImport)
+            .where(
                 FnoMasterImport.kind == spec.kind,
-                FnoMasterImport.status.in_(("ok", "unchanged")),
                 FnoMasterImport.started_at >= day_start,
             )
+            .order_by(FnoMasterImport.started_at.desc())
+            .limit(1)
         )
-        if done:
-            continue
+        if latest_today is not None and latest_today.status in ("ok", "unchanged"):
+            if latest_today.status != "unchanged":
+                continue
+            retry_at = IST.localize(datetime.combine(local.date(), time(9, 5)))
+            if local.time() >= time(9, 5):
+                retried = db.scalar(
+                    select(func.count()).where(
+                        FnoMasterImport.kind == spec.kind,
+                        FnoMasterImport.trigger == "daily",
+                        FnoMasterImport.started_at >= retry_at,
+                        FnoMasterImport.status.in_(("ok", "unchanged")),
+                    )
+                )
+                if retried:
+                    continue
+            else:
+                continue
         last = db.scalar(
             select(func.max(FnoMasterImport.started_at)).where(
                 FnoMasterImport.kind == spec.kind, FnoMasterImport.started_at >= day_start
