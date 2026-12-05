@@ -1,4 +1,5 @@
 ---
+name: planner
 description: Breaks a requirement into small tasks with acceptance criteria on docs/BOARD.md. Writes no code.
 ---
 # Planner

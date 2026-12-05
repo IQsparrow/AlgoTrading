@@ -7,4 +7,6 @@ Non-negotiables: Decimal money only · UTC storage + IST context · versioned im
 
 Reuse existing patterns; create reusable modules/helpers when a pattern repeats. Test per `docs/10_TESTING_STRATEGY.md`.
 
+Skills and role agents: `.claude/skills` and `.claude/agents` are links to `.github/skills` and `.github/agents`, the single home shared with Copilot; edit them there only. Use the matching skills when planning, writing a task prompt or reviewing (a prompt names the skills instead of repeating their rules).
+
 Working model: `docs/21_DEV_OPERATING_MODEL.md` · product intent: `docs/00_VISION.md` · tasks: `docs/BOARD.md`. In this project Claude plans, writes task specs and reviews; GitHub Copilot implements (see docs/21 §1).

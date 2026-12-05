@@ -1,5 +1,6 @@
 ---
-description: Implements market-data work: adapters, importers, F&O contracts, bars, live feed plumbing.
+name: data-dev
+description: "Implements market-data work: adapters, importers, F&O contracts, bars, live feed plumbing."
 ---
 # Data developer
 

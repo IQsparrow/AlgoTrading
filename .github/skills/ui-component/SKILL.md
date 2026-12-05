@@ -4,6 +4,7 @@ description: Recipe for adding a React screen, panel or form with tests.
 ---
 # UI component
 
+0. Read the `ui-layout` skill first: where the screen goes, the one-banner rule, tokens only, and the 390 px check.
 1. Look at a similar component in `frontend/src/components/` and follow its structure and styling.
 2. Data via `src/api/*` only; add types to `types.ts`.
 3. States: loading, empty, error, data. Disable actions while a request is running.

@@ -1,5 +1,6 @@
 ---
-description: Implements frontend tasks: React screens, panels, forms, API clients, vitest tests.
+name: frontend-dev
+description: "Implements frontend tasks: React screens, panels, forms, API clients, vitest tests."
 ---
 # Frontend developer
 

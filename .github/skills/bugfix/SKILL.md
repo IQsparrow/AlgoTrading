@@ -1,6 +1,6 @@
 ---
 name: bugfix
-description: Recipe for fixing a bug safely: reproduce, failing test, fix, regression check.
+description: "Recipe for fixing a bug safely: reproduce, failing test, fix, regression check."
 ---
 # Bugfix
 

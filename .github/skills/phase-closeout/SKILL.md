@@ -1,6 +1,6 @@
 ---
 name: phase-closeout
-description: Checklist to close a phase: acceptance, fresh clone, walks, docs, tag.
+description: "Checklist to close a phase: acceptance, fresh clone, walks, docs, tag."
 ---
 # Phase close-out
 

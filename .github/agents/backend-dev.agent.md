@@ -1,5 +1,6 @@
 ---
-description: Implements backend tasks: FastAPI routes, services, engines, models, migrations, backend tests.
+name: backend-dev
+description: "Implements backend tasks: FastAPI routes, services, engines, models, migrations, backend tests."
 ---
 # Backend developer
 

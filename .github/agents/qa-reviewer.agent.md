@@ -1,5 +1,6 @@
 ---
-description: Verifies a finished task: runs checks, browser walks, reviews the diff against the spec and invariants.
+name: qa-reviewer
+description: "Verifies a finished task: runs checks, browser walks, reviews the diff against the spec and invariants."
 ---
 # QA reviewer
 
