@@ -55,6 +55,11 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     clearToken();
     window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
   }
+  if (res.status === 404 && body?.error === undefined && (payload as { detail?: unknown } | null)?.detail === "Not Found") {
+    // FastAPI's own answer for an address it does not have: the running server is older than this page, not an item that is missing.
+    const method = (init.method ?? "GET").toUpperCase();
+    throw new ApiError(404, "ROUTE_NOT_FOUND", `The server has no ${method} ${path.split("?")[0]} route. The backend on this machine is probably older than this page: update and restart it, then try again.`);
+  }
   const validation = validationText(payload);
   throw new ApiError(
     res.status,

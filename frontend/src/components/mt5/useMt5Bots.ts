@@ -21,35 +21,38 @@ export interface Deployments {
 
 /** The bots of one connection, read while the screen is visible. */
 export function useMt5Deployments(connectionId: string, enabled = true): Deployments {
-  const [items, setItems] = useState<Mt5Deployment[] | null>(null);
-  const [botsEnabled, setBotsEnabled] = useState(false);
-  const [error, setError] = useState("");
-  const inFlight = useRef(false);
+  const [loaded, setLoaded] = useState<{ id: string; items: Mt5Deployment[]; botsEnabled: boolean } | null>(null);
+  const [failure, setFailure] = useState<{ id: string; text: string } | null>(null);
+  // The connection being read right now; an answer for any other connection is dropped, and a read of a
+  // different connection is never skipped because one for the old connection is still waiting.
+  const reading = useRef("");
+  const current = useRef(connectionId);
+  current.current = connectionId;
 
   const reload = useCallback(async () => {
-    if (connectionId === "" || inFlight.current) return;
-    inFlight.current = true;
+    if (connectionId === "" || reading.current === connectionId) return;
+    reading.current = connectionId;
     try {
       const got = await listMt5Deployments(connectionId);
-      setItems(got.items);
-      setBotsEnabled(got.bots_enabled);
-      setError("");
+      if (current.current === connectionId) {
+        setLoaded({ id: connectionId, items: got.items, botsEnabled: got.bots_enabled });
+        setFailure(null);
+      }
     } catch (err) {
-      setError(errorMessage(err));
+      if (current.current === connectionId) setFailure({ id: connectionId, text: errorMessage(err) });
     } finally {
-      inFlight.current = false;
+      if (reading.current === connectionId) reading.current = "";
     }
   }, [connectionId]);
 
   useEffect(() => {
     if (!enabled) return;
-    setItems(null);
     void reload();
   }, [reload, enabled]);
   useEvery(() => void reload(), BOT_POLL_MS, enabled && connectionId !== "");
-  return { items, botsEnabled, error, reload };
+  const mine = loaded !== null && loaded.id === connectionId ? loaded : null;
+  return { items: mine?.items ?? null, botsEnabled: mine?.botsEnabled ?? false, error: failure !== null && failure.id === connectionId ? failure.text : "", reload };
 }
-
 export interface BotPage {
   detail: Mt5DeploymentDetail | null;
   decisions: Mt5Decision[] | null;

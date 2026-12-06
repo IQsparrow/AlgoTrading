@@ -845,6 +845,12 @@ body {
   padding: 8px 16px;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
+  position: relative;
+  z-index: 35;
+}
+
+.topbar > * {
+  min-width: 0;
 }
 
 .topbar-title {
@@ -883,6 +889,8 @@ body {
 
 .user-menu {
   position: relative;
+  flex: none;
+  margin-left: auto;
 }
 
 .menu {

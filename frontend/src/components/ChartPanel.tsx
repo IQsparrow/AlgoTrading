@@ -259,6 +259,7 @@ export function ChartPanel({
     return () => {
       observer.disconnect();
       chart.remove();
+      setChartApi(null);
       chartRef.current = null;
       candlesRef.current = null;
       formingRef.current = null;

@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api/mt5";
+import { ApiError } from "../../api/client";
 import * as strategies from "../../api/strategies";
 import type { Mt5Approval, Mt5BotResults, Mt5Connection, Mt5Decision, Mt5Deployment, Mt5DeploymentDetail } from "../../api/mt5";
 import type { StrategyDsl } from "../../api/types";
@@ -166,6 +167,29 @@ describe("Bots screen", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open bot EMA cross" }));
     expect(await screen.findByRole("button", { name: "Back to bots" })).toBeTruthy();
     expect(await screen.findByText(/No bar has closed since this bot started running/)).toBeTruthy();
+  });
+  it("shows why the list could not load in the table instead of grey placeholder rows that never fill", async () => {
+    vi.mocked(api.listMt5Deployments).mockRejectedValue(new ApiError(404, "NOT_FOUND", "That item was not found."));
+    render(<Mt5BotsScreen userId="u1" />);
+    const table = await screen.findByRole("region", { name: "Bots" });
+    await waitFor(() => expect(within(table).getByText("That item was not found.")).toBeTruthy());
+    expect(within(table).queryByRole("status", { name: "Loading row" })).toBeNull();
+  });
+
+  it("never shows one connection's bots under another, and reads the new connection at once", async () => {
+    let releaseFirst: (value: { items: Mt5Deployment[]; bots_enabled: boolean }) => void = () => undefined;
+    vi.mocked(api.listMt5Connections).mockResolvedValue({ items: [conn(), conn({ id: "c2", label: "second" })] });
+    vi.mocked(api.listMt5Deployments).mockImplementation((id: string) =>
+      id === "c1"
+        ? new Promise((resolve) => { releaseFirst = resolve; })
+        : Promise.resolve({ bots_enabled: true, items: [bot({ id: "d9", connection_id: "c2", label: "Second bot" })] }));
+    render(<Mt5BotsScreen userId="u1" />);
+    await waitFor(() => expect(api.listMt5Deployments).toHaveBeenCalledWith("c1"));
+    fireEvent.change(await screen.findByLabelText("Connection"), { target: { value: "c2" } });
+    await waitFor(() => expect(api.listMt5Deployments).toHaveBeenCalledWith("c2"));
+    await act(async () => releaseFirst({ bots_enabled: true, items: [bot({ label: "First bot" })] }));
+    expect(await screen.findByText("Second bot")).toBeTruthy();
+    expect(screen.queryByText("First bot")).toBeNull();
   });
 });
 

@@ -118,7 +118,6 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed }: { userId: s
         <Banner tone="info" text="Bots are switched off on the server (MT5_BOTS_ENABLED is not true). You can make and edit bots, but none can start or send an order." />
       )}
       {connection.is_demo === false && <Banner tone="danger" text="This is not a demo account. Bots run on a demo account only." />}
-      {bots.error !== "" && <Banner tone="danger" text={bots.error} />}
       {connection.kill_switch === true && <Banner tone="warn" text="The kill switch is on: no bot enters a position. Exits still work." />}
 
       {mode.kind === "list" && (
@@ -131,8 +130,10 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed }: { userId: s
               Up to 10 bots run at once on a connection.
             </span>
           </div>
-          <DataTable label="Bots" columns={columns} rows={bots.items ?? []} rowKey={(b) => b.id} loading={bots.items === null}
+          <DataTable label="Bots" columns={columns} rows={bots.items ?? []} rowKey={(b) => b.id} loading={bots.items === null && bots.error === ""}
+            error={bots.error !== "" && bots.items === null ? bots.error : undefined} onRetry={() => void bots.reload()}
             emptyMessage="No bots yet. A bot runs a saved strategy version on closed bars of one symbol." />
+          {bots.error !== "" && bots.items !== null && <Banner tone="warn" text={`Could not refresh the bots: ${bots.error}`} />}
           <p className="ui-field-hint">{MODE_TEXT.approval}. {MODE_TEXT.auto}.</p>
         </>
       )}

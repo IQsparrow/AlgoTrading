@@ -5,6 +5,18 @@ import { ApiError, apiRequest, statusMessage, validationText } from "./client";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("error wording", () => {
+  it("names the missing route when the server does not know the address at all", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 404, json: () => Promise.resolve({ detail: "Not Found" }) }));
+    const err = await apiRequest("/api/v1/fno/master").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).code).toBe("ROUTE_NOT_FOUND");
+    expect((err as ApiError).message).toContain("GET /api/v1/fno/master");
+  });
+
+  it("keeps the server's own words for an item that is really missing", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 404, json: () => Promise.resolve({ error: { code: "NOT_FOUND", message: "unknown underlying" } }) }));
+    await expect(apiRequest("/api/v1/fno/underlyings/x")).rejects.toMatchObject({ code: "NOT_FOUND", message: "unknown underlying" });
+  });
   it("never shows a bare status number", () => {
     for (const status of [400, 401, 403, 404, 422, 500, 502]) expect(statusMessage(status)).not.toMatch(/\d/);
     expect(statusMessage(500)).toContain("server");

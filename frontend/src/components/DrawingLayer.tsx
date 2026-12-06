@@ -49,6 +49,15 @@ export function DrawingLayer(props: Props) {
   const helpers = () => {
     const { chart: c, series: s, bars: b, host: h } = live.current;
     if (!c || !s || !h) return null;
+    try {
+      return buildHelpers(c, s, b, h);
+    } catch {
+      // The chart was removed since the last render; the next render hands over the new one.
+      return null;
+    }
+  };
+
+  const buildHelpers = (c: IChartApi, s: ISeriesApi<"Candlestick">, b: Bar[], h: HTMLElement) => {
     const times = b.map((bar) => bar.time as number);
     const step = barStepSeconds(times);
     const ts = c.timeScale();
@@ -228,7 +237,12 @@ export function DrawingLayer(props: Props) {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
-      live.current.chart?.applyOptions({ handleScroll: true, handleScale: true });
+      // The parent removes the chart before this cleanup runs on unmount; a removed chart throws "Object is disposed".
+      try {
+        live.current.chart?.applyOptions({ handleScroll: true, handleScale: true });
+      } catch {
+        // Nothing left to unlock.
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [host]);
