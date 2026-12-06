@@ -14,7 +14,6 @@ import { SelectField } from "../ui/SelectField";
 import { Mt5BotForm } from "./Mt5BotForm";
 import { Mt5BotPage } from "./Mt5BotPage";
 import { Mt5ConnectionLine } from "./Mt5ConnectionLine";
-import { Mt5KillSwitch } from "./Mt5RiskPanel";
 import { Mt5TlbReportView } from "./Mt5TlbReportView";
 import { useMt5Deployments } from "./useMt5Bots";
 
@@ -32,12 +31,12 @@ type Mode = { kind: "list" } | { kind: "new" } | { kind: "bot"; id: string } | {
  * Forex > Bots: strategy bots on a demo account. A list with each bot's state, a create flow that shows the
  * checks and the history needed, and a page for each bot with its decisions, orders and results.
  */
-export function Mt5BotsScreen({ userId, draft = null, onDraftUsed }: { userId: string | null; draft?: BotDraft | null; onDraftUsed?: () => void }) {
+export function Mt5BotsScreen({ userId, draft = null, onDraftUsed, report = false }: { userId: string | null; draft?: BotDraft | null; onDraftUsed?: () => void; report?: boolean }) {
   const user = userId ?? "anonymous";
   const [connections, setConnections] = useState<Mt5Connection[] | null>(null);
   const [loadError, setLoadError] = useState("");
   const [connectionId, setConnectionId] = useState(() => window.localStorage.getItem(lastConnectionKey(user)) ?? "");
-  const [mode, setMode] = useState<Mode>(draft === null ? { kind: "list" } : { kind: "new" });
+  const [mode, setMode] = useState<Mode>(report ? { kind: "report" } : draft === null ? { kind: "list" } : { kind: "new" });
   const inFlight = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -110,7 +109,6 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed }: { userId: s
         <h2>Bots (MT5)</h2>
         <SelectField label="Connection" value={connection.id} onValueChange={pick}
           options={connections.map((c) => ({ value: c.id, label: c.label }))} />
-        <Mt5KillSwitch connection={connection} onChanged={() => void refresh()} />
       </div>
       <Mt5ConnectionLine connection={connection} />
       {loadError !== "" && <Banner tone="danger" text={loadError} />}

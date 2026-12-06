@@ -58,6 +58,6 @@ describe("Trendline Breaker overlay helpers", () => {
   it("shows markers only on bars that are on screen, so a replay never shows a later one", () => {
     const marks = tlbMarkers(overlay({ markers: [ev(1060, "B", "long"), ev(1120, "SL", "short"), ev(5000, "TP", "long"), ev(1000, "CLOSE", "long"), ev(1000, null, "long")] }), bars);
     expect(marks.map((m) => m.text)).toEqual(["CLOSE", "B", "SL"]);
-    expect(marks.find((m) => m.text === "SL")).toMatchObject({ position: "aboveBar", color: "#ef5350" });
+    expect(marks.find((m) => m.text === "SL")).toMatchObject({ position: "aboveBar", color: "--down" });
   });
 });

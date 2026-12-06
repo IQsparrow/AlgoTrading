@@ -1,27 +1,38 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { AUTH_EXPIRED_EVENT, clearToken, getToken } from "./api/client";
+import { AUTH_EXPIRED_EVENT, clearToken, getToken, restoreSession, serveSession } from "./api/client";
 import { SignInPage } from "./components/SignInPage";
 import { AppShell } from "./components/shell/AppShell";
-import { parseChartHash, type ParsedRoute } from "./lib/mt5Chart";
 import { SESSION_ENDED_NOTICE } from "./lib/signin";
 
 const UiPreview = lazy(() => import("./components/ui/UiPreview"));
-const Mt5ChartWorkspace = lazy(() => import("./components/mt5/Mt5ChartWorkspace").then((m) => ({ default: m.Mt5ChartWorkspace })));
 
 export default function App() {
   const [preview, setPreview] = useState(() => window.location.hash === "#/ui-preview");
-  const [chart, setChart] = useState<ParsedRoute | null>(() => parseChartHash(window.location.hash));
   const [authed, setAuthed] = useState<boolean>(() => getToken() !== null);
+  // A tab opened from another one (a chart in a new tab) asks the open tabs for the session before showing the sign in page.
+  const [restoring, setRestoring] = useState<boolean>(() => getToken() === null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    const onHash = () => {
-      setPreview(window.location.hash === "#/ui-preview");
-      setChart(parseChartHash(window.location.hash));
-    };
+    const onHash = () => setPreview(window.location.hash === "#/ui-preview");
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
+
+  useEffect(() => serveSession(), []);
+
+  useEffect(() => {
+    if (!restoring) return;
+    let active = true;
+    void restoreSession().then((ok) => {
+      if (!active) return;
+      setAuthed(ok);
+      setRestoring(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [restoring]);
 
   useEffect(() => {
     const onExpired = () => {
@@ -41,13 +52,8 @@ export default function App() {
   if (preview) {
     return <Suspense fallback={<p role="status">Loading preview...</p>}><UiPreview /></Suspense>;
   }
-  if (authed && chart) {
-    // The chart workspace is its own screen at its own address (#/mt5/chart?c=..&s=..&tf=..), so a tab can be reloaded or bookmarked.
-    return (
-      <Suspense fallback={<p role="status">Loading the chart...</p>}>
-        <Mt5ChartWorkspace key={chart.connection} route={chart} onBack={() => { window.location.hash = ""; }} />
-      </Suspense>
-    );
+  if (restoring) {
+    return <p className="ui-field-hint" role="status">Checking for a signed-in tab...</p>;
   }
   if (authed) {
     return <AppShell onSignOut={logout} />;

@@ -47,9 +47,9 @@ export interface PaneDef {
 
 /** Overlays drawn on the price pane. Defaults match the server's defaults (docs/06). */
 export const OVERLAYS: OverlayDef[] = [
-  { id: "EMA20", label: "EMA 20", name: "EMA", query: { period: "20" }, color: "#e3b341" },
-  { id: "SMA50", label: "SMA 50", name: "SMA", query: { period: "50" }, color: "#79c0ff" },
-  { id: "VWAP", label: "VWAP", name: "VWAP", query: {}, color: "#d2a8ff" },
+  { id: "EMA20", label: "EMA 20", name: "EMA", query: { period: "20" }, color: "--text" },
+  { id: "SMA50", label: "SMA 50", name: "SMA", query: { period: "50" }, color: "--muted" },
+  { id: "VWAP", label: "VWAP", name: "VWAP", query: {}, color: "--text" },
 ];
 
 /** At most one oscillator pane is shown at a time. */
@@ -65,8 +65,8 @@ export const PANES: PaneDef[] = [
   { id: "ATR", label: "ATR 14", name: "ATR", query: { period: "14" }, levels: [] },
 ];
 
-const UP = "#26a69a";
-const DOWN = "#ef5350";
+const UP = "--up";
+const DOWN = "--down";
 
 /**
  * Map an indicator series onto the chart's bars. Every bar gets a point, so all series share
@@ -164,13 +164,13 @@ export function buildPane(
       levels: def.levels,
       lines: [
         { kind: "histogram", key: "histogram", title: "Histogram", data: alignHistogram(series.histogram ?? [], bars) },
-        { kind: "line", key: "macd", title: "MACD", color: "#58a6ff", data: alignSeries(series.macd ?? [], bars) },
-        { kind: "line", key: "signal", title: "Signal", color: "#ffa657", data: alignSeries(series.signal ?? [], bars) },
+        { kind: "line", key: "macd", title: "MACD", color: "--text", data: alignSeries(series.macd ?? [], bars) },
+        { kind: "line", key: "signal", title: "Signal", color: "--muted", data: alignSeries(series.signal ?? [], bars) },
       ],
     };
   }
   const column = series.value ?? [];
-  const color = def.id === "RSI" ? "#d2a8ff" : "#7ee787";
+  const color = def.id === "RSI" ? "--text" : "--muted";
   return {
     title: def.label,
     levels: def.levels,

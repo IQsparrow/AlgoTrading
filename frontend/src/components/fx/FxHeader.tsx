@@ -3,13 +3,13 @@ import { FX_NOTICE, pairLabel } from "../../lib/fx";
 import { Badge } from "../ui/Badge";
 import { SelectField } from "../ui/SelectField";
 
-/** Title, the GLOBAL-SIM badge and the simulation notice, shown on every Forex screen. */
-export function FxHeader({ title, text }: { title: string; text: string }) {
+/** Title, the GLOBAL-SIM badge and the simulation notice, shown on every Forex screen. A screen showing real broker data says so with `simulated={false}` and gets neither. */
+export function FxHeader({ title, text, simulated = true }: { title: string; text: string; simulated?: boolean }) {
   return (
     <div className="deployment-page-head">
       <div>
-        <h2>{title} <Badge variant="synthetic">GLOBAL-SIM</Badge></h2>
-        <p className="ui-field-hint">{text} {FX_NOTICE}</p>
+        <h2>{title} {simulated && <Badge variant="synthetic">GLOBAL-SIM</Badge>}</h2>
+        <p className="ui-field-hint">{simulated ? `${text} ${FX_NOTICE}` : text}</p>
       </div>
     </div>
   );

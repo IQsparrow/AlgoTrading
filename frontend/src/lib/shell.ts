@@ -1,74 +1,93 @@
 import type { LiveStatus } from "../api/connections";
 import type { RatesMeta } from "../api/rates";
 import { restartBanner } from "./connections";
-import type { ViewId } from "./nav";
+import type { MarketId, ViewId } from "./nav";
 
 export type Tone = "danger" | "warn" | "info";
 
 export interface Banner {
-  id: "kill-switch" | "feed" | "restart" | "rates";
+  id: "kill-switch" | "connection" | "rates";
   tone: Tone;
   text: string;
   action?: { label: string; view: ViewId };
   dismissible: boolean;
 }
 
+/** The MT5 bridge of the selected connection. `none` means no connection exists yet. */
+export type BridgeState = { state: "none" } | { state: "ok" | "offline" | "never_seen"; label: string };
+
 export interface BannerInput {
+  market: MarketId;
   killSwitchOn: boolean;
   status: LiveStatus | null;
+  bridge: BridgeState | null;
   rates: RatesMeta | null;
   ratesDismissed: boolean;
 }
 
-/** Banners in the order docs/25 §3 stacks them: kill switch, feed, restart, rates. */
-export function selectBanners(input: BannerInput): Banner[] {
-  const banners: Banner[] = [];
-  if (input.killSwitchOn) {
-    banners.push({
-      id: "kill-switch",
-      tone: "danger",
-      text: "Kill switch is on: no new entries on any paper account. Exits still run.",
-      dismissible: false,
-    });
+function connectionBanner(input: BannerInput): Banner | null {
+  if (input.market === "forex") {
+    const { bridge } = input;
+    if (bridge === null || bridge.state === "ok") return null;
+    const action = { label: "Open Connections", view: "mt5" as ViewId };
+    if (bridge.state === "none") {
+      return { id: "connection", tone: "warn", text: "No MT5 connection yet. Create one in Settings to see broker data.", action, dismissible: false };
+    }
+    if (bridge.state === "never_seen") {
+      return { id: "connection", tone: "warn", text: `The MT5 bridge for ${bridge.label} has not checked in yet. Prices and orders wait for it.`, action, dismissible: false };
+    }
+    return { id: "connection", tone: "danger", text: `The MT5 bridge for ${bridge.label} is offline. Prices are not live and new orders are refused.`, action, dismissible: false };
   }
   const { status } = input;
-  if (status !== null) {
-    if (status.feed.state === "TOKEN_EXPIRED") {
-      banners.push({
-        id: "feed",
-        tone: "danger",
-        text: "Token expired: log in to the broker again. New entries are blocked.",
-        action: { label: "Open Connections", view: "connections" },
-        dismissible: false,
-      });
-    } else if (status.session.connected && status.feed.stale) {
-      const age = status.feed.last_message_age_seconds;
-      const since = age === null ? "within the limit" : `for ${Math.round(age)} s`;
-      banners.push({
-        id: "feed",
-        tone: "warn",
-        text: `Feed halt: no message ${since}. New entries are blocked.`,
-        action: { label: "Open Connections", view: "connections" },
-        dismissible: false,
-      });
-    }
-    const restart = restartBanner(status);
-    if (restart !== null) {
-      banners.push({ id: "restart", tone: "info", text: restart, dismissible: false });
-    }
+  if (status === null) return null;
+  const action = { label: "Open Connections", view: "connections" as ViewId };
+  if (status.feed.state === "TOKEN_EXPIRED") {
+    return { id: "connection", tone: "danger", text: "Token expired: log in to the broker again. New entries are blocked.", action, dismissible: false };
   }
-  if (input.rates?.status === "RATES_TO_REVIEW" && !input.ratesDismissed) {
-    banners.push({
+  if (!status.session.connected) {
+    return { id: "connection", tone: "warn", text: "Not connected to the broker. Log in to get live prices; paper trading on stored data still works.", action, dismissible: false };
+  }
+  if (status.feed.stale) {
+    const age = status.feed.last_message_age_seconds;
+    const since = age === null ? "within the limit" : `for ${Math.round(age)} s`;
+    return { id: "connection", tone: "warn", text: `Feed halt: no message ${since}. New entries are blocked.`, action, dismissible: false };
+  }
+  return null;
+}
+
+/**
+ * The one full-width banner of the shell, highest priority first: the current market's kill switch is on,
+ * then not connected or bridge offline, then rates to review. Everything else is a chip or sits in its own panel.
+ */
+export function selectBanners(input: BannerInput): Banner[] {
+  if (input.killSwitchOn) {
+    return [{
+      id: "kill-switch",
+      tone: "danger",
+      text: input.market === "forex"
+        ? "Kill switch is on: the app refuses every new MT5 order. Closing, cancelling and changing stops still work."
+        : "Kill switch is on: no new entries on any paper account. Exits still run.",
+      dismissible: false,
+    }];
+  }
+  const connection = connectionBanner(input);
+  if (connection !== null) return [connection];
+  if (input.market === "india" && input.rates?.status === "RATES_TO_REVIEW" && !input.ratesDismissed) {
+    return [{
       id: "rates",
       tone: "warn",
       text: `Rates to review. ${input.rates.caveat}`.trim(),
       action: { label: "Review rates", view: "rates" },
       dismissible: true,
-    });
+    }];
   }
-  return banners;
+  return [];
 }
 
+/** The note about a broker restart, shown as a chip because it is not a banner level problem. */
+export function restartNote(status: LiveStatus | null): string | null {
+  return status === null ? null : restartBanner(status);
+}
 export type PillTone = "grey" | "green" | "amber" | "red";
 
 export interface FeedPill {
@@ -139,7 +158,12 @@ export function formatClock(at: Date): string {
   return CLOCK.format(at);
 }
 
-export function killSwitchConfirm(turningOn: boolean): string {
+export function killSwitchConfirm(turningOn: boolean, market: MarketId = "india"): string {
+  if (market === "forex") {
+    return turningOn
+      ? "Turn the kill switch ON? The app refuses every new MT5 order until you turn it off. Closing, cancelling and changing stops still work."
+      : "Turn the kill switch OFF? New MT5 orders are accepted again, subject to the risk limits.";
+  }
   return turningOn
     ? "Turn the kill switch ON? New entries are blocked on every paper account until you turn it off. Exits still run."
     : "Turn the kill switch OFF? New entries are allowed again on every paper account.";

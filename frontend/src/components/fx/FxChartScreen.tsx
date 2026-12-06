@@ -3,6 +3,7 @@ import { getFxMarket, listFxCandles, listFxPairs, seedFxPairs, type FxCandleRow,
 import { TIMEFRAMES, type Timeframe } from "../../api/types";
 import { errorText } from "../../lib/connections";
 import { ZONE_NOTE, cursorSeconds, formatChartTime, formatPrice, fxMarketText, isSynthetic, lastQuote, sourceLabel, toFxBars, type ChartZone } from "../../lib/fx";
+import type { ParsedRoute } from "../../lib/mt5Chart";
 import { ownerGate } from "../../lib/shell";
 import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
@@ -20,14 +21,18 @@ import { FxHeader, PairSelect } from "./FxHeader";
 import { useFxReplay } from "./useFxReplay";
 
 /** Forex chart: broker symbols when a connection exists, the built-in pairs as an offline sample. */
-export function FxChartScreen({ role }: { role: string | null }) {
+export function FxChartScreen({ role, initial = null }: { role: string | null; initial?: ParsedRoute | null }) {
   const { connections } = useBrokerConnections();
   const { source, setSource, connectionId, setConnectionId } = useFxSource(connections);
   if (connections === null) return <p className="ui-field-hint" role="status">Loading...</p>;
   if (connections.length === 0) return <SampleChart role={role} />;
+  // An address that names a connection and a symbol opens that chart as it is.
+  if (initial !== null) return <div className="fx-page"><Mt5ChartWorkspace key={initial.connection} route={initial} onBack={() => undefined} embedded /></div>;
   return (
     <div className="fx-page">
-      <FxHeader title="Forex pairs and chart" text="Broker symbols from your MT5 connection, read-only." />
+      {source === "broker"
+        ? <FxHeader title="Forex chart" text="Real symbols and prices from your MT5 connection." simulated={false} />
+        : <FxHeader title="Forex pairs and chart (offline sample)" text="Built-in pairs with synthetic prices, not your broker's." />}
       <SourceSwitch connections={connections} source={source} onSource={setSource} connectionId={connectionId} onConnection={setConnectionId} />
       {source === "broker"
         ? <Mt5ChartWorkspace key={connectionId} route={{ connection: connectionId, symbol: "", timeframe: null }} onBack={() => undefined} embedded />

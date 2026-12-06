@@ -44,7 +44,7 @@ describe("Banner", () => {
     expect(action).toHaveBeenCalledOnce(); expect(dismiss).toHaveBeenCalledOnce();
   });
   it("preserves the shell banner API and non-dismissible state", () => {
-    render(<Banner banner={{ id: "feed", tone: "danger", text: "Feed halted", dismissible: false }} onDismiss={vi.fn()} />);
+    render(<Banner banner={{ id: "connection", tone: "danger", text: "Feed halted", dismissible: false }} onDismiss={vi.fn()} />);
     expect(screen.queryByLabelText("Dismiss")).toBeNull();
   });
 });

@@ -14,6 +14,7 @@ import {
 import type { Mt5Timeframe } from "../api/mt5";
 import type { Timeframe } from "../api/types";
 import { type Bar, formatAxisTime, formatIst, isIntraday } from "../lib/candles";
+import { removeChart } from "../lib/chartLifecycle";
 import { formatChange, formatPrice, formatVolume, legendAt } from "../lib/market";
 import { istUtcText } from "../lib/mt5Market";
 import type { OverlayLine, PaneSpec } from "../lib/indicators";
@@ -37,11 +38,8 @@ const RIGHT_PAD_BARS = 5;
 const NEAR_START_BARS = 30;
 
 function paint(color: string): string {
-  const tokens: Record<string, string> = {
-    "#26a69a": "--up", "#ef5350": "--down", "#e3b341": "--warn", "#79c0ff": "--info",
-    "#d2a8ff": "--accent", "#58a6ff": "--info", "#ffa657": "--accent",
-  };
-  return getComputedStyle(document.documentElement).getPropertyValue(tokens[color] ?? (color.startsWith("--") ? color : "--accent")).trim();
+  // Indicator colours are tokens; anything else falls back to the neutral text colour.
+  return getComputedStyle(document.documentElement).getPropertyValue(color.startsWith("--") ? color : "--text").trim();
 }
 /** Same price-axis width on both charts so their bars line up. */
 const PRICE_SCALE_WIDTH = 72;
@@ -182,7 +180,7 @@ export function ChartPanel({
     const chart = createChart(el, {
       width: el.clientWidth,
       height: el.clientHeight,
-      layout: { background: { color: paint("--bg") }, textColor: paint("--text-2"), fontSize: 12, fontFamily: "IBM Plex Mono" },
+      layout: { background: { color: paint("--bg") }, textColor: paint("--text-2"), fontSize: 12, fontFamily: "JetBrains Mono" },
       grid: { vertLines: { color: paint("--surface") }, horzLines: { color: paint("--surface") } },
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: { borderColor: paint("--border"), minimumWidth: PRICE_SCALE_WIDTH },
@@ -258,7 +256,7 @@ export function ChartPanel({
 
     return () => {
       observer.disconnect();
-      chart.remove();
+      removeChart(chart);
       setChartApi(null);
       chartRef.current = null;
       candlesRef.current = null;
@@ -489,7 +487,7 @@ function IndicatorPane({ main, pane, bars, timeframe }: { main: IChartApi | null
     const chart = createChart(el, {
       width: el.clientWidth,
       height: el.clientHeight,
-      layout: { background: { color: paint("--bg") }, textColor: paint("--text-2"), fontSize: 11, fontFamily: "IBM Plex Mono" },
+      layout: { background: { color: paint("--bg") }, textColor: paint("--text-2"), fontSize: 11, fontFamily: "JetBrains Mono" },
       grid: { vertLines: { color: paint("--surface") }, horzLines: { color: paint("--surface") } },
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: { borderColor: paint("--border"), minimumWidth: PRICE_SCALE_WIDTH },
@@ -515,7 +513,7 @@ function IndicatorPane({ main, pane, bars, timeframe }: { main: IChartApi | null
       } catch {
         // The price chart is removed first when the whole panel unmounts.
       }
-      chart.remove();
+      removeChart(chart);
       chartRef.current = null;
       seriesRef.current = [];
       setReady(false);
@@ -531,7 +529,7 @@ function IndicatorPane({ main, pane, bars, timeframe }: { main: IChartApi | null
     for (const line of pane.lines) {
       if (line.kind === "histogram") {
         const series = chart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
-        series.setData(line.data);
+        series.setData(line.data.map((point) => ("color" in point && typeof point.color === "string" ? { ...point, color: paint(point.color) } : point)));
         seriesRef.current.push(series);
       } else {
         const series = chart.addLineSeries({

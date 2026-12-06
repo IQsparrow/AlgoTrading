@@ -16,8 +16,8 @@ const css: string = readFileSync(new URL("./styles.css", import.meta.url), "utf8
 
 describe("header layout (869 px overlap)", () => {
   it("wraps instead of overflowing and sits above the page so its buttons are never covered", () => {
-    const bar = rule(".topbar");
-    expect(bar).toMatch(/flex-wrap:\s*wrap/);
+    const bar = rule(".hdr");
+    expect(rule(".hdr-row")).toMatch(/flex-wrap:\s*wrap/);
     expect(bar).toMatch(/position:\s*relative/);
     expect(bar).toMatch(/z-index:\s*\d+/);
   });
@@ -26,6 +26,6 @@ describe("header layout (869 px overlap)", () => {
     const user = rule(".user-menu");
     expect(user).toMatch(/flex:\s*none/);
     expect(user).toMatch(/margin-left:\s*auto/);
-    expect(rule(".topbar > *")).toMatch(/min-width:\s*0/);
+    expect(rule(".hdr-row > *")).toMatch(/min-width:\s*0/);
   });
 });

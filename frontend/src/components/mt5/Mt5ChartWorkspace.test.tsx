@@ -154,13 +154,21 @@ describe("Chart workspace: bars", () => {
     expect(api.createMt5HistoryRequest).not.toHaveBeenCalled(); // the store was enough
   });
 
+  it("shows the limits in use and the Settings link before any symbol is chosen and with the orders log closed", async () => {
+    mount();
+    await loaded();
+    const line = await screen.findByText(/Limits in use: up to/);
+    expect(line.closest("p")?.querySelector("a")?.getAttribute("href")).toBe("#/settings/risk");
+    expect(screen.queryByRole("table", { name: /Orders log/ })).toBeNull();
+  });
+
   it("shows the ticket disabled, with the reason, when the connection does not take orders; no token is handled anywhere", async () => {
     mount();
     await loaded();
     const review = screen.getByRole("button", { name: "Review order" }) as HTMLButtonElement;
     expect(review.disabled).toBe(true);
     expect(screen.getAllByText(/read only/).length).toBeGreaterThan(0); // the connection's own note says why
-    expect(screen.getByRole("button", { name: "Kill switch" })).toBeTruthy(); // always visible
+    expect(screen.queryByRole("button", { name: "Kill switch" })).toBeNull(); // the one switch lives in the header
     expect(api.createMt5Order).not.toHaveBeenCalled();
     expect(JSON.stringify({ ...window.localStorage })).not.toMatch(/token/i);
   });
@@ -593,11 +601,11 @@ describe("Chart workspace: orders", () => {
     expect(await screen.findByText(/Queued: waiting for the bridge/)).toBeTruthy();
   });
 
-  it("keeps the kill switch in view and shows it as on", async () => {
+  it("has no kill switch of its own, and the ticket still refuses while the header switch is on", async () => {
     live({ kill_switch: true, orders_allowed: false, orders_note: "The kill switch is on." });
     mount();
     await loaded();
-    expect(screen.getByRole("button", { name: "KILL SWITCH ON" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "KILL SWITCH ON" })).toBeNull();
     expect((screen.getByRole("button", { name: "Review order" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

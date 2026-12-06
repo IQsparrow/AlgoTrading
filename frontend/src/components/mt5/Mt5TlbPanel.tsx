@@ -74,7 +74,7 @@ export function Mt5TlbPanel({ settings, onChange, overlay, error }: Props) {
           {problem !== "" && <p className="ui-field-error" role="alert">{problem}</p>}
           {error !== "" && <p className="ui-field-error" role="alert">{error}</p>}
           <p className="ui-field-hint">
-            <span style={{ color: RESISTANCE_COLOR }}>Resistance</span> (long breaks) and <span style={{ color: SUPPORT_COLOR }}>support</span> (short
+            <span style={{ color: `var(${RESISTANCE_COLOR})` }}>Resistance</span> (long breaks) and <span style={{ color: `var(${SUPPORT_COLOR})` }}>support</span> (short
             breaks), dashed once broken. Markers: B, S, TP, SL, X, CLOSE. Drawn from closed bars on bid prices; a replay never shows a later bar.
           </p>
           {overlay !== null && (

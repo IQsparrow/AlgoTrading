@@ -49,9 +49,9 @@ export const INDICATOR_DEFS: IndicatorDef[] = [
 ];
 
 export const MAX_INDICATORS = 12;
-const PALETTE = ["#e3b341", "#79c0ff", "#d2a8ff", "#ffa657", "#7ee787", "#58a6ff"];
-const UP = "#26a69a";
-const DOWN = "#ef5350";
+const PALETTE = ["--text", "--muted", "--text", "--muted", "--muted", "--text"];
+const UP = "--up";
+const DOWN = "--down";
 
 export interface IndicatorSpec {
   id: string;
@@ -154,16 +154,16 @@ export function buildIndicatorLayers(
         id: spec.id, title: label, levels: [],
         lines: [
           { kind: "histogram", key: "histogram", title: "Histogram", data: alignHistogram(s.histogram ?? [], bars) },
-          { kind: "line", key: "macd", title: "MACD", color: "#58a6ff", data: alignSeries(s.macd ?? [], bars) },
-          { kind: "line", key: "signal", title: "Signal", color: "#ffa657", data: alignSeries(s.signal ?? [], bars) },
+          { kind: "line", key: "macd", title: "MACD", color: "--text", data: alignSeries(s.macd ?? [], bars) },
+          { kind: "line", key: "signal", title: "Signal", color: "--muted", data: alignSeries(s.signal ?? [], bars) },
         ],
       });
     } else if (spec.name === "STOCH") {
       panes.push({
         id: spec.id, title: label, levels: [20, 80],
         lines: [
-          { kind: "line", key: "k", title: "%K", color: "#58a6ff", data: alignSeries(s.k ?? [], bars) },
-          { kind: "line", key: "d", title: "%D", color: "#ffa657", data: alignSeries(s.d ?? [], bars) },
+          { kind: "line", key: "k", title: "%K", color: "--text", data: alignSeries(s.k ?? [], bars) },
+          { kind: "line", key: "d", title: "%D", color: "--muted", data: alignSeries(s.d ?? [], bars) },
         ],
       });
     } else {

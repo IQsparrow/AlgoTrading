@@ -97,9 +97,10 @@ export function useMt5BotPage(connectionId: string, deploymentId: string, decisi
 }
 
 /** Orders waiting for the owner, on every connection. Read while the app is visible. */
-export function useMt5Approvals(enabled: boolean): { items: Mt5Approval[]; error: string; reload: () => Promise<void> } {
+export function useMt5Approvals(enabled: boolean): { items: Mt5Approval[]; error: string; loaded: boolean; reload: () => Promise<void> } {
   const [items, setItems] = useState<Mt5Approval[]>([]);
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
   const inFlight = useRef(false);
 
   const reload = useCallback(async () => {
@@ -108,6 +109,7 @@ export function useMt5Approvals(enabled: boolean): { items: Mt5Approval[]; error
     try {
       setItems((await listMt5Approvals()).items);
       setError("");
+      setLoaded(true);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -119,5 +121,5 @@ export function useMt5Approvals(enabled: boolean): { items: Mt5Approval[]; error
     if (enabled) void reload();
   }, [reload, enabled]);
   useEvery(() => void reload(), items.length > 0 ? APPROVAL_POLL_MS : APPROVAL_IDLE_POLL_MS, enabled);
-  return { items, error, reload };
+  return { items, error, loaded, reload };
 }

@@ -1,261 +1,220 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getMe, type AuthUser } from "../../api/auth";
 import { getLiveStatus, type LiveStatus } from "../../api/connections";
 import { getMarketStatus, type MarketStatus } from "../../api/market";
+import { listMt5Connections, type Mt5Connection } from "../../api/mt5";
 import { getRates, type RatesMeta } from "../../api/rates";
 import { getGlobalKillSwitch, setGlobalKillSwitch } from "../../api/system";
-import { STATUS_POLL_MS } from "../../lib/live";
-import {
-  initialView,
-  isForexView,
-  loadFolded,
-  navItem,
-  resolveView,
-  saveFolded,
-  saveView,
-  comingSoon,
-  type ViewId,
-} from "../../lib/nav";
-import { errorText } from "../../lib/connections";
-import { killSwitchConfirm, selectBanners, type Banner } from "../../lib/shell";
 import type { StrategyDsl } from "../../api/types";
+import { errorText } from "../../lib/connections";
+import { STATUS_POLL_MS } from "../../lib/live";
+import { POLL_MS } from "../../lib/mt5";
+import { lastConnectionKey, parseChartHash, type ParsedRoute } from "../../lib/mt5Chart";
+import {
+  DEFAULT_PLACE, legacyStoredPlace, loadMarket, parsePlaceHash, placeForView, placeHash, placeOf, redirectPlace, resolvePlace, saveMarket, tabsFor,
+  type MarketId, type MenuId, type Place, type ViewId,
+} from "../../lib/nav";
+import { killSwitchConfirm, selectBanners, type Banner, type BridgeState } from "../../lib/shell";
 import { BacktestsScreen } from "../BacktestsScreen";
-import { AccountScreen } from "../AccountScreen";
-import { AiSettings } from "../AiSettings";
-import { AlertsPanel } from "../AlertsPanel";
-import { Connections } from "../Connections";
 import { DailySummary } from "../DailySummary";
 import { FxBacktestScreen } from "../fx/FxBacktestScreen";
 import { FxChartScreen } from "../fx/FxChartScreen";
 import { FxToolsScreen } from "../fx/FxToolsScreen";
 import { JournalScreen } from "../JournalScreen";
-import { Mt5Screen } from "../Mt5Screen";
-import { MarketCalendar } from "../MarketCalendar";
+import { ChargesCalculator } from "../ChargesCalculator";
 import { OptionChain } from "../OptionChain";
 import { PaperPanel } from "../PaperPanel";
-import { RatesScreen } from "../RatesScreen";
 import { SignalsPage } from "../SignalsPage";
 import { StrategyStudio } from "../StrategyStudio";
-import { UsersScreen } from "../UsersScreen";
-import { Mt5MarketsScreen } from "../mt5/Mt5MarketsScreen";
-import { Mt5ApprovalBanner } from "../mt5/Mt5ApprovalBanner";
-import { Mt5BotsScreen, type BotDraft } from "../mt5/Mt5BotsScreen";
 import { TradingScreen } from "../TradingScreen";
+import { UnderlyingsScreen } from "../UnderlyingsScreen";
+import { Watchlist } from "../Watchlist";
+import { Mt5ActivityScreen, type ActivityTab } from "../mt5/Mt5ActivityScreen";
+import { Mt5BotsScreen, type BotDraft } from "../mt5/Mt5BotsScreen";
+import { Mt5MarketsScreen } from "../mt5/Mt5MarketsScreen";
+import { Tabs } from "../ui/Tabs";
+import { ApprovalBell } from "./ApprovalBell";
 import { BannerStack } from "./BannerStack";
-import { Placeholder } from "./Placeholder";
-import { Sidebar } from "./Sidebar";
-import { TopBar } from "./TopBar";
+import { HeaderBar } from "./HeaderBar";
+import { SettingsScreen } from "./SettingsScreen";
 
 type BacktestTarget = { strategyId: string; versionId: string };
 type SweepDraft = { strategyId: string; dsl: StrategyDsl; label: string };
 
 const RATES_DISMISSED_KEY = "algo.ratesBannerDismissed";
 const MARKET_POLL_MS = 60_000;
+const samePlace = (a: Place, b: Place) => a.market === b.market && a.menu === b.menu && a.tab === b.tab && a.sub === b.sub;
 
-function Screen({
-  view,
-  role,
-  user,
-  feed,
-  rates,
-  backtestTarget,
-  optionHint,
-  sweepDraft,
-  onSweepDraftUsed,
-  botDraft,
-  onBotDraftUsed,
-  onCreateBot,
-  onUseSweepValues,
-  onCalendarSaved,
-  onOpen,
-  onOpenBacktests,
-  onUseInStrategy,
-  onOptionHintUsed,
-  onRatesChanged,
-}: {
-  view: ViewId;
-  role: string | null;
-  user: AuthUser | null;
-  feed: LiveStatus | null;
-  rates: RatesMeta | null;
+/** Until the user is known the role is unknown, so an owner-only address is kept as asked and resolved once the role arrives. */
+const ROLE_UNKNOWN = "owner";
+
+interface Address {
+  place: Place;
+  chart: ParsedRoute | null;
+  /** False for a shared Settings address: it names no market, so the remembered one stays. */
+  market: boolean;
+}
+
+/** Reads the address: a place of the shell, an old MT5 chart link, or nothing. */
+function readAddress(market: MarketId, role: string | null): Address | null {
+  const chart = parseChartHash(window.location.hash);
+  if (chart !== null) return { place: placeOf("forex", "chart"), chart, market: true };
+  const hash = window.location.hash.replace(/^#\/?/, "");
+  const place = parsePlaceHash(window.location.hash, market, role ?? ROLE_UNKNOWN);
+  return place === null ? null : { place, chart: null, market: !hash.startsWith("settings") };
+}
+
+function bridgeOf(connections: Mt5Connection[] | null, connection: Mt5Connection | null): BridgeState | null {
+  if (connections === null) return null;
+  if (connection === null) return { state: "none" };
+  const state = connection.state === "online" ? "ok" : connection.state === "never_seen" ? "never_seen" : "offline";
+  return { state, label: connection.label };
+}
+
+interface Drafts {
   backtestTarget: BacktestTarget | null;
   optionHint: "CE" | "PE" | null;
   sweepDraft: SweepDraft | null;
-  onSweepDraftUsed: () => void;
   botDraft: BotDraft | null;
-  onBotDraftUsed: () => void;
-  onCreateBot: (draft: BotDraft) => void;
-  onUseSweepValues: (draft: SweepDraft) => void;
-  onCalendarSaved: () => void;
-  onOpen: (next: ViewId) => void;
-  onOpenBacktests: (pick: BacktestTarget) => void;
-  onUseInStrategy: (right: "CE" | "PE") => void;
-  onOptionHintUsed: () => void;
-  onRatesChanged: () => void;
-}) {
-  switch (view) {
-    case "chart":
-      return <TradingScreen role={role} />;
-    case "chain":
-      return <OptionChain onUseInStrategy={onUseInStrategy} />;
-    case "strategies":
-      return <StrategyStudio onOpenBacktests={onOpenBacktests} optionHint={optionHint} onOptionHintUsed={onOptionHintUsed} onOpenAiSettings={() => onOpen("ai")}
-        sweepDraft={sweepDraft} onSweepDraftUsed={onSweepDraftUsed} onCreateBot={onCreateBot} />;
-    case "backtests":
-      return <BacktestsScreen target={backtestTarget} onDeploy={() => onOpen("deployments")} onOpenAiSettings={() => onOpen("ai")} onUseSweepValues={onUseSweepValues} />;
-    case "deployments":
-      return <PaperPanel role={role} feed={feed} rates={rates} />;
-    case "journal":
-      return <JournalScreen />;
-    case "signals":
-      return <SignalsPage onOpen={onOpen} />;
-    case "users":
-      return <UsersScreen role={role} meId={user?.id ?? null} />;
-    case "account":
-      return <AccountScreen user={user} />;
-    case "ai":
-      return <AiSettings />;
-    case "rates":
-      return <RatesScreen role={role} onChanged={onRatesChanged} />;
-    case "summary":
-      return <DailySummary />;
-    case "fx-chart":
-      return <FxChartScreen role={role} />;
-    case "fx-tools":
-      return <FxToolsScreen />;
-    case "fx-backtest":
-      return <FxBacktestScreen />;
-    case "mt5":
-      return <Mt5Screen />;
-    case "mt5-markets":
-      return <Mt5MarketsScreen userId={user?.id ?? null} />;
-    case "mt5-bots":
-      return <Mt5BotsScreen userId={user?.id ?? null} draft={botDraft} onDraftUsed={onBotDraftUsed} />;
-    case "connections":
-      return <Connections role={role} />;
-    case "alerts":
-      return (
-        <div className="paper">
-          <AlertsPanel role={role} />
-          <MarketCalendar role={role} onSaved={onCalendarSaved} />
-        </div>
-      );
-    default:
-      return <Placeholder title={navItem(view).label} text={comingSoon(view) ?? ""} />;
-  }
 }
 
-/** Sidebar, top bar, banner stack and the active screen. */
+/** The header, the banner, and the screen for the market and menu in the address. */
 export function AppShell({ onSignOut }: { onSignOut: () => void }) {
-  const [view, setView] = useState<ViewId>(() => initialView(window.location.search, window.localStorage));
-  const [folded, setFolded] = useState(() => loadFolded(window.localStorage));
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const first = useRef(readAddress("india", null));
+  const [market, setMarket] = useState<MarketId>(first.current?.place.market ?? "india");
+  const [place, setPlace] = useState<Place>(first.current?.place ?? redirectPlace(window.location.search, "india") ?? DEFAULT_PLACE("india"));
+  const [chartRoute, setChartRoute] = useState<ParsedRoute | null>(first.current?.chart ?? null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [status, setStatus] = useState<LiveStatus | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
   const [killOn, setKillOn] = useState<boolean | null>(null);
   const [killBusy, setKillBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  const addError = useCallback((text: string) => setActionError((current) => (current.includes(text) ? current : current === "" ? text : `${current} ${text}`)), []);
   const [rates, setRates] = useState<RatesMeta | null>(null);
-  const [ratesDismissed, setRatesDismissed] = useState(
-    () => window.sessionStorage.getItem(RATES_DISMISSED_KEY) === "1",
-  );
-  const [backtestTarget, setBacktestTarget] = useState<BacktestTarget | null>(null);
-  const [optionHint, setOptionHint] = useState<"CE" | "PE" | null>(null);
-  const [sweepDraft, setSweepDraft] = useState<SweepDraft | null>(null);
-  const [botDraft, setBotDraft] = useState<BotDraft | null>(null);
-  const [market, setMarket] = useState<MarketStatus | null>(null);
-  const [marketFailed, setMarketFailed] = useState(false);
-
+  const [ratesDismissed, setRatesDismissed] = useState(() => window.sessionStorage.getItem(RATES_DISMISSED_KEY) === "1");
+  const [drafts, setDrafts] = useState<Drafts>({ backtestTarget: null, optionHint: null, sweepDraft: null, botDraft: null });
+  const [exchange, setExchange] = useState<MarketStatus | null>(null);
+  const [exchangeFailed, setExchangeFailed] = useState(false);
+  const [connections, setConnections] = useState<Mt5Connection[] | null>(null);
+  const [selectedWatch, setSelectedWatch] = useState<string | null>(null);
+  const restored = useRef(false);
   const role = user?.role ?? null;
-  const activeView = resolveView(view, role ?? "owner");
 
+  const userId = user?.id ?? null;
+  const remember = useCallback((next: MarketId) => {
+    if (userId !== null) saveMarket(window.localStorage, userId, next);
+  }, [userId]);
+
+  const go = useCallback((next: Place, route: ParsedRoute | null = null) => {
+    setPlace(next);
+    setChartRoute(route);
+    setMarket(next.market);
+    remember(next.market);
+    const hash = route === null ? placeHash(next) : window.location.hash;
+    if (window.location.hash !== hash) window.location.hash = hash;
+  }, [remember]);
+
+  // Once the user is known: their remembered market, the address they came with, or where they left off before the new header.
   useEffect(() => {
-    if (activeView !== view) {
-      setView(activeView);
+    if (user === null || restored.current) return;
+    restored.current = true;
+    if (first.current !== null) {
+      const saved = loadMarket(window.localStorage, user.id);
+      const asked = first.current.market ? first.current.place : { ...first.current.place, market: saved };
+      const next = resolvePlace(asked, user.role);
+      setMarket(next.market);
+      setPlace(next);
+      saveMarket(window.localStorage, user.id, next.market);
+      const hash = first.current.chart === null ? placeHash(next) : window.location.hash;
+      if (window.location.hash !== hash) window.location.hash = hash;
+      return;
     }
-  }, [activeView, view]);
-
-  useEffect(() => saveView(window.localStorage, activeView), [activeView]);
-  useEffect(() => saveFolded(window.localStorage, folded), [folded]);
+    const saved = loadMarket(window.localStorage, user.id);
+    const target = redirectPlace(window.location.search, saved) ?? legacyStoredPlace(window.localStorage, saved, user.role) ?? DEFAULT_PLACE(saved);
+    setMarket(target.market);
+    go(resolvePlace(target, user.role));
+  }, [user, go]);
 
   useEffect(() => {
-    getMe()
-      .then(setUser)
-      .catch(() => setUser(null));
-    getRates()
-      .then(setRates)
-      .catch(() => setRates(null));
-  }, []);
+    const onHash = () => {
+      const next = readAddress(market, role);
+      if (next === null) return;
+      const asked = role === null ? next.place : resolvePlace(next.place, role);
+      setChartRoute(next.chart);
+      // A shared Settings address names no market: the one in use stays, whatever it was when this listener was made.
+      setPlace((current) => {
+        const resolved = next.market ? asked : { ...asked, market: current.market };
+        return samePlace(current, resolved) ? current : resolved;
+      });
+      if (next.market) {
+        setMarket(asked.market);
+        remember(asked.market);
+      }
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [market, role, remember]);
+
+  const shown = useMemo(() => resolvePlace(place, role), [place, role]);
+
+  function pickMarket(next: MarketId) {
+    go(resolvePlace(placeOf(next, shown.menu, shown.tab, shown.sub), role));
+  }
+  const pickMenu = (menu: MenuId) => go(resolvePlace(placeOf(market, menu), role));
+  const open = useCallback((view: ViewId) => go(placeForView(view, market, role)), [go, market, role]);
+
+  useEffect(() => {
+    getMe().then(setUser).catch((err: unknown) => { setUser(null); addError(`Could not read your account: ${errorText(err)}`); });
+    getRates().then(setRates).catch((err: unknown) => { setRates(null); addError(`Could not read the rates status: ${errorText(err)}`); });
+  }, [addError]);
 
   useEffect(() => {
     let active = true;
     const load = () => {
       getLiveStatus()
-        .then((next) => {
-          if (active) {
-            setStatus(next);
-            setStatusFailed(false);
-          }
-        })
-        .catch(() => {
-          if (active) {
-            setStatus(null);
-            setStatusFailed(true);
-          }
-        });
+        .then((next) => { if (active) { setStatus(next); setStatusFailed(false); } })
+        .catch(() => { if (active) { setStatus(null); setStatusFailed(true); } });
       getGlobalKillSwitch()
         .then((next) => active && setKillOn(next.enabled))
-        .catch(() => undefined);
+        .catch((err: unknown) => active && setActionError(`Could not read the kill switch: ${errorText(err)}`));
     };
     load();
     const timer = window.setInterval(load, STATUS_POLL_MS);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
+    return () => { active = false; window.clearInterval(timer); };
   }, []);
 
-  const refreshMarket = useCallback(() => {
+  const refreshExchange = useCallback(() => {
     getMarketStatus()
-      .then((next) => {
-        setMarket(next);
-        setMarketFailed(false);
-      })
-      .catch(() => {
-        setMarket(null);
-        setMarketFailed(true);
-      });
+      .then((next) => { setExchange(next); setExchangeFailed(false); })
+      .catch(() => { setExchange(null); setExchangeFailed(true); });
   }, []);
-
   useEffect(() => {
-    refreshMarket();
-    const timer = window.setInterval(refreshMarket, MARKET_POLL_MS);
+    refreshExchange();
+    const timer = window.setInterval(refreshExchange, MARKET_POLL_MS);
     return () => window.clearInterval(timer);
-  }, [refreshMarket]);
+  }, [refreshExchange]);
 
-  useEffect(() => {
-    if (!drawerOpen) {
-      return;
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setDrawerOpen(false);
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [drawerOpen]);
-
-  const open = useCallback((next: ViewId) => {
-    setView(next);
-    setDrawerOpen(false);
+  const refreshConnections = useCallback(() => {
+    listMt5Connections()
+      .then((next) => setConnections(next.items))
+      .catch((err: unknown) => setActionError(`Could not read the MT5 connections: ${errorText(err)}`));
   }, []);
+  useEffect(() => {
+    if (market !== "forex" || user === null) return;
+    refreshConnections();
+    const timer = window.setInterval(() => { if (document.visibilityState !== "hidden") refreshConnections(); }, POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [market, user, refreshConnections]);
+
+  const connection = useMemo(() => {
+    if (connections === null) return null;
+    const saved = user === null ? null : window.localStorage.getItem(lastConnectionKey(user.id));
+    return connections.find((c) => c.id === saved) ?? connections[0] ?? null;
+  }, [connections, user]);
 
   async function onToggleKillSwitch() {
-    if (killOn === null || !window.confirm(killSwitchConfirm(!killOn))) {
-      return;
-    }
+    if (killOn === null || !window.confirm(killSwitchConfirm(!killOn))) return;
     setKillBusy(true);
     setActionError("");
     try {
@@ -274,78 +233,64 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
     }
   }
 
-  const banners = selectBanners({ killSwitchOn: killOn === true, status, rates, ratesDismissed });
+  const forex = market === "forex";
+  const banners = selectBanners({
+    market, killSwitchOn: forex ? connection?.kill_switch === true : killOn === true, status, bridge: forex ? bridgeOf(connections, connection) : null, rates, ratesDismissed,
+  });
+  const tabs = shown.menu === "settings" ? [] : tabsFor(market, shown.menu, role);
+  const setDraft = (patch: Partial<Drafts>) => setDrafts((current) => ({ ...current, ...patch }));
+
+  function screen() {
+    const { menu, tab } = shown;
+    if (menu === "settings") {
+      return <SettingsScreen place={shown} market={market} role={role} user={user} onPlace={go} onOpen={open} onRatesChanged={() => getRates().then(setRates).catch((err: unknown) => { setRates(null); addError(`Could not read the rates status: ${errorText(err)}`); })} onCalendarSaved={refreshExchange} />;
+    }
+    if (menu === "strategies") {
+      return (
+        <StrategyStudio
+          onOpenBacktests={(pick) => { setDraft({ backtestTarget: pick }); go(resolvePlace(placeOf(market, "backtests"), role)); }}
+          optionHint={drafts.optionHint} onOptionHintUsed={() => setDraft({ optionHint: null })} onOpenAiSettings={() => open("ai")}
+          sweepDraft={drafts.sweepDraft} onSweepDraftUsed={() => setDraft({ sweepDraft: null })}
+          onCreateBot={(draft) => { setDraft({ botDraft: draft }); open("mt5-bots"); }} />
+      );
+    }
+    if (market === "india") {
+      if (menu === "markets") return tab === "underlyings" ? <UnderlyingsScreen /> : tab === "watchlist" ? <Watchlist selectedId={selectedWatch ?? ""} onSelect={(instrument) => setSelectedWatch(instrument.id)} /> : <OptionChain onUseInStrategy={(right) => { setDraft({ optionHint: right }); go(resolvePlace(placeOf("india", "strategies"), role)); }} />;
+      if (menu === "chart") return <TradingScreen role={role} />;
+      if (menu === "backtests") {
+        return <BacktestsScreen target={drafts.backtestTarget} onDeploy={() => open("deployments")} onOpenAiSettings={() => open("ai")}
+          onUseSweepValues={(draft) => { setDraft({ sweepDraft: draft }); go(resolvePlace(placeOf("india", "strategies"), role)); }} />;
+      }
+      if (menu === "automation") return tab === "signals" ? <SignalsPage onOpen={open} /> : <PaperPanel role={role} feed={status} rates={rates} onOpenRisk={() => go(placeOf(market, "settings", "risk"))} />;
+      if (menu === "activity") return tab === "summary" ? <DailySummary /> : <JournalScreen />;
+      return <ChargesCalculator onOpenRates={() => open("rates")} />;
+    }
+    if (menu === "markets") return <Mt5MarketsScreen userId={userId} />;
+    if (menu === "chart") return <FxChartScreen role={role} initial={chartRoute} />;
+    if (menu === "backtests") return tab === "tlb" ? <Mt5BotsScreen userId={userId} report /> : <FxBacktestScreen />;
+    if (menu === "automation") return <Mt5BotsScreen userId={userId} draft={drafts.botDraft} onDraftUsed={() => setDraft({ botDraft: null })} />;
+    if (menu === "activity") return <Mt5ActivityScreen userId={userId} tab={tab as ActivityTab} />;
+    return <FxToolsScreen />;
+  }
 
   return (
     <div className="shell">
-      <Sidebar
-        view={activeView}
-        role={role}
-        folded={folded}
-        drawerOpen={drawerOpen}
-        onSelect={open}
-        onToggleFold={() => setFolded((value) => !value)}
-        onCloseDrawer={() => setDrawerOpen(false)}
+      <HeaderBar
+        market={market} menu={shown.menu} onMarket={pickMarket} onMenu={pickMenu} user={user}
+        india={{ market: exchange, marketFailed: exchangeFailed, status, statusFailed }}
+        connection={connection} connectionsLoaded={connections !== null}
+        killSwitchOn={forex ? connection?.kill_switch === true : killOn} killSwitchBusy={killBusy}
+        onToggleKillSwitch={() => void onToggleKillSwitch()} onConnectionChanged={refreshConnections}
+        bell={<ApprovalBell enabled={user !== null} />} onOpen={open} onSignOut={onSignOut}
       />
-      <div className="shell-main">
-        <TopBar
-          title={navItem(activeView).label}
-          globalSim={isForexView(activeView)}
-          user={user}
-          market={market}
-          marketFailed={marketFailed}
-          status={status}
-          statusFailed={statusFailed}
-          killSwitchOn={killOn}
-          killSwitchBusy={killBusy}
-          onToggleKillSwitch={() => void onToggleKillSwitch()}
-          onOpenMenu={() => setDrawerOpen(true)}
-          onOpen={open}
-          onSignOut={onSignOut}
-        />
-        <BannerStack banners={banners} onOpen={open} onDismiss={onDismissBanner} />
-        <Mt5ApprovalBanner enabled={user !== null} />
-        {actionError !== "" && (
-          <p className="shell-error" role="alert">
-            {actionError}
-          </p>
+      <BannerStack banners={banners} onOpen={open} onDismiss={onDismissBanner} />
+      {actionError !== "" && <p className="shell-error" role="alert">{actionError}</p>}
+      <main className="shell-content">
+        {tabs.length > 1 && (
+          <Tabs label="Sections" items={tabs.map((t) => ({ id: t.id, label: t.label }))} value={shown.tab} onChange={(id) => go(resolvePlace(placeOf(market, shown.menu, id), role))} />
         )}
-        <main className="shell-content">
-          <Screen
-            view={activeView}
-            role={role}
-            user={user}
-            feed={status}
-            rates={rates}
-            backtestTarget={backtestTarget}
-            optionHint={optionHint}
-            sweepDraft={sweepDraft}
-            onSweepDraftUsed={() => setSweepDraft(null)}
-            botDraft={botDraft}
-            onBotDraftUsed={() => setBotDraft(null)}
-            onCreateBot={(draft) => {
-              setBotDraft(draft);
-              open("mt5-bots");
-            }}
-            onUseSweepValues={(draft) => {
-              setSweepDraft(draft);
-              open("strategies");
-            }}
-            onCalendarSaved={refreshMarket}
-            onOpen={open}
-            onOpenBacktests={(pick) => {
-              setBacktestTarget(pick);
-              open("backtests");
-            }}
-            onUseInStrategy={(right) => {
-              setOptionHint(right);
-              open("strategies");
-            }}
-            onOptionHintUsed={() => setOptionHint(null)}
-            onRatesChanged={() => getRates().then(setRates).catch(() => setRates(null))}
-          />
-        </main>
-      </div>
+        {screen()}
+      </main>
     </div>
   );
 }

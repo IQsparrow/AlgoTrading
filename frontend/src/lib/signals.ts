@@ -3,8 +3,8 @@ import type { PaperDeployment, PaperSignal, StrategySignal } from "../api/types"
 import type { BadgeVariant } from "../components/ui/Badge";
 import type { Bar } from "./candles";
 
-export const SIGNAL_UP = "#26a69a";
-export const SIGNAL_DOWN = "#ef5350";
+export const SIGNAL_UP = "--up";
+export const SIGNAL_DOWN = "--down";
 
 export interface SignalMarker {
   /** UTC seconds, equal to a loaded bar's time. */

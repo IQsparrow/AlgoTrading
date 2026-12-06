@@ -1,6 +1,20 @@
 export const AUTH_EXPIRED_EVENT = "auth:expired";
 
-const TOKEN_KEY = "algo.token";
+/** The key older builds kept the session token under. It is only ever removed now. */
+export const LEGACY_TOKEN_KEY = "algo.token";
+const SESSION_CHANNEL = "algo.session.v1";
+
+/** The session lives in memory only: nothing secret is written to browser storage. */
+let memoryToken: string | null = null;
+
+export function removeLegacyToken(): void {
+  try {
+    window.localStorage.removeItem(LEGACY_TOKEN_KEY);
+    window.sessionStorage.removeItem(LEGACY_TOKEN_KEY);
+  } catch {
+    // Storage can be blocked; there is then nothing stored to remove.
+  }
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -17,16 +31,61 @@ export class ApiError extends Error {
 }
 
 export function getToken(): string | null {
-  return window.localStorage.getItem(TOKEN_KEY);
+  return memoryToken;
 }
 
 export function setToken(token: string): void {
-  window.localStorage.setItem(TOKEN_KEY, token);
+  memoryToken = token;
+  removeLegacyToken();
 }
 
 export function clearToken(): void {
-  window.localStorage.removeItem(TOKEN_KEY);
+  memoryToken = null;
+  removeLegacyToken();
 }
+
+type SessionMessage = { type: "request" } | { type: "offer"; token: string };
+
+function openChannel(): BroadcastChannel | null {
+  return typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(SESSION_CHANNEL);
+}
+
+/**
+ * Tabs of this browser share the session in memory, never in storage: a tab that opens (a chart in a new tab)
+ * asks the other open tabs of this same origin, and one that is signed in answers. With no other tab, the user signs in.
+ */
+export function serveSession(): () => void {
+  const channel = openChannel();
+  if (channel === null) return () => undefined;
+  channel.onmessage = (event: MessageEvent<SessionMessage>) => {
+    if (event.data?.type === "request" && memoryToken !== null) channel.postMessage({ type: "offer", token: memoryToken } satisfies SessionMessage);
+  };
+  return () => channel.close();
+}
+
+/** Ask the other open tabs for the session. Resolves true when one answered within the wait. */
+export function restoreSession(waitMs = 400): Promise<boolean> {
+  if (memoryToken !== null) return Promise.resolve(true);
+  const channel = openChannel();
+  if (channel === null) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const done = (ok: boolean) => {
+      window.clearTimeout(timer);
+      channel.close();
+      resolve(ok);
+    };
+    const timer = window.setTimeout(() => done(false), waitMs);
+    channel.onmessage = (event: MessageEvent<SessionMessage>) => {
+      if (event.data?.type === "offer" && typeof event.data.token === "string") {
+        memoryToken = event.data.token;
+        done(true);
+      }
+    };
+    channel.postMessage({ type: "request" } satisfies SessionMessage);
+  });
+}
+
+removeLegacyToken();
 
 interface ErrorBody {
   error?: { code?: string; message?: string; details?: unknown };

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { createChart, LineStyle, TickMarkType, type IChartApi, type IPriceLine, type ISeriesApi, type Time } from "lightweight-charts";
 import { formatChartTime, type ChartZone, type FxBar } from "../../lib/fx";
+import { removeChart } from "../../lib/chartLifecycle";
 import { cssColor } from "../../lib/theme";
 
 interface Props {
@@ -27,7 +28,7 @@ export function FxChart({ bars, bid, ask, precision, label, zone }: Props) {
     const chart = createChart(el, {
       width: el.clientWidth,
       height: el.clientHeight,
-      layout: { background: { color: cssColor("--bg") }, textColor: cssColor("--text-2"), fontSize: 12, fontFamily: "IBM Plex Mono" },
+      layout: { background: { color: cssColor("--bg") }, textColor: cssColor("--text-2"), fontSize: 12, fontFamily: "JetBrains Mono" },
       grid: { vertLines: { color: cssColor("--surface") }, horzLines: { color: cssColor("--surface") } },
       rightPriceScale: { borderColor: cssColor("--border") },
       timeScale: { borderColor: cssColor("--border"), timeVisible: true, secondsVisible: false },
@@ -41,7 +42,7 @@ export function FxChart({ bars, bid, ask, precision, label, zone }: Props) {
     seriesRef.current = series;
     return () => {
       observer.disconnect();
-      chart.remove();
+      removeChart(chart);
       chartRef.current = null;
       seriesRef.current = null;
       linesRef.current = [];

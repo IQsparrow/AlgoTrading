@@ -12,7 +12,7 @@ import { FormField } from "../ui/FormField";
  * The kill switch, always visible. Turning it on is one click: from then on the app refuses every new
  * opening order; closing, cancelling and changing stops still work. Turning it off asks first.
  */
-export function Mt5KillSwitch({ connection, onChanged }: { connection: Mt5Connection; onChanged: () => void }) {
+export function Mt5KillSwitch({ connection, onChanged, compact = false }: { connection: Mt5Connection; onChanged: () => void; compact?: boolean }) {
   const on = connection.kill_switch === true;
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -38,7 +38,7 @@ export function Mt5KillSwitch({ connection, onChanged }: { connection: Mt5Connec
         title={on ? "New orders are refused. Click to turn the kill switch off." : "Refuse every new opening order at once"}>
         {on ? "KILL SWITCH ON" : "Kill switch"}
       </Button>
-      <span className="ui-field-hint">{on ? "New orders are refused. You can still close, cancel and change stops." : "Off"}</span>
+      {!compact && <span className="ui-field-hint">{on ? "New orders are refused. You can still close, cancel and change stops." : "Off"}</span>}
       {error !== "" && <span className="ui-field-error" role="alert">{error}</span>}
       <ConfirmDialog open={confirm} title="Turn the kill switch off?" destructive={false} confirmLabel="Turn off" busy={busy}
         consequence="New orders will be accepted again, subject to the risk limits." onConfirm={() => void set(false)} onClose={() => setConfirm(false)} />
@@ -64,6 +64,21 @@ function draftOf(r: Mt5Risk): Draft {
     requireStop: r.require_stop,
     symbols: r.allowed_symbols === null ? "" : r.allowed_symbols.join(", "),
   };
+}
+
+/** The limits in use, read only. They are changed in Settings > Risk limits. */
+export function Mt5LimitsInUse({ risk, error }: { risk: Mt5Risk | null; error: string }) {
+  return (
+    <p className="mt5-limits-line ui-field-hint" role="status">
+      {error !== "" ? `Could not read the risk limits: ${error}` : risk === null ? "Reading the risk limits..." : (
+        <>
+          Limits in use: up to {risk.max_lots_per_order} lots an order, {risk.max_open_positions} open positions, {risk.max_total_lots} lots in all
+          {risk.effective_daily_loss_limit !== null ? `, daily loss ${risk.effective_daily_loss_limit}` : ""}{risk.require_stop ? ", a stop is required" : ""}.{" "}
+        </>
+      )}
+      <a href="#/settings/risk">Change them in Settings</a>
+    </p>
+  );
 }
 
 /** The risk settings that the app enforces on every order. The bridge has hard limits of its own that this cannot raise. */

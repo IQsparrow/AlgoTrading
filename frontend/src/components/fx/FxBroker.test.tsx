@@ -48,6 +48,17 @@ describe("Forex screens with a broker connection", () => {
     expect(screen.queryByTestId("workspace")).toBeNull();
   });
 
+  it("chart: the enclosing labels follow the source, real broker data is not called a simulation, the sample is", async () => {
+    render(<FxChartScreen role="member" />);
+    await screen.findByTestId("workspace");
+    expect(screen.getByRole("heading", { name: "Forex chart" })).toBeTruthy();
+    expect(screen.queryByText("GLOBAL-SIM")).toBeNull();
+    expect(screen.queryByText(/Simulation only/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Offline sample/ }));
+    expect(screen.getByRole("heading", { name: /offline sample/ })).toBeTruthy();
+    expect(screen.getAllByText(/Simulation only/).length).toBeGreaterThan(0);
+  });
+
   it("chart: switches the connection", async () => {
     render(<FxChartScreen role="member" />);
     await screen.findByTestId("workspace");

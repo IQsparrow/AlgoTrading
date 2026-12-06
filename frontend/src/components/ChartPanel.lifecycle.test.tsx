@@ -15,14 +15,18 @@ class FakeChart {
   guard() {
     if (this.disposed) throw new Error("Object is disposed");
   }
+  /** lightweight-charts 4.2: a call on a removed chart does not throw, it schedules a draw that throws when the frame runs. */
+  late() {
+    if (this.disposed) window.requestAnimationFrame(() => { throw new Error("Object is disposed"); });
+  }
   series() {
     return {
-      setData: () => this.guard(),
-      setMarkers: () => this.guard(),
-      applyOptions: () => this.guard(),
-      createPriceLine: () => { this.guard(); return { applyOptions: () => this.guard() }; },
-      removePriceLine: () => this.guard(),
-      priceScale: () => ({ applyOptions: () => this.guard() }),
+      setData: () => this.late(),
+      setMarkers: () => this.late(),
+      applyOptions: () => this.late(),
+      createPriceLine: () => { this.late(); return { applyOptions: () => this.late() }; },
+      removePriceLine: () => this.late(),
+      priceScale: () => ({ applyOptions: () => this.late() }),
       priceToCoordinate: () => { this.guard(); return 10; },
       coordinateToPrice: () => { this.guard(); return 10; },
     };
@@ -31,7 +35,7 @@ class FakeChart {
   addHistogramSeries() { this.guard(); return this.series(); }
   addLineSeries() { this.guard(); return this.series(); }
   removeSeries() { this.guard(); }
-  applyOptions() { this.guard(); }
+  applyOptions() { this.late(); }
   subscribeCrosshairMove() { this.guard(); }
   clearCrosshairPosition() { this.guard(); }
   setCrosshairPosition() { this.guard(); }
@@ -117,6 +121,13 @@ describe("ChartPanel lifecycle", () => {
     view.unmount();
     expect(() => act(() => flushBrowser())).not.toThrow();
     expect(created.every((chart) => chart.disposed)).toBe(true);
+  });
+
+  it("schedules no draw on a chart that was removed while idle (leaving the chart after it settled)", () => {
+    const view = render(panel([]));
+    act(() => flushBrowser());
+    view.unmount();
+    expect(() => act(() => flushBrowser())).not.toThrow();
   });
 
   it("survives a pane being switched off and on and the strict-mode remount that dev builds do", () => {

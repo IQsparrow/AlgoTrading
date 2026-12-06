@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { Plus, RefreshCw, Pause, Play, ShieldAlert } from "lucide-react";
+import { Plus, RefreshCw, Pause, Play } from "lucide-react";
 import { apiRequest, errorMessage } from "../api/client";
 import {
   createAccount, createDeployment, getAccount, getLedger, getOrderDetail, getOrders, getReconciliation,
-  getRiskEvents, listAccounts, listDeployments, setDeploymentEnabled, setKillSwitch, stepDeployment,
-  updateRiskProfile, type RiskProfileUpdate,
+  getRiskEvents, listAccounts, listDeployments, setDeploymentEnabled, stepDeployment,
 } from "../api/paper";
 import { listStrategies, listVersions } from "../api/strategies";
 import { backtestOnlyFeatures, refusalMessage } from "../lib/legs";
@@ -17,7 +16,6 @@ import { formatAsOf, instrumentsUrl } from "../lib/market";
 import { describeInstrument, reconcileLabel, stepSummary, validateCapital } from "../lib/paper";
 import { DUPLICATE_DEPLOYMENT_TEXT, dayRealized, deploymentPayload, duplicateDeploymentId, istDay, signalSourceLabel } from "../lib/deployments";
 import { InstrumentPicker } from "./InstrumentPicker";
-import { RiskLimitsForm } from "./RiskLimitsForm";
 import { DeploymentDetails } from "./DeploymentDetails";
 import { Badge } from "./ui/Badge";
 import { Banner } from "./ui/Banner";
@@ -37,7 +35,7 @@ interface AccountData {
   view: PaperAccountView; recon: ReconcileReport; deployments: PaperDeployment[];
   orders: PaperOrder[]; ledger: PaperLedgerRow[]; risk: PaperRiskEvent[];
 }
-interface Props { role?: string | null; feed?: LiveStatus | null; rates?: RatesMeta | null }
+interface Props { role?: string | null; feed?: LiveStatus | null; rates?: RatesMeta | null; onOpenRisk?: () => void }
 interface Confirmation { title: string; text: string; action: () => Promise<string | void> }
 
 async function loadAccount(id: string): Promise<AccountData> {
@@ -47,7 +45,7 @@ async function loadAccount(id: string): Promise<AccountData> {
   return { view, recon, deployments, orders, ledger, risk };
 }
 
-export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
+export function PaperPanel({ role = null, feed = null, rates = null, onOpenRisk }: Props) {
   const [accounts, setAccounts] = useState<PaperAccount[]>([]);
   const [accountId, setAccountId] = useState("");
   const [data, setData] = useState<AccountData | null>(null);
@@ -160,9 +158,6 @@ export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
     const result = await stepDeployment(deployment.id);
     setStepResults((current) => ({ ...current, [deployment.id]: result })); return stepSummary(result);
   });
-  const onSaveLimits = (body: RiskProfileUpdate) => runAction(async () => {
-    await updateRiskProfile(accountId, body); return "Risk limits saved.";
-  });
   async function onDetails(order: PaperOrder) {
     setBusy(true); setActionError("");
     try { setDetail(await getOrderDetail(order.id)); }
@@ -199,16 +194,16 @@ export function PaperPanel({ role = null, feed = null, rates = null }: Props) {
         <KpiCard label="Open positions" value={String(data.view.positions.filter((position) => position.net_qty !== 0).length)} context="account positions" />
       </div>
       <div className="deployment-actions"><Badge variant={data.view.mode === LIVE_MODE ? "live-paper" : "paper"}>{data.view.mode === LIVE_MODE ? "LIVE PAPER" : "PAPER"}</Badge>
-        <Button variant="danger" aria-pressed={data.view.kill_switch} disabled={busy} onClick={() => setConfirmation({
-          title: data.view.kill_switch ? "Turn account kill switch off?" : "Turn account kill switch on?",
-          text: data.view.kill_switch ? "New entries are allowed again on this account." : "New entries are blocked on this account. Exits still run.",
-          action: async () => { await setKillSwitch(accountId, !data.view.kill_switch); return "Account kill switch updated."; },
-        })}><ShieldAlert size={16} aria-hidden="true" />{data.view.kill_switch ? "Account kill switch ON" : "Account kill switch"}</Button>
         <Button onClick={() => void runAction(async () => { const recon = await getReconciliation(accountId); return reconcileLabel(recon).text; })} busy={busy}><RefreshCw size={16} aria-hidden="true" /> Reconcile</Button>
       </div>
       {data.view.kill_switch && <Banner tone="danger" text="Account kill switch is on. New entries are blocked; exits still run." />}
-      <details className="deployment-disclosure"><summary>Risk limits</summary><RiskLimitsForm key={`${data.view.id}-${data.view.risk_profile.version}`} profile={data.view.risk_profile}
-        busy={busy} onSave={(body) => void onSaveLimits(body)} /></details>
+      <section className="deployment-limits" aria-label="Risk limits in use">
+        <h3>Risk limits in use</h3>
+        <p className="ui-field-hint">
+          Max order qty <span className="ui-number">{data.view.risk_profile.max_order_qty}</span> · max notional <span className="ui-number">{data.view.risk_profile.max_notional}</span> · max open positions <span className="ui-number">{data.view.risk_profile.max_open_positions}</span> · max loss per trade <span className="ui-number">{data.view.risk_profile.max_trade_loss ?? "no limit"}</span> · max daily loss <span className="ui-number">{data.view.risk_profile.max_daily_loss ?? "no limit"}</span> · account kill switch {data.view.kill_switch ? "ON" : "off"}.
+          {onOpenRisk && <> <Button variant="ghost" onClick={onOpenRisk}>Change in Settings &gt; Risk limits</Button></>}
+        </p>
+      </section>
       <details className="deployment-disclosure"><summary>{reconcileLabel(data.recon).text}</summary>
         <ul>{data.recon.checks.map((check) => <li key={check.name}>{check.ok ? "OK" : "Mismatch"}: {check.name} — {check.detail}</li>)}</ul>
         <p className="ui-field-hint">Cash in ledger <Money value={data.recon.cash.ledger} />; expected from executions <Money value={data.recon.cash.expected} />.</p>

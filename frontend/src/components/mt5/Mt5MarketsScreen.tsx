@@ -15,7 +15,7 @@ import { SelectField } from "../ui/SelectField";
 import { Mt5AccountPanel } from "./Mt5AccountPanel";
 import { Mt5OrdersLog } from "./Mt5OrdersLog";
 import { Mt5OrderTicket } from "./Mt5OrderTicket";
-import { Mt5KillSwitch, Mt5RiskPanel } from "./Mt5RiskPanel";
+import { Mt5LimitsInUse } from "./Mt5RiskPanel";
 import { Mt5ConnectionLine } from "./Mt5ConnectionLine";
 import { Mt5SymbolDetails } from "./Mt5SymbolDetails";
 import { Mt5WatchPanel } from "./Mt5WatchPanel";
@@ -199,7 +199,6 @@ export function Mt5MarketsScreen({ userId }: { userId: string | null }) {
           <h2>Markets <Badge variant="paper">{connection?.is_demo === false ? "MT5 · NOT DEMO" : "MT5 · DEMO"}</Badge></h2>
           <p className="ui-field-hint">The symbols of your broker account, with their real settings and live prices. Orders go to a demo account only, after the app's risk checks.</p>
         </div>
-        {connection && <Mt5KillSwitch connection={connection} onChanged={() => { void refresh(); void riskState.reload(); }} />}
       </div>
 
       {loadError !== "" && <Banner tone="danger" text={loadError} action={{ label: "Retry", onClick: () => void refresh() }} />}
@@ -270,12 +269,12 @@ export function Mt5MarketsScreen({ userId }: { userId: string | null }) {
 
           <section className="mt5-ws-account">
             <Button aria-expanded={ordersOpen} onClick={() => setOrdersOpen(!ordersOpen)}>
-              {ordersOpen ? "Hide orders and risk" : `Orders log and risk settings (${log.total})`}
+              {ordersOpen ? "Hide orders log" : `Orders log (${log.total})`}
             </Button>
             {ordersOpen && (
               <>
                 <Mt5OrdersLog log={log} />
-                <Mt5RiskPanel connection={connection} risk={riskState.risk} error={riskState.error} save={riskState.save} />
+                <Mt5LimitsInUse risk={riskState.risk} error={riskState.error} />
               </>
             )}
           </section>

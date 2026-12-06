@@ -24,6 +24,7 @@ import { featureSkips, positionsSummary } from "../lib/positions";
 import { PositionsTable } from "./PositionsTable";
 import { exitReasonLabel, formatPercent } from "../lib/format";
 import { instrumentsUrl } from "../lib/market";
+import { removeChart } from "../lib/chartLifecycle";
 import { cssColor } from "../lib/theme";
 import { InstrumentPicker } from "./InstrumentPicker";
 import { Badge } from "./ui/Badge";
@@ -128,7 +129,7 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
     observer.observe(el);
     return () => {
       observer.disconnect();
-      chart.remove();
+      removeChart(chart);
     };
   }, [result]);
 

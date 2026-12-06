@@ -1,5 +1,6 @@
 import { initialViewFor } from "./connections";
 
+/** Screen ids from before the two-row header. Screens, banners and stored views still use them; each maps to a place below. */
 export type ViewId =
   | "chart"
   | "chain"
@@ -22,156 +23,204 @@ export type ViewId =
   | "users"
   | "account";
 
-export type GroupId = "trade" | "build" | "run" | "forex" | "system";
+export type MarketId = "india" | "forex";
+export type MenuId = "markets" | "chart" | "strategies" | "backtests" | "automation" | "activity" | "tools" | "settings";
 
-export interface NavItem {
-  id: ViewId;
-  label: string;
-  group: GroupId;
-  /** One line shown on a "Coming soon" page. Empty when the screen exists. */
-  comingSoon: string;
-  ownerOnly: boolean;
+export interface Place {
+  market: MarketId;
+  menu: MenuId;
+  /** The tab inside the menu item, or the Settings section. Empty when the menu item has one screen. */
+  tab: string;
+  /** The tab inside a Settings section (Connections: flattrade, mt5, telegram, ai). */
+  sub: string;
 }
 
-export const GROUP_LABELS: Record<GroupId, string> = {
-  trade: "Trade",
-  build: "Build",
-  run: "Run",
-  forex: "Forex",
-  system: "System",
-};
+export interface TabSpec {
+  id: string;
+  label: string;
+  ownerOnly?: boolean;
+}
 
-export const NAV_ITEMS: readonly NavItem[] = [
-  { id: "chart", label: "Chart", group: "trade", comingSoon: "", ownerOnly: false },
-  { id: "chain", label: "Option chain", group: "trade", comingSoon: "", ownerOnly: false },
-  { id: "strategies", label: "Strategies", group: "build", comingSoon: "", ownerOnly: false },
-  {
-    id: "backtests",
-    label: "Backtests",
-    group: "build",
-    comingSoon: "",
-    ownerOnly: false,
-  },
-  { id: "deployments", label: "Deployments", group: "run", comingSoon: "", ownerOnly: false },
-  {
-    id: "signals",
-    label: "Signals",
-    group: "run",
-    comingSoon: "",
-    ownerOnly: false,
-  },
-  {
-    id: "journal",
-    label: "Journal",
-    group: "run",
-    comingSoon: "",
-    ownerOnly: false,
-  },
-  { id: "summary", label: "Daily summary", group: "run", comingSoon: "", ownerOnly: false },
-  { id: "fx-chart", label: "Pairs and chart", group: "forex", comingSoon: "", ownerOnly: false },
-  { id: "fx-tools", label: "Calculators", group: "forex", comingSoon: "", ownerOnly: false },
-  { id: "fx-backtest", label: "Forex backtest", group: "forex", comingSoon: "", ownerOnly: false },
-  { id: "mt5-markets", label: "Markets (MT5)", group: "forex", comingSoon: "", ownerOnly: false },
-  { id: "mt5-bots", label: "Bots (MT5)", group: "forex", comingSoon: "", ownerOnly: false },
-  { id: "mt5", label: "MT5", group: "forex", comingSoon: "", ownerOnly: false },
-  { id: "connections", label: "Connections", group: "system", comingSoon: "", ownerOnly: false },
-  {
-    id: "rates",
-    label: "Charges and margin",
-    group: "system",
-    comingSoon: "",
-    ownerOnly: false,
-  },
-  {
-    id: "ai",
-    label: "AI",
-    group: "system",
-    comingSoon: "",
-    ownerOnly: false,
-  },
-  { id: "alerts", label: "Alerts", group: "system", comingSoon: "", ownerOnly: false },
-  {
-    id: "users",
-    label: "Users",
-    group: "system",
-    comingSoon: "",
-    ownerOnly: true,
-  },
-  {
-    id: "account",
-    label: "Account",
-    group: "system",
-    comingSoon: "",
-    ownerOnly: false,
-  },
+export const MARKETS: readonly { id: MarketId; label: string }[] = [
+  { id: "india", label: "India" },
+  { id: "forex", label: "Forex" },
 ];
 
-export const DEFAULT_VIEW: ViewId = "chart";
-export const VIEW_KEY = "algo.view";
-export const SIDEBAR_KEY = "algo.sidebar";
+/** The same eight pills for both markets. */
+export const MENU_ITEMS: readonly { id: MenuId; label: string }[] = [
+  { id: "markets", label: "Markets" },
+  { id: "chart", label: "Chart" },
+  { id: "strategies", label: "Strategies" },
+  { id: "backtests", label: "Backtests" },
+  { id: "automation", label: "Automation" },
+  { id: "activity", label: "Activity" },
+  { id: "tools", label: "Tools" },
+  { id: "settings", label: "Settings" },
+];
 
-const GROUP_ORDER: GroupId[] = ["trade", "build", "run", "forex", "system"];
+export const SETTINGS_SECTIONS: readonly TabSpec[] = [
+  { id: "connections", label: "Connections" },
+  { id: "risk", label: "Risk limits" },
+  { id: "charges", label: "Charges and margin" },
+  { id: "alerts", label: "Alerts and reminders" },
+  { id: "users", label: "Users", ownerOnly: true },
+  { id: "account", label: "Account" },
+];
+
+export const CONNECTION_TABS: readonly TabSpec[] = [
+  { id: "flattrade", label: "Flattrade" },
+  { id: "mt5", label: "MT5" },
+  { id: "telegram", label: "Telegram" },
+  { id: "ai", label: "AI" },
+];
+
+const TABS: Record<string, readonly TabSpec[]> = {
+  "india.markets": [
+    { id: "chain", label: "Option chain" },
+    { id: "watchlist", label: "Watchlist" },
+    { id: "underlyings", label: "Underlyings" },
+  ],
+  "forex.markets": [{ id: "symbols", label: "Broker symbols" }],
+  "india.backtests": [{ id: "runs", label: "Backtests" }],
+  "forex.backtests": [
+    { id: "fx", label: "Forex backtest" },
+    { id: "tlb", label: "Trendline Breaker report" },
+  ],
+  "india.automation": [
+    { id: "deployments", label: "Deployments" },
+    { id: "signals", label: "Signals" },
+  ],
+  "forex.automation": [{ id: "bots", label: "Bots" }],
+  "india.activity": [
+    { id: "journal", label: "Journal" },
+    { id: "summary", label: "Daily summary" },
+  ],
+  "forex.activity": [
+    { id: "orders", label: "Orders log" },
+    { id: "deals", label: "Deals" },
+    { id: "results", label: "Bot results" },
+  ],
+  "india.tools": [{ id: "charges", label: "Charges calculator" }],
+  "forex.tools": [{ id: "calculators", label: "Calculators" }],
+};
+
+export const DEFAULT_MARKET: MarketId = "india";
+export const VIEW_KEY = "algo.view";
+export const marketKey = (userId: string): string => `algo.market.v1.${userId}`;
 
 type ReadableStorage = Pick<Storage, "getItem">;
 type WritableStorage = Pick<Storage, "setItem">;
 
-export function navItem(id: ViewId): NavItem {
-  return NAV_ITEMS.find((item) => item.id === id) ?? NAV_ITEMS[0];
+export function isMarketId(value: unknown): value is MarketId {
+  return value === "india" || value === "forex";
 }
+
+export function isMenuId(value: unknown): value is MenuId {
+  return MENU_ITEMS.some((item) => item.id === value);
+}
+
+export function menuLabel(menu: MenuId): string {
+  return MENU_ITEMS.find((item) => item.id === menu)?.label ?? "";
+}
+
+/** Tabs a menu item shows: Settings sections for Settings, otherwise the market's own tabs. */
+export function tabsFor(market: MarketId, menu: MenuId, role: string | null): TabSpec[] {
+  const list = menu === "settings" ? SETTINGS_SECTIONS : TABS[`${market}.${menu}`] ?? [];
+  return list.filter((tab) => tab.ownerOnly !== true || role === "owner");
+}
+
+/** Every pill is for everyone; owner-only parts are tabs and sections inside, never pills. */
+export function menuItems(): readonly { id: MenuId; label: string }[] {
+  return MENU_ITEMS;
+}
+
+/** A place with every missing or no-longer-allowed part replaced by its default. */
+export function resolvePlace(place: Partial<Place> & { menu: MenuId; market: MarketId }, role: string | null): Place {
+  const tabs = tabsFor(place.market, place.menu, role);
+  const tab = tabs.some((entry) => entry.id === place.tab) ? (place.tab as string) : tabs[0]?.id ?? "";
+  let sub = "";
+  if (place.menu === "settings" && tab === "connections") {
+    sub = CONNECTION_TABS.some((entry) => entry.id === place.sub) ? (place.sub as string) : CONNECTION_TABS[0].id;
+  }
+  return { market: place.market, menu: place.menu, tab, sub };
+}
+
+export const placeOf = (market: MarketId, menu: MenuId, tab = "", sub = ""): Place => ({ market, menu, tab, sub });
+
+/** Where each old screen id lives now. `market` is empty for shared screens: they stay on the market in use. */
+export const LEGACY_VIEWS: Record<ViewId, { market: MarketId | null; menu: MenuId; tab: string; sub: string }> = {
+  chart: { market: "india", menu: "chart", tab: "", sub: "" },
+  chain: { market: "india", menu: "markets", tab: "chain", sub: "" },
+  strategies: { market: null, menu: "strategies", tab: "", sub: "" },
+  backtests: { market: "india", menu: "backtests", tab: "runs", sub: "" },
+  deployments: { market: "india", menu: "automation", tab: "deployments", sub: "" },
+  signals: { market: "india", menu: "automation", tab: "signals", sub: "" },
+  journal: { market: "india", menu: "activity", tab: "journal", sub: "" },
+  summary: { market: "india", menu: "activity", tab: "summary", sub: "" },
+  "fx-chart": { market: "forex", menu: "chart", tab: "", sub: "" },
+  "fx-tools": { market: "forex", menu: "tools", tab: "calculators", sub: "" },
+  "fx-backtest": { market: "forex", menu: "backtests", tab: "fx", sub: "" },
+  mt5: { market: "forex", menu: "settings", tab: "connections", sub: "mt5" },
+  "mt5-markets": { market: "forex", menu: "markets", tab: "symbols", sub: "" },
+  "mt5-bots": { market: "forex", menu: "automation", tab: "bots", sub: "" },
+  connections: { market: null, menu: "settings", tab: "connections", sub: "flattrade" },
+  rates: { market: null, menu: "settings", tab: "charges", sub: "" },
+  ai: { market: null, menu: "settings", tab: "connections", sub: "ai" },
+  alerts: { market: null, menu: "settings", tab: "alerts", sub: "" },
+  users: { market: null, menu: "settings", tab: "users", sub: "" },
+  account: { market: null, menu: "settings", tab: "account", sub: "" },
+};
 
 export function isViewId(value: unknown): value is ViewId {
-  return NAV_ITEMS.some((item) => item.id === value);
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(LEGACY_VIEWS, value);
 }
 
-/** Members never see owner-only screens. */
-export function visibleItems(role: string | null): NavItem[] {
-  return NAV_ITEMS.filter((item) => !item.ownerOnly || role === "owner");
+/** The place an old screen id opens. Opening a screen of the other market switches the market. */
+export function placeForView(id: ViewId, currentMarket: MarketId, role: string | null = "owner"): Place {
+  const target = LEGACY_VIEWS[id];
+  return resolvePlace({ market: target.market ?? currentMarket, menu: target.menu, tab: target.tab, sub: target.sub }, role);
 }
 
-export function groupedNav(role: string | null): { group: GroupId; label: string; items: NavItem[] }[] {
-  const items = visibleItems(role);
-  return GROUP_ORDER.map((group) => ({
-    group,
-    label: GROUP_LABELS[group],
-    items: items.filter((item) => item.group === group),
-  })).filter((entry) => entry.items.length > 0);
+/** The address of a place. Settings has no market in its address; the remembered market stays. */
+export function placeHash(place: Place): string {
+  const parts = place.menu === "settings" ? ["settings"] : [place.market, place.menu];
+  if (place.tab !== "") parts.push(place.tab);
+  if (place.sub !== "") parts.push(place.sub);
+  return `#/${parts.join("/")}`;
 }
 
-/** The stored view, or the default when it is missing, unknown or no longer allowed. */
-export function resolveView(raw: unknown, role: string | null): ViewId {
-  if (!isViewId(raw)) {
-    return DEFAULT_VIEW;
+/** An address back to a place, or null when it is not one of ours. The MT5 chart address is handled by the chart route. */
+export function parsePlaceHash(hash: string, market: MarketId, role: string | null): Place | null {
+  const parts = hash.replace(/^#\/?/, "").split("?")[0].split("/").filter((p) => p !== "");
+  if (parts.length === 0) return null;
+  if (parts[0] === "settings") return resolvePlace({ market, menu: "settings", tab: parts[1] ?? "", sub: parts[2] ?? "" }, role);
+  if (isMarketId(parts[0]) && isMenuId(parts[1]) && parts[1] !== "settings") {
+    return resolvePlace({ market: parts[0], menu: parts[1], tab: parts[2] ?? "" }, role);
   }
-  return visibleItems(role).some((item) => item.id === raw) ? raw : DEFAULT_VIEW;
+  if (isViewId(parts[0])) return placeForView(parts[0], market, role);
+  return null;
 }
 
-export function loadView(storage: ReadableStorage): ViewId {
-  return resolveView(storage.getItem(VIEW_KEY), "owner");
+export function loadMarket(storage: ReadableStorage, userId: string | null): MarketId {
+  if (userId === null) return DEFAULT_MARKET;
+  const raw = storage.getItem(marketKey(userId));
+  return isMarketId(raw) ? raw : DEFAULT_MARKET;
 }
 
-export function saveView(storage: WritableStorage, view: ViewId): void {
-  storage.setItem(VIEW_KEY, view);
+/** Only the choice of market is remembered, per signed-in user. It is not secret. */
+export function saveMarket(storage: WritableStorage, userId: string, market: MarketId): void {
+  storage.setItem(marketKey(userId), market);
 }
 
-/** The broker login redirect opens Connections; otherwise the remembered view. */
-export function initialView(search: string, storage: ReadableStorage): ViewId {
-  return initialViewFor(search) ?? loadView(storage);
+/** The old stored view, used once to land where the user left off before the new header. */
+export function legacyStoredPlace(storage: ReadableStorage, market: MarketId, role: string | null): Place | null {
+  const raw = storage.getItem(VIEW_KEY);
+  return isViewId(raw) ? placeForView(raw, market, role) : null;
 }
 
-export function loadFolded(storage: ReadableStorage): boolean {
-  return storage.getItem(SIDEBAR_KEY) === "folded";
+/** The broker login redirect opens Settings > Connections > Flattrade. */
+export function redirectPlace(search: string, market: MarketId): Place | null {
+  return initialViewFor(search) === null ? null : placeOf(market, "settings", "connections", "flattrade");
 }
 
-export function saveFolded(storage: WritableStorage, folded: boolean): void {
-  storage.setItem(SIDEBAR_KEY, folded ? "folded" : "open");
-}
-
-export function comingSoon(id: ViewId): string | null {
-  const text = navItem(id).comingSoon;
-  return text === "" ? null : text;
-}
-
-/** Forex simulation screens: the shell shows GLOBAL-SIM and Forex hours for them. The MT5 screen is a demo broker link, not a simulation. */
-export function isForexView(id: ViewId): boolean {
-  return navItem(id).group === "forex" && id !== "mt5" && id !== "mt5-markets" && id !== "mt5-bots";
-}
+export const DEFAULT_PLACE = (market: MarketId): Place => placeOf(market, "markets", TABS[`${market}.markets`][0].id);

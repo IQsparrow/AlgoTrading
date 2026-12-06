@@ -4,12 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api/mt5";
 import { ApiError } from "../../api/client";
 import * as strategies from "../../api/strategies";
-import type { Mt5Approval, Mt5BotResults, Mt5Connection, Mt5Decision, Mt5Deployment, Mt5DeploymentDetail } from "../../api/mt5";
+import type { Mt5BotResults, Mt5Connection, Mt5Decision, Mt5Deployment, Mt5DeploymentDetail } from "../../api/mt5";
 import type { StrategyDsl } from "../../api/types";
 import type { Bar } from "../../lib/candles";
 import { bodyFromForm, botMarkers, EMPTY_FORM, moneyTone, secondsLeft, shortValue, signedMoney } from "../../lib/mt5Bots";
 import { orderRecord } from "./mt5TestData";
-import { Mt5ApprovalBanner } from "./Mt5ApprovalBanner";
 import { Mt5BotForm } from "./Mt5BotForm";
 import { Mt5BotPage } from "./Mt5BotPage";
 import { Mt5BotsScreen } from "./Mt5BotsScreen";
@@ -53,11 +52,6 @@ const results = (over: Partial<Mt5BotResults> = {}): Mt5BotResults => ({
     position_id: 9001, side: "buy", volume: "0.01", opened_at: "2026-12-04T10:00:00+00:00", closed_at: "2026-12-04T10:30:00+00:00", open_price: "1.08000", close_price: "1.08100",
     profit: "1.00", swap: "0.00", commission: "-0.14", net: "0.86", order_id: "o1",
   }], ...over,
-});
-
-const approval = (over: Partial<Mt5Approval> = {}): Mt5Approval => ({
-  id: "a1", connection_id: "c1", deployment_id: "d1", label: "RSI rule", symbol: "XAUUSD.m", timeframe: "M1", action: "enter", plan: { side: "buy" }, status: "waiting",
-  created_at: "2026-12-04T10:00:00+00:00", expires_at: new Date(Date.now() + 42_000).toISOString(), expires_in_ms: 42_000, order_id: null, ...over,
 });
 
 const bar = (time: number): Bar => ({ time: time as Bar["time"], open: 1, high: 1, low: 1, close: 1, volume: 0 });
@@ -310,50 +304,6 @@ describe("Bot page", () => {
     expect(await screen.findByText(/Entries are paused until history fills the gap/)).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Events" }));
     expect(screen.getByText(/start requested; loading history/)).toBeTruthy();
-  });
-});
-
-describe("Approval banner", () => {
-  it("shows nothing when nothing waits", async () => {
-    render(<Mt5ApprovalBanner />);
-    await waitFor(() => expect(api.listMt5Approvals).toHaveBeenCalled());
-    expect(screen.queryByRole("region", { name: "Bot orders waiting for approval" })).toBeNull();
-  });
-
-  it("shows a waiting order with a countdown that runs down, then drops it", async () => {
-    vi.mocked(api.listMt5Approvals).mockResolvedValue({ items: [approval({ expires_at: new Date(Date.now() + 2000).toISOString() })] });
-    render(<Mt5ApprovalBanner />);
-    const group = await screen.findByRole("group", { name: "Approval for XAUUSD.m" });
-    expect(group.textContent).toContain("RSI rule");
-    expect(group.textContent).toContain("buy XAUUSD.m");
-    expect(group.textContent).toMatch(/[12] s left/);
-    await waitFor(() => expect(screen.queryByRole("group", { name: "Approval for XAUUSD.m" })).toBeNull(), { timeout: 4000 });
-  });
-
-  it("approves and rejects, and shows what the server said", async () => {
-    vi.mocked(api.listMt5Approvals).mockResolvedValue({ items: [approval()] });
-    vi.mocked(api.approveMt5Order).mockResolvedValue({ approval: approval({ status: "approved" }), order: null, note: "order refused: max_open_positions" });
-    vi.mocked(api.rejectMt5Order).mockResolvedValue({ approval: approval({ status: "rejected" }) });
-    render(<Mt5ApprovalBanner />);
-    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(api.approveMt5Order).toHaveBeenCalledWith("a1"));
-    expect(await screen.findByText("order refused: max_open_positions")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
-    await waitFor(() => expect(api.rejectMt5Order).toHaveBeenCalledWith("a1"));
-  });
-
-  it("shows the server's message when an approval is too late", async () => {
-    vi.mocked(api.listMt5Approvals).mockResolvedValue({ items: [approval()] });
-    vi.mocked(api.approveMt5Order).mockRejectedValue(new Error("this request is expired"));
-    render(<Mt5ApprovalBanner />);
-    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    expect(await screen.findByText("this request is expired")).toBeTruthy();
-  });
-
-  it("words an exit request by its position", async () => {
-    vi.mocked(api.listMt5Approvals).mockResolvedValue({ items: [approval({ action: "exit", plan: { position_ticket: 9001 } })] });
-    render(<Mt5ApprovalBanner />);
-    expect((await screen.findByRole("group", { name: /Approval for/ })).textContent).toContain("close its position 9001");
   });
 });
 

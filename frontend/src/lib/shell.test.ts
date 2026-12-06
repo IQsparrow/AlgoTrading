@@ -6,6 +6,7 @@ import {
   formatClock,
   killSwitchConfirm,
   ownerGate,
+  restartNote,
   roleLabel,
   selectBanners,
 } from "./shell";
@@ -46,7 +47,7 @@ const review: RatesMeta = {
   rate_set: null,
 };
 
-const none = { killSwitchOn: false, status: null, rates: null, ratesDismissed: false };
+const none = { market: "india" as const, killSwitchOn: false, status: null, bridge: null, rates: null, ratesDismissed: false };
 
 describe("selectBanners", () => {
   it("shows nothing when everything is healthy", () => {
@@ -54,15 +55,16 @@ describe("selectBanners", () => {
     expect(selectBanners(none)).toEqual([]);
   });
 
-  it("stacks kill switch, feed, restart and rates in that order", () => {
-    const banners = selectBanners({
-      killSwitchOn: true,
-      status: status({ state: "TOKEN_EXPIRED", restart: true }),
-      rates: review,
-      ratesDismissed: false,
-    });
-    expect(banners.map((b) => b.id)).toEqual(["kill-switch", "feed", "restart", "rates"]);
-    expect(banners.map((b) => b.tone)).toEqual(["danger", "danger", "info", "warn"]);
+  it("shows at most one banner: kill switch, then connection, then rates", () => {
+    const all = { ...none, killSwitchOn: true, status: status({ state: "TOKEN_EXPIRED", restart: true }), rates: review };
+    expect(selectBanners(all).map((b) => b.id)).toEqual(["kill-switch"]);
+    expect(selectBanners({ ...all, killSwitchOn: false }).map((b) => b.id)).toEqual(["connection"]);
+    expect(selectBanners({ ...all, killSwitchOn: false, status: status({}) }).map((b) => b.id)).toEqual(["rates"]);
+  });
+
+  it("words the kill switch banner for the current market", () => {
+    expect(selectBanners({ ...none, killSwitchOn: true })[0].text).toContain("paper account");
+    expect(selectBanners({ ...none, market: "forex", killSwitchOn: true })[0].text).toContain("MT5 order");
   });
 
   it("calls an expired token a danger and points to Connections", () => {
@@ -77,25 +79,35 @@ describe("selectBanners", () => {
     expect(banner.text).toBe("Feed halt: no message for 14 s. New entries are blocked.");
   });
 
-  it("stays quiet when there is no session at all", () => {
+  it("says so when the broker session is not connected", () => {
     const idle = status({ connected: false, stale: true, state: "IDLE", age: null });
-    expect(selectBanners({ ...none, status: idle })).toEqual([]);
+    expect(selectBanners({ ...none, status: idle })[0]).toMatchObject({ id: "connection", tone: "warn" });
   });
 
-  it("asks for a restart only when the backend says so", () => {
-    const [banner] = selectBanners({ ...none, status: status({ restart: true }) });
-    expect(banner).toMatchObject({ id: "restart", text: "Restart the backend to switch broker." });
+  it("does not use a banner for the restart note", () => {
+    expect(selectBanners({ ...none, status: status({ restart: true }) })).toEqual([]);
+    expect(restartNote(status({ restart: true }))).toBe("Restart the backend to switch broker.");
+    expect(restartNote(status({}))).toBeNull();
   });
 
-  it("shows the rates banner once per session and not for reviewed rates", () => {
+  it("shows the rates banner for India once per session and not for reviewed rates", () => {
     const [banner] = selectBanners({ ...none, rates: review });
     expect(banner).toMatchObject({ id: "rates", dismissible: true });
     expect(banner.text).toBe("Rates to review. Built-in placeholder rates.");
     expect(selectBanners({ ...none, rates: review, ratesDismissed: true })).toEqual([]);
     expect(selectBanners({ ...none, rates: { ...review, status: "REVIEWED" } })).toEqual([]);
+    expect(selectBanners({ ...none, market: "forex", rates: review })).toEqual([]);
+  });
+
+  it("warns about the MT5 bridge in Forex: offline, never seen or no connection", () => {
+    const forex = { ...none, market: "forex" as const };
+    expect(selectBanners({ ...forex, bridge: { state: "ok", label: "Demo" } })).toEqual([]);
+    expect(selectBanners({ ...forex, bridge: { state: "offline", label: "Demo" } })[0]).toMatchObject({ id: "connection", tone: "danger" });
+    expect(selectBanners({ ...forex, bridge: { state: "never_seen", label: "Demo" } })[0].text).toContain("has not checked in");
+    expect(selectBanners({ ...forex, bridge: { state: "none" } })[0].text).toContain("No MT5 connection");
+    expect(selectBanners({ ...forex, bridge: { state: "offline", label: "Demo" }, killSwitchOn: true })[0].id).toBe("kill-switch");
   });
 });
-
 describe("feedPill", () => {
   it("is grey while checking or when the status cannot be read", () => {
     expect(feedPill(null, false)).toEqual({ tone: "grey", text: "Checking feed..." });

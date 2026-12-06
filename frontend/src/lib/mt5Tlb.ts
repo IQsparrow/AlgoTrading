@@ -16,13 +16,13 @@ export const DEFAULT_TLB: TlbSettings = {
   on: false, swing_length: 5, retest_bars: 20, direction: "both", stop_buffer_ticks: 0, risk_reward: "2", max_bars_in_trade: 0,
 };
 
-export const RESISTANCE_COLOR = "#f59e0b";
-export const SUPPORT_COLOR = "#14b8a6";
+export const RESISTANCE_COLOR = "--wait";
+export const SUPPORT_COLOR = "--up";
 const MAX_SEGMENTS = 150;
-const GREEN = "#26a69a";
-const RED = "#ef5350";
-const ORANGE = "#f59e0b";
-const SILVER = "#9ca3af";
+const GREEN = "--up";
+const RED = "--down";
+const ORANGE = "--wait";
+const SILVER = "--muted";
 
 export const tlbKey = (userId: string, connectionId: string): string => `algo.mt5Tlb.v1.${userId}.${connectionId}`;
 

@@ -42,6 +42,15 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); });
 async function loaded() { await waitFor(() => expect(within(screen.getByRole("region", { name: "Cash" })).getByText("99,912.34")).toBeTruthy()); }
 
 describe("Deployments workspace", () => {
+  it("shows the limits in use read-only with a link to Settings, and no editor or kill button", async () => {
+    const open = vi.fn();
+    render(<PaperPanel role="owner" onOpenRisk={open} />); await loaded();
+    expect(screen.getByText("Risk limits in use")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Account kill switch/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save limits" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Change in Settings/ }));
+    expect(open).toHaveBeenCalled();
+  });
   it("shows four account KPIs, mode/source/state labels, and all five tabs", async () => {
     render(<PaperPanel role="owner" />); await loaded();
     expect(screen.getByRole("region", { name: "Day P&L" }).textContent).toContain("+12.34");

@@ -8,14 +8,14 @@ type Props = {
 } & ({ banner: BannerData; tone?: never; text?: never; action?: never }
   | { banner?: never; tone: BannerData["tone"]; text: string; action?: { label: string; onClick: () => void } });
 
-/** Full-width banner: icon, text, optional action and dismiss. */
+/** The shell banner (the `banner` prop) is full width and at most one shows. Anything else is a notice local to its panel. */
 export function Banner({ banner, tone, text, action, onAction, onDismiss }: Props) {
   const variant = banner?.tone ?? tone;
   const actionLabel = banner?.action?.label ?? action?.label;
   const invoke = onAction ?? action?.onClick;
   return (
     <div
-      className={`banner banner-${variant}`}
+      className={`${banner ? "banner" : "banner notice"} banner-${variant}`}
       role={variant === "info" ? "status" : "alert"}
     >
       <span className="banner-icon" aria-hidden="true">

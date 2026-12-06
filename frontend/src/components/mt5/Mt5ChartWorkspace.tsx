@@ -31,7 +31,7 @@ import { useMt5Tlb } from "./useMt5Tlb";
 import { Mt5ConnectionLine } from "./Mt5ConnectionLine";
 import { Mt5OrdersLog } from "./Mt5OrdersLog";
 import { Mt5OrderTicket } from "./Mt5OrderTicket";
-import { Mt5KillSwitch, Mt5RiskPanel } from "./Mt5RiskPanel";
+import { Mt5LimitsInUse } from "./Mt5RiskPanel";
 import { Mt5WatchPanel } from "./Mt5WatchPanel";
 import { FAST_POLL_MS, LIVE_POLL_MS, useMt5Live, useMt5OrdersLog, useMt5Risk } from "./useMt5Orders";
 import { useMt5Quotes } from "./useMt5Quotes";
@@ -42,9 +42,9 @@ const SEARCH_DELAY_MS = 250;
 const INDICATOR_LIMIT = 5000;
 const PRICE_PANE_PX = 440;
 const OSCILLATOR_PX = 160;
-const BID_COLOR = "#26a69a";
-const ASK_COLOR = "#ef5350";
-const ENTRY_COLOR = "#42a5f5";
+const BID_COLOR = "--up";
+const ASK_COLOR = "--down";
+const ENTRY_COLOR = "--text";
 
 /** Search the connection's symbols without leaving the chart. */
 export function SymbolSearch({ connectionId, current, onPick }: { connectionId: string; current: string; onPick: (name: string) => void }) {
@@ -400,10 +400,10 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
         <h2>{symbol === "" ? "Chart" : symbol} <span className="ui-field-hint">{timeframe}</span></h2>
         {replay.active ? <Badge variant="review">REPLAY</Badge> : <Badge variant="reviewed">LIVE</Badge>}
         <Badge variant="paper">{connection.is_demo === false ? "MT5 · NOT DEMO" : "MT5 · DEMO"}</Badge>
-        <Mt5KillSwitch connection={connection} onChanged={() => { void refresh(); void riskState.reload(); }} />
         <Button onClick={() => window.open(chartHref({ connection: connectionId, symbol, timeframe }), "_blank", "noopener")} disabled={symbol === ""}>Open in new tab</Button>
       </header>
       <Mt5ConnectionLine connection={connection} />
+      <Mt5LimitsInUse risk={riskState.risk} error={riskState.error} />
       {connection.state === "offline" && <Banner tone="warn" text="The bridge is offline. Bars shown are the stored ones; prices are not live." />}
 
       <div className="mt5-ws-controls">
@@ -510,13 +510,10 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
       </section>
       <section className="mt5-ws-account">
         <Button aria-expanded={ordersOpen} onClick={() => setOrdersOpen(!ordersOpen)}>
-          {ordersOpen ? "Hide orders and risk" : `Orders log and risk settings (${log.total})`}
+          {ordersOpen ? "Hide orders log" : `Orders log (${log.total})`}
         </Button>
         {ordersOpen && (
-          <>
-            <Mt5OrdersLog log={log} />
-            <Mt5RiskPanel connection={connection} risk={riskState.risk} error={riskState.error} save={riskState.save} />
-          </>
+          <Mt5OrdersLog log={log} />
         )}
       </section>
     </div>

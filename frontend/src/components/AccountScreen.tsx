@@ -81,7 +81,7 @@ export function AccountScreen({ user }: { user: AuthUser | null }) {
       <section className="ui-card" aria-label="Appearance">
         <h3>Appearance</h3>
         <SelectField label="Theme" value={theme} onValueChange={pickTheme} hint="Saved on this device."
-          options={[{ value: "dark", label: "Dark (Midnight)" }, { value: "light", label: "Light" }]} />
+          options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }]} />
       </section>
       {toast && <Toast message={toast} onDismiss={() => setToast("")} />}
     </div>

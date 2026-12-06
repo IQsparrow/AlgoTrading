@@ -6,8 +6,8 @@ import { alignHigherSeries, alignHistogram, alignSeries, buildOverlays, buildPan
 
 const DAY = 86400;
 const T0 = Date.UTC(2024, 0, 1) / 1000;
-const UP = "#26a69a";
-const DOWN = "#ef5350";
+const UP = "--up";
+const DOWN = "--down";
 
 function bar(i: number): Bar {
   return {
@@ -79,7 +79,7 @@ describe("buildOverlays", () => {
   it("draws an enabled overlay that has a response", () => {
     const lines = buildOverlays(["EMA20"], { EMA20: ema }, BARS);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({ key: "EMA20", title: "EMA 20", color: "#e3b341" });
+    expect(lines[0]).toMatchObject({ key: "EMA20", title: "EMA 20", color: "--text" });
     expect(lines[0].data).toHaveLength(BARS.length);
   });
 

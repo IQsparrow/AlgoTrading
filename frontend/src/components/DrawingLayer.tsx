@@ -5,6 +5,7 @@ import {
   HIT_TOLERANCE, barStepSeconds, clampPoint, distance, logicalToTime, pickShape, priceString, timeToLogical, toPrimitive, translateShape,
   type Bounds, type Pt, type Shape,
 } from "../lib/drawingGeometry";
+import { isChartAlive } from "../lib/chartLifecycle";
 import { newDrawingId, type Drawing, type DrawingTool } from "../lib/drawingsStore";
 
 interface Props {
@@ -48,13 +49,9 @@ export function DrawingLayer(props: Props) {
 
   const helpers = () => {
     const { chart: c, series: s, bars: b, host: h } = live.current;
-    if (!c || !s || !h) return null;
-    try {
-      return buildHelpers(c, s, b, h);
-    } catch {
-      // The chart was removed since the last render; the next render hands over the new one.
-      return null;
-    }
+    // A removed chart is replaced on the next render; every other fault is real and is not caught.
+    if (!isChartAlive(c) || !s || !h) return null;
+    return buildHelpers(c, s, b, h);
   };
 
   const buildHelpers = (c: IChartApi, s: ISeriesApi<"Candlestick">, b: Bar[], h: HTMLElement) => {
@@ -237,12 +234,9 @@ export function DrawingLayer(props: Props) {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
-      // The parent removes the chart before this cleanup runs on unmount; a removed chart throws "Object is disposed".
-      try {
-        live.current.chart?.applyOptions({ handleScroll: true, handleScale: true });
-      } catch {
-        // Nothing left to unlock.
-      }
+      // On unmount the parent has already removed the chart (parents clean up first).
+      const chart = live.current.chart;
+      if (isChartAlive(chart)) chart.applyOptions({ handleScroll: true, handleScale: true });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [host]);

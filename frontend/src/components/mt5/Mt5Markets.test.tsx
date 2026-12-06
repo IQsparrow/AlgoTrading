@@ -335,9 +335,10 @@ describe("Markets: order ticket", () => {
     expect((dialog.getByRole("button", { name: "Review order" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("keeps the kill switch in the page header and disables the ticket when orders are off", async () => {
+  it("has no kill switch of its own and disables the ticket when orders are off", async () => {
     render(<Mt5MarketsScreen userId="u1" />);
-    expect(await screen.findByRole("button", { name: "Kill switch" })).toBeTruthy();
+    await symbolsTable();
+    expect(screen.queryByRole("button", { name: "Kill switch" })).toBeNull();
     const table = within(await symbolsTable());
     fireEvent.click(await table.findByRole("button", { name: "Trade EURUSD.m" }));
     const dialog = within(await screen.findByRole("dialog"));
