@@ -149,4 +149,10 @@ Format: Decision · Options · Recommendation · Reason · Status (proposed / ap
 
 
 
+## UX realignment (2026-12-06)
+
+| # | Decision | Recommendation | Status |
+|---|---|---|---|
+| D121 | UX-1 approved neutral look and market-aware app shell | The complete written specification in `docs/30` section 3.6 is final: exact neutral dark colours, no blue, locally hosted Urbanist and JetBrains Mono, 24 px cards, pill controls, two top-navigation rows and the same menu shape for India and Forex. Keep old addresses and views compatible, consolidate Settings, move the existing current-market kill control and approval actions without changing order APIs, expiry or checks, and show one highest-priority shell banner. Keep the existing Light choice without blue; Light is not yet designed. The owner excluded opening the private Claude canvas or requiring its login. Verify the app with word descriptions and page-script measurements at desktop and 390 px, never saved screenshots. Home, floating dock and chart-layout redesign remain follow-up tasks. | **Implemented and verified: 98 files / 1034 tests, lint/types/build; walk and caveats in docs/30 section 7** |
+
 > Update this log whenever a decision changes or a proposed item is approved/rejected.

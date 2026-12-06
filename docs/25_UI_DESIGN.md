@@ -1,8 +1,8 @@
 # 25 — UI Design (final, whole app)
 
-**Status: approved by the owner on 2026-11-28, including the Midnight theme (section 4).** Changes to this design go through a change request in `docs/00_VISION.md` §6.
+**Status: the owner approved the revised look and final dark palette on 2026-12-06 (`docs/30` section 3.6).** That approval supersedes the old Midnight values and sidebar. Changes to this design go through a change request in `docs/00_VISION.md` §6.
 
-This is the design every screen follows. Visual reference: the design canvas "Algo Platform UI Design" (link in `CONTINUE_HERE.md`). Where the canvas and this file differ, this file wins. API contracts are in `docs/22_WEEKEND_TRACKS.md`.
+This is the design every screen follows. The complete written specification in `docs/30` section 3.6 is the source of truth; private canvas access is excluded for UX-1. API contracts are in `docs/22_WEEKEND_TRACKS.md`.
 
 ## 1. Design principles
 
@@ -10,120 +10,144 @@ This is the design every screen follows. Visual reference: the design canvas "Al
 2. **Safety is always one click away.** The kill switch and the feed status sit in the top bar on every screen. Destructive or server-wide actions ask for confirmation and say what will happen.
 3. **One job per screen.** A screen answers one question: "What is the market doing?", "What are my rules?", "How did it test?", "What is running?", "How is the server set up?".
 4. **Numbers are the content.** Prices, P&L and quantities are right-aligned, in a tabular-number font, with a sign and a colour, never colour alone.
-5. **Calm by default.** A near-black canvas with quiet surfaces; colour is reserved for state (profit, loss, warning, live) and one ember accent. No gradients on surfaces, no decoration behind data.
+5. **Calm by default.** A neutral near-black canvas with quiet surfaces; green, coral and amber carry meaning only. No blue, decorative coloured chart lines or gradients behind data.
 6. **The same thing looks the same everywhere.** One badge component, one table style, one form style, one empty state.
 
 ## 2. Information architecture
 
-Left sidebar (collapsible to icons; bottom tab bar on phones). Groups and screens:
+Pick **India** or **Forex** in the header. The market preference is remembered per signed-in
+user; it contains no credential. Both markets have the same eight top-navigation pills:
 
-| Group | Screen | Question it answers | Existing component |
-|---|---|---|---|
-| **Trade** | Chart | What is the market doing? | `TradingScreen`, `ChartPanel`, `Watchlist` |
-| | Option chain | What do strikes cost now? | `OptionChain` |
-| **Build** | Strategies | What are my rules? | `StrategyStudio` |
-| | Backtests | How did the rules test? | `BacktestPanel` (becomes its own screen) |
-| **Run** | Deployments | What is running and how is it doing? | `PaperPanel` |
-| | Signals | What outside signals arrived? | new (B-22) |
-| | Journal | What did I trade and why? | new (B-06) |
-| | Daily summary | How did today go? | `DailySummary` |
-| **System** | Connections | Which broker feeds the server? | `Connections` (B-20) |
-| | Charges and margin | Which rates are in force? | new (B-21) |
-| | AI | Which AI provider, how much used? | new (B-23) |
-| | Alerts | Where do alerts go? | `AlertsPanel` |
-| | Users | Who can sign in? (owner only) | new (B-25) |
-| | Account | My password, theme | new (B-25) |
+| Menu | India | Forex |
+|---|---|---|
+| Markets | Watchlist, underlyings and option chain | MT5 broker symbols and watch list |
+| Chart | Indian chart | MT5 chart workspace; clearly labelled offline sample data source |
+| Strategies | Strategy Studio | The same Strategy Studio |
+| Backtests | Run, compare and sweep | Forex backtest and Trendline Breaker report |
+| Automation | Deployments and signals | Bots; signals only when implemented |
+| Activity | Journal and daily summary | Orders log, deals and bot results |
+| Tools | Charges calculator | Position size and cost calculators |
+| Settings | Shared sections below | Shared sections below |
 
-Members do not see Users, and see owner-only controls as disabled with the hint "Owner only".
+Use the existing `Tabs` component when a menu groups several screens. Old stored view ids and
+addresses still select their corresponding market, page and tab. Opening a screen belonging to
+the other market switches the market; shared screens retain it.
+
+**Settings** has linkable sections: Connections (Flattrade, MT5, Telegram, AI), Risk limits
+(Indian paper accounts and each MT5 connection), Charges and margin, Alerts and reminders,
+Users, Account. Members do not see Users and cannot reach it through a direct address.
+Owner-only actions elsewhere keep their existing authorization and hints.
+
+Risk forms live in Settings, not in Markets or Chart. Trading screens show a read-only summary
+of the limits in use and a link to Settings. No regrouping changes order behavior or checks.
 
 ## 3. App shell
 
-```
-┌──────────┬───────────────────────────────────────────────────────────────┐
-│ Logo     │ Top bar: screen title · PAPER badge · market status · IST    │
-│          │          clock · feed pill · kill switch · user menu         │
-│ Sidebar  ├───────────────────────────────────────────────────────────────┤
-│ 232 px   │ Page header: title, one-line purpose, primary action         │
-│ (64 px   ├───────────────────────────────────────────────────────────────┤
-│ folded)  │ Content (max-width 1600 px, 24 px padding, 16 px gaps)       │
-└──────────┴───────────────────────────────────────────────────────────────┘
+```text
+Logo · India | Forex       Account · Connection · Market · Kill · Bell · IST · User
+       Markets · Chart · Strategies · Backtests · Automation · Activity · Tools · Settings
+One highest-priority full-width banner, if needed
+Page title · one-line purpose · primary action
+Full-width content, with existing screen panels and tabs
 ```
 
-Top bar items, left to right:
-- **Mode badge**: `PAPER` always; `LIVE PAPER` when a paper-live deployment is enabled.
-- **Market status**: "NSE open · closes 15:30" or "NSE closed · opens Mon 09:15", from the sessions API.
-- **Clock**: IST, 24-hour.
-- **Feed pill**: broker name and state — grey "Not connected", green "Live · 1 s", amber "Stale · 14 s", red "Token expired". Click opens Connections.
-- **Kill switch**: a red-outlined button "Kill switch"; when on it is solid red "KILL SWITCH ON" and a full-width red banner appears under the top bar on every screen. Owner only to change; everyone sees the state.
-- **User menu**: email, role, Account, Sign out.
+The header wraps in normal flow; it must not cover or intercept another control. Its right side
+follows the current market:
 
-Banners (full width, under the top bar, stack in this order): kill switch on → feed halt / token expired → restart needed to switch broker → rates to review (dismissible per session).
+- **Account**: PAPER for India, DEMO for an MT5 demo connection, SAMPLE for offline data.
+- **Connection**: Flattrade session state in India; MT5 bridge online/offline and connection name
+  in Forex. A chip links to the appropriate Settings section.
+- **Market**: open/closed for the current market, retaining the existing session information.
+- **One market kill switch**: Indian paper-global or selected MT5 connection, with a clear on
+  state. Keep the existing API, authorization and confirmation before turning it off.
+  MT5 screens do not repeat this switch.
+- **Approvals bell**: waiting count and a tray with each request's existing expiry countdown,
+  Approve and Reject actions. New arrivals produce a toast. An empty tray is reachable.
+- **Clock**: 24-hour IST; UTC on hover.
+- **User menu**: email, role, Account and Sign out.
 
-## 4. Design tokens — "Midnight" theme
+The second row is centered on desktop. Below 768 px the pills scroll horizontally **inside
+their own row**; the document never scrolls sideways.
 
-The look: a near-black canvas, quiet slate surfaces with hairline borders, white ink, **white pill buttons** for the primary action, **pill tabs and chips**, large tight headings, small monospace captions, and one warm **ember** accent used sparingly (active marker, links, focus). The mood follows the reference the owner chose (hedgewall.in): dark, calm, premium. It is our own palette and our own layouts; do not copy that site's logo, artwork, text or exact colours.
+The shell shows **at most one** full-width banner: current-market kill switch on, then not
+connected/bridge offline, then the rates notice. Lower-priority status remains reachable from
+the corresponding header chip. A panel's error and Retry stay inside that panel, not as another
+full-width banner. Action results use toasts.
 
-Dark is the default; a light theme uses the same token names. Put these in `frontend/src/styles.css` as CSS variables and use only the variables in components.
+## 4. Design tokens - approved neutral theme
 
-**Colour**
+Dark is the default. The complete written specification in `docs/30` section 3.6 is the source
+of truth, not the old Midnight palette. The owner explicitly excluded opening the private
+canvas or requiring a Claude login for UX-1.
 
-| Token | Dark | Light | Use |
-|---|---|---|---|
-| `--bg` | `#08090B` | `#F6F7F9` | App background, sidebar, top bar |
-| `--surface` | `#111317` | `#FFFFFF` | Cards, panels, drawers |
-| `--surface-2` | `#1A1D23` | `#F0F2F5` | Inputs, table header, hover, neutral chips |
-| `--surface-inset` | `#0C0E11` | `#F3F4F6` | Rule rows, code, wells |
-| `--border` | `#262A32` | `#D8DEE6` | Hairlines |
-| `--border-strong` | `#3A404C` | `#B9C2CE` | Dashed guides, emphasis |
-| `--text` | `#F4F5F7` | `#14171C` | Primary text |
-| `--text-2` | `#A4ABB8` | `#55616E` | Secondary text, labels |
-| `--text-3` | `#CDD2DB` | `#39424D` | Body text on cards |
-| `--primary` | `#F4F5F7` | `#14171C` | Primary button fill (text is `--bg`) |
-| `--selected` | `#23262E` | `#E6EAF0` | Selected chip, tab, nav item, mode badge |
-| `--accent` | `#F2A65A` | `#B5621A` | Ember: active marker, links, focus ring, logo |
-| `--up` | `#34C98E` | `#0E8A5F` | Profit, buy, rising |
-| `--down` | `#F0647A` | `#C8323F` | Loss, sell, falling |
-| `--warn` | `#E5C453` | `#8F6F0A` | Needs review, stale |
-| `--danger` | `#E5484D` | `#C62A2F` | Kill switch, destructive |
-| `--info` | `#8E9BFF` | `#4553C9` | AI labels |
+**Final dark colour values**
 
-Tinted badge backgrounds: up `#12382C`, down `#3A1C20`, warn `#3A2E14`, danger `#3A1518`, info `#232A5C`, each with a light text of the same hue. Colour is never the only signal: profit and loss carry `+` / `−` and an arrow; states carry text.
+| Token | Value | Use |
+|---|---|---|
+| `--bg` | `#0c0c0d` | Page |
+| `--chart` | `#101011` | Chart background |
+| `--surface` | `#151516` | Cards |
+| `--well` | `#1e1e20` | Inner rows, inputs, dock |
+| `--raised` | `#29292c` | Highlighted tile |
+| `--line` / `--line-strong` | white at 8% / 15% | Hairline borders and dividers |
+| `--text` | `#f3f3f1` | Text |
+| `--muted` | `#a6a6ab` | Labels and secondary text |
+| `--ink` / `--on-ink` | `#f3f3f1` / `#0c0c0d` | Selected pill and primary action |
+| `--up` | `#4fd1a1` | Up, buy, connected, approve |
+| Text on green fill | `#06231a` | Contrast on the up fill |
+| `--down` | `#ff8a7a` | Down, sell, kill switch, errors |
+| `--wait` | `#e8b954` | Demo, approval, waiting, warnings |
+| Meaning tints | corresponding meaning colour at 13% | Chip backgrounds |
 
-**Type**: Inter for text; `"IBM Plex Mono"` with `font-variant-numeric: tabular-nums` for every price, quantity, P&L, time and id, and for small uppercase captions.
+Old token names may alias these values while existing screens migrate. Components use tokens,
+never replacement hard-coded colours or colour fallbacks in `var()`. Links use text colour
+and underlining; focus rings use text colour. Equity and indicator lines are neutral. There is
+**no blue** in either theme. Meaning colours always accompany a sign or state label.
+
+The Account screen's Dark / Light choice remains available. **Light is not yet designed**:
+retain its existing values except blue accents/tints, using the same structure and token names.
+This is compatibility, not approval of a new light palette.
+
+**Type**: self-host **Urbanist**, weight 500 for body text and 600 for titles, and **JetBrains
+Mono** with `font-variant-numeric: tabular-nums` for every price, size and amount. Keep both
+font licences with the assets. No network font request is made at runtime.
 
 | Role | Size / weight |
 |---|---|
-| Page title | 22 / 700, letter-spacing −0.02em |
-| Section title | 15 / 600 |
-| Body | 14 / 400 |
-| Label, table header | 12 / 500, `--text-2` |
-| Caption (sidebar groups, chart captions) | 11 / 500 mono, uppercase, letter-spacing 0.08em |
-| KPI value | 24 / 600 mono |
-| Badge | 11 / 600 |
+| Page title | 34 / 600, slightly tight letter spacing |
+| Card title | 17 / 600 |
+| Body | 14 / 500 |
+| Label, table header | 12.5 / 500, muted |
+| Large number | 30 to 34, mono with tabular figures |
 
-**Shape**: buttons, chips, badges, segmented tabs and the feed pill are **pills** (radius 999). Inputs and nav items radius 8. Cards and drawers radius 14. Borders are 1 px hairlines; no shadows on the dark theme, no gradients on surfaces.
+**Shape**: cards use 24 px corners, a hairline border and soft shadow. Inner rows and inputs
+use 14 to 18 px corners. Buttons, chips and segmented controls are pills.
 
-**Buttons**: primary = white pill with dark text (one per view); secondary = `--surface-2` pill with a hairline; ghost = text only; danger = red-outlined pill (solid red only for an active kill switch); AI action = `--info` tinted pill.
+**Buttons**: primary = neutral ink fill with dark text (one main action per screen);
+secondary = quiet well with a hairline; ghost = text; danger = coral outline, clearly filled
+when the kill switch is on. AI labels are neutral, not a decorative meaning colour.
 
-**Spacing**: 4-px scale: 4, 8, 12, 16, 24, 32. Card padding 16. Gap between cards 16. **Row height**: tables 36, dense tables 30. **Touch target**: 44 on phones.
+**Motion**: 180 to 200 ms ease only for hover, selection and tab changes. Prices do not
+animate. Honor `prefers-reduced-motion`.
 
-**Optional atmosphere** (login and empty states only, never behind data): a very faint warm glow at the top of the page. No starfield or artwork copied from the reference.
+**Spacing**: retain the 4-px scale (4, 8, 12, 16, 24, 32), 16 px card gaps and existing table
+row heights. Phone controls remain reachable without page-level horizontal scrolling.
 
 ## 5. Components (build once, reuse)
 
 | Component | Rules |
 |---|---|
-| **Badge** | One component, variants: `paper`, `live-paper`, `synthetic`, `real`, `review`, `reviewed`, `ai`, `owner`, `status` (neutral). 11 px, uppercase, 6 px radius, tinted background + matching text. |
+| **Badge** | One component, variants: `paper`, `live-paper`, `synthetic`, `real`, `review`, `reviewed`, `ai`, `owner`, `status` (neutral). Pill shape, semantic tint or neutral background, with a state label. |
 | **StatusPill** | Dot + text for feed and deployment state (Running, Paused, Halted, Stopped). |
 | **KpiCard** | Label, big mono value with sign, small context line ("realized", "includes open positions at mark"). Four across on desktop, two on phones. |
 | **DataTable** | Sticky header, right-aligned numbers, zebra off, row hover, optional sticky first column, horizontal scroll inside its own box, empty state inside the table frame, "names over ids" (symbol, expiry, strike — never a UUID). |
 | **Money / Delta** | Formats a backend string (no float math). `+1,234.50` green with ▲, `−1,234.50` red with ▼, `0.00` neutral. |
 | **Form** | Label above input, hint below, error below in `--down` with the validator's message; path-addressed errors attach to their field. Secret fields are password inputs, never prefilled, with "saved — leave blank to keep". |
-| **Button** | Primary (solid accent), secondary (outline), ghost, danger (outline red; solid red only for the kill switch). One primary per view. Busy state shows a spinner and disables. |
+| **Button** | Primary (neutral ink fill), secondary (outline), ghost, danger (coral outline; filled when the kill switch is on). One primary per view. Busy state shows a spinner and disables. |
 | **ConfirmDialog** | Title says the action; body says the consequence in one or two sentences; destructive confirm is the red button on the right. |
 | **Banner** | Info / warn / danger, full width, icon + text + optional action. |
 | **EmptyState** | Icon, one sentence on what belongs here, one primary action. |
-| **Tabs** | Underline tabs inside a screen (for example Deployment: Positions · Orders · Ledger · Risk events · Signals). |
+| **Tabs** | Pill tabs inside a screen (for example Deployment: Positions · Orders · Ledger · Risk events · Signals). |
 | **Drawer** | Right-side panel, 420 px, for create/edit forms so the list stays visible. Full screen on phones. |
 | **Toast** | Bottom-right, 4 s, for results of an action. Errors stay until dismissed. |
 
@@ -135,7 +159,7 @@ Every data view has four states: loading (skeleton rows), empty (EmptyState), er
 - **Layout**: two panels, no shell. Left (fills, hidden under 768 px): logo with a `PAPER TRADING` outline pill, a mono caption, a large headline with one ember phrase, one supporting sentence, three small cards (Build · Test · Run), and a footer line with server reachability (`GET /health`) and market status. A faint warm glow at the top of this panel is the only place a glow is used.
 - **Right** (a centred column, max 380 px): "Sign in" title, one helper line, the error banner (only after a failed attempt), Email, Password with a Show/Hide button, and the primary white pill button "Sign in" (busy state "Signing in…", disabled while busy).
 - Under the form: "Forgot your password? Ask the server owner to reset it." and "New here? Accounts are created by the server owner." There is no sign-up and no reset link, because neither exists.
-- **Rules**: never prefill the email or password (remove the default `owner@local`); `autocomplete="username"` and `"current-password"`; Enter submits; focus starts on Email; a failed sign-in keeps the email, clears the password, focuses Password and shows "Could not sign in. Check the email and password." (do not say which one was wrong); a network failure shows "The server cannot be reached." with Retry; inputs are 44 px high; the token is stored exactly as today.
+- **Rules**: never prefill the email or password (remove the default `owner@local`); `autocomplete="username"` and `"current-password"`; Enter submits; focus starts on Email; a failed sign-in keeps the email, clears the password, focuses Password and shows "Could not sign in. Check the email and password." (do not say which one was wrong); a network failure shows "The server cannot be reached." with Retry; inputs are 44 px high. Credentials and session tokens must not be written to browser storage; keep the signed-in token in memory.
 - After sign-in, open the last view (or Chart). If the session expires, return here with the notice "Your session ended. Sign in again."
 
 ### 6.1 Chart (Trade)
@@ -185,21 +209,23 @@ All use the same pattern: a short explanation line, a list or table, and a right
 - **AI**: provider card, model per use, monthly budget with a usage bar, default switch.
 - **Alerts**: channel status, Send test.
 - **Users** (owner): table with role and active switch, Add user drawer.
-- **Account**: change password, theme, sidebar preference.
+- **Account**: change password and Dark / Light theme choice. The shell remembers the market per user, not a sidebar preference.
 
 ## 7. Responsive rules
 
 | Width | Behaviour |
 |---|---|
-| ≥ 1280 | Full layout: sidebar + rails. |
-| 768–1279 | Sidebar folded to icons; right rails become drawers opened by a button. |
-| < 768 | Bottom tab bar (Chart, Strategies, Run, More); rails and lists become full-screen sheets; KPI cards two across; tables scroll inside their box with a sticky first column; touch targets 40 px. |
+| ≥ 1280 | Full-width content below the two header rows; existing rails fit beside the content. |
+| 768–1279 | Header wraps without overlap; existing rails collapse or become drawers. |
+| < 768 | Top pill row scrolls inside itself; rails and lists become sheets; KPI cards two across; tables scroll inside their own box. |
 
 No horizontal page scroll at 360, 768 or 1280 px.
 
 ## 8. Accessibility
 
-Real `<button>`, `<a>`, `<input>` + `<label>`; visible focus ring (2 px `--accent`, ember); text contrast ≥ 4.5:1 (including 11 px badges); icon-only buttons have `aria-label`; tables use `<th scope>`; dialogs trap focus and close on Esc; live regions announce feed halts and kill-switch changes.
+Real `<button>`, `<a>`, `<input>` + `<label>`; visible text-colour focus ring; text contrast
+at least 4.5:1; icon-only buttons have `aria-label`; tables use `<th scope>`; dialogs trap focus
+and close on Esc; live regions announce feed halts, kill-switch changes and new approvals.
 
 ## 9. Implementation rules (for Copilot)
 

@@ -17,6 +17,7 @@ Read in this order: `AGENTS.md` → `docs/21_DEV_OPERATING_MODEL.md` (how we wor
 | Users and roles (D95); signal sources: outside signals through the same risk-checked engine, with a webhook (D96) | Done (backend); UI tasks B-25 and B-22 |
 | Editable, versioned charge and margin rates (D97) | Done (backend); UI is task B-21 |
 | UI: Midnight design (`docs/25`), shell, shared components (UI-01..03) and every screen (B-20..B-29) | Done (frontend). Strategy import with bot analysers, parameter sweep, partial exits and option legs included; multi-leg and partial exits are backtest only |
+| UX-1 approved look and app shell (D121) | Done: frontend-only fault regressions, final neutral tokens, self-hosted Urbanist/JetBrains Mono, India/Forex top navigation, consolidated Settings, approvals tray and one-banner priority. Lint/types/build pass; 98 Vitest files / 1034 tests. Screenshot-free desktop/390 px walk and every legacy mapping in `docs/30` section 7. Contract-files GET route still returns 404 on the running server; no backend change. Light is not yet designed; private canvas access is excluded. |
 | Trailing stop, time exit (DSL 1.3), per-trade loss limit, manual-signals template (D99–D101) | Done (backend). Multi-leg options and partial exits deferred |
 | Market status route and owner-entered holiday calendar (D102) | Holiday calendar still empty: the owner must enter the NSE list |
 | Weekend build 28–29 Nov | Track B (frontend) finished 28 Nov; A-11 (compare) and the Forex sweep form done 29 Nov: `docs/22_WEEKEND_TRACKS.md` |

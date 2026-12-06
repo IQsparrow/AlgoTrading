@@ -1,11 +1,13 @@
 # 30 - UI review and fix plan
 
-Status: structure proposed 2026-12-05; look and palette (section 3.6) approved by the owner 2026-12-06. Nothing in this document is built yet.
+Status: structure proposed 2026-12-05; look and palette (section 3.6) approved by the owner
+2026-12-06. UX-1 implementation and verification are complete. UX-2 and later tasks are
+not completed by the shell task.
 
 How this review was done: by reading the frontend code at commit `45490b2` (navigation, shell,
 every screen's layout, the stylesheet). The app was **not** opened in a browser for this review,
-because the Mac copy has no MT5 or broker data to show. Task UX-0 below closes that gap with
-screenshots from the VPS before anything is changed.
+because the Mac copy has no MT5 or broker data to show. The owner's subsequent VPS walkthrough
+uses word descriptions and page-script measurements instead of screenshots.
 
 `docs/25_UI_DESIGN.md` stays the design reference (theme, tokens, components). This document
 covers what has drifted from it since MT5, bots, Trendline Breaker and F&O were added, and the
@@ -109,8 +111,9 @@ trading screen.
 
 ### 3.1 Navigation: pick the market once, then the same menu for both
 
-A market switch at the top of the sidebar: **India** or **Forex**. The menu below it is the same
-shape for both, so a screen is always found in the same place.
+A market switch in the top header: **India** or **Forex**, remembered per signed-in user.
+The centered pill row below it is the same shape for both, so a screen is always found in the
+same place. Section 3.6 supersedes the original sidebar proposal.
 
 | Menu item | India | Forex |
 |---|---|---|
@@ -143,7 +146,7 @@ Chart and Backtests as a labelled data source, not a menu item.
 +--------------------------------------------------------------+  can be collapsed
 ```
 
-- The workspace stays inside the app shell. "Open in new tab" still works, with the sidebar folded.
+- The workspace stays inside the app shell. "Open in new tab" still works with the market-aware header.
 - Indicators, including Trendline Breaker, open from one "Indicators" button into a list with
   settings. Trendline Breaker is an entry in that list, not its own card.
 - Replay controls sit in the toolbar and expand into one row only while replay is on.
@@ -183,10 +186,11 @@ current market with a clear "on" state, approvals bell, clock (IST, with UTC on 
 
 ### 3.6 Visual direction (added 2026-12-06)
 
-A design canvas with two screens (Home and Chart workspace) shows this direction:
-https://claude.ai/artifact/MjRmCk6ZuzVGtWhiKrFUfm. It is the owner's reference for look and feel;
-it is a picture, not code to copy. If the owner approves it, it replaces the "Midnight" token values
-in `docs/25` section 4 and changes 3.1 as noted below.
+The written specification in this section is complete and is the source of truth for UX-1
+(owner clarification, 2026-12-06). The private canvas link is historical reference only:
+https://claude.ai/artifact/MjRmCk6ZuzVGtWhiKrFUfm. Do not require a Claude login or copy its code.
+The approved values replace the old "Midnight" tokens in `docs/25` section 4 and the sidebar
+proposal in 3.1.
 
 - **Font:** Urbanist (open licence) for all text, weight 500 for body and 600 for titles, with
   slightly tight letter spacing on large titles and numbers. JetBrains Mono with tabular figures
@@ -241,7 +245,7 @@ Each task is one Copilot prompt. Screens keep working after every task.
 
 | Task | What | Why this order |
 |---|---|---|
-| UX-0 | Screenshot every screen at 1440 px and 390 px on the VPS (with data), saved under `docs/ui-audit/`, with a short note per screen. No code change. | Confirms this review against the real app and gives a before picture. |
+| UX-0 | Walk every screen at desktop and 390 px on the VPS, recording words and page-script widths, banner count, font and body colour. No screenshots or code change. | Confirms this review against the real app and gives a before baseline. |
 | UX-1 | Navigation and shell: market switch, the seven-item menu, Settings with sections, market-aware top bar, approvals tray. | Everything else is placed inside this. |
 | UX-2 | One chart workspace layout (toolbar, right rail tabs, bottom dock), used by the MT5 chart first, then the Forex sample chart. | Must come **before I-3**, so the Indian chart is built on it instead of becoming a fourth layout. |
 | I-3 | Indian chart for any instrument, built on the UX-2 workspace. | Already written; add "use the shared workspace layout from UX-2". |
@@ -260,20 +264,184 @@ a new menu item.
 
 ## 5. How to check it worked
 
-- The sidebar shows at most 8 items at a time.
-- Every chart screen is the same component; there is one toolbar, one right rail and one dock.
-- On a 1440 x 900 screen the chart is at least 70% of the width and 60% of the height with the
-  default layout.
+- Each market has the same eight top-navigation pills, including Settings; there is no sidebar.
+- UX-2 acceptance (not UX-1): every chart screen uses the same layout component, with one
+  toolbar, one right rail and one dock. At 1440 x 900 the chart occupies at least 70% of the
+  width and 60% of the height with the default layout.
 - No screen shows more than one full-width banner in any state.
-- `styles.css` has no hard-coded colour outside the token block, 5 font sizes, 6 spacing values
-  and 3 breakpoints.
+- Theme colours use the final token table in 3.6, with no blue or colour fallbacks in `var()`.
+  Report remaining hard-coded colours by count and location; remaining density cleanup belongs
+  to UX-4.
 - Every screen works at 390 px wide without sideways scrolling.
-- The before and after screenshots from UX-0 are in `docs/ui-audit/` for each task.
+- On this Windows embedded browser, do not save screenshots. For each visited screen record a
+  word description, document scrollWidth/clientWidth, full-width banner count and computed body
+  font/background. Check Chart, Markets, Automation and Settings at 390 px, not 1 px.
 - All existing frontend tests still pass; tests that assert old menu names are updated with them.
 
 ## 6. Not decided yet
 
-- Whether India and Forex should be a switch (proposed here) or two always-visible groups. The
-  switch is cleaner; two groups show both markets at once.
+- India/Forex switching and top pill navigation are approved for UX-1; the Home screen and
+  floating dock remain separate follow-up work.
 - Whether the chart workspace should support two charts side by side. Not in this plan.
 - A light theme. Not in this plan; the tokens make it possible later.
+
+## 7. UX-1 implementation and verification
+
+UX-1 is done. The owner approved amending the second frontend commit to finish
+remaining requirements, while keeping the requested three-commit structure. No backend or
+order-path change is part of this task.
+
+### Legacy screen map
+
+| Old id/address | New location |
+|---|---|
+| `chart` | `#/india/chart` |
+| `chain` | `#/india/markets/chain` |
+| `strategies` | `#/<current-market>/strategies` |
+| `backtests` | `#/india/backtests/runs` (Run, Sweep, Compare) |
+| `deployments` | `#/india/automation/deployments` |
+| `signals` | `#/india/automation/signals` |
+| `journal` | `#/india/activity/journal` |
+| `summary` | `#/india/activity/summary` |
+| `fx-chart` | `#/forex/chart`, with broker and labelled offline sample sources |
+| `fx-tools` | `#/forex/tools/calculators` |
+| `fx-backtest` | `#/forex/backtests/fx` |
+| `mt5` | Forex market, `#/settings/connections/mt5` |
+| `mt5-markets` | `#/forex/markets/symbols` |
+| `mt5-bots` | `#/forex/automation/bots` |
+| `connections` | `#/settings/connections/flattrade` |
+| `rates` | `#/settings/charges` |
+| `ai` | `#/settings/connections/ai` |
+| `alerts` | `#/settings/alerts` |
+| `users` | `#/settings/users` (owner only) |
+| `account` | `#/settings/account` |
+| `#/mt5/chart?...` | Forex Chart inside the shell, retaining query context |
+| Broker `?flattrade` redirect | Settings > Connections > Flattrade |
+
+Shared Settings addresses retain the current market; an explicitly Forex legacy screen
+switches it. The market preference is per user. Credentials and session tokens are memory-only,
+not browser-storage preferences; a reload without another signed-in tab requires owner sign-in.
+
+### Screenshot-free browser walk
+
+The owner signed in and shared the embedded app tab. No screenshot was captured or saved.
+Each row was measured with a page script. **Every row's computed body font was
+`Urbanist, system-ui, -apple-system, "Segoe UI", sans-serif` and background was
+`rgb(12, 12, 13)`.** Both self-hosted font requests came from `http://localhost:5173/fonts/`;
+`document.fonts.check` passed for Urbanist and JetBrains Mono.
+
+Desktop viewport: 1440 x 900. Width columns are document `scrollWidth / clientWidth`, not
+viewport width. A vertical scrollbar can reduce both equally to 1425 or, at 390 px, 375.
+Full-width banners were counted as shell `.banner:not(.notice)`; `.notice` messages remain
+inside their owning panels. Forex had no shell banner because the bridge was online and the
+existing session had already dismissed the rates notice; India showed its disconnected banner.
+
+| Market / screen | Words observed | Widths | Full-width banners |
+|---|---|---|---|
+| India Markets | Option chain, Watchlist and Underlyings tabs; labelled synthetic/live source | 1440 / 1440 | 1 |
+| India Chart | Chart canvases, drawing tools and Positions / Signals / Notes | 1440 / 1440 | 1 |
+| India Strategies | Templates, shared editor, Form / JSON / Graph and validation/AI/version tabs | 1440 / 1440 | 1 |
+| India Backtests | Run / Sweep / Compare; no run selected | 1440 / 1440 | 1 |
+| India Automation | Paper accounts, KPI tiles, deployments, read-only limits and Signals tab | 1425 / 1425 | 1 |
+| India Activity | Journal filters, KPI tiles and trade table; Daily summary tab | 1440 / 1440 | 1 |
+| India Tools | Charges calculator with an honest built-in placeholder-rates notice | 1440 / 1440 | 1 |
+| India Settings | Six section tabs and four connection tabs | 1440 / 1440 | 1 |
+| Forex Markets | Broker symbol search, watchlist and demo account panel | 1425 / 1425 | 0 |
+| Forex Chart | Broker workspace, limits/Settings link and labelled offline sample source | 1425 / 1425 | 0 |
+| Forex Strategies | Same shared strategy editor | 1440 / 1440 | 0 |
+| Forex Backtests | Forex simulation form and Trendline Breaker report; broker-backtest limitation local | 1440 / 1440 | 0 |
+| Forex Automation | Five named stopped bots; server bots-off warning local | 1440 / 1440 | 0 |
+| Forex Activity | Orders log table, Deals and Bot results tabs | 1440 / 1440 | 0 |
+| Forex Tools | Position-size and cost calculators | 1440 / 1440 | 0 |
+| Forex Settings | Same shared settings, Forex status in header | 1440 / 1440 | 0 |
+| Settings Connections | Flattrade not connected; MT5 online/demo; Telegram reader off/no chats; AI no provider | 1440 / 1440 | 0 |
+| Settings Risk limits | Paper-account limits/account kill control and per-MT5 risk form | 1440 / 1440 | 0 |
+| Settings Charges and margin | F&O/equity/margin forms, rate history and local placeholder notice | 1425 / 1425 | 0 |
+| Settings Alerts and reminders | Alerts and holiday/calendar settings | 1440 / 1440 | 0 |
+| Settings Users | Owner-only user management table | 1440 / 1440 | 0 |
+| Settings Account | Profile, password form and Dark / Light choice | 1440 / 1440 | 0 |
+| Approvals tray | Bell opened drawer: "No orders are waiting for approval." | 1440 / 1440 | 0 |
+
+All grouped legacy tabs were also opened: India Watchlist, Underlyings, Sweep, Compare,
+Signals and Daily summary; Forex Trendline Breaker report, Deals and Bot results. All measured
+1440 / 1440, with one India banner and zero Forex banners. The report showed its symbol/date/
+parameter form, not a run result; no report, order or deployment was submitted.
+
+Narrow viewport: **390 x 844**, not the browser's literal minimum. The pill row's own
+scrollWidth was 711, while its clientWidth was 390 or 375; it scrolls inside itself.
+
+| Market / screen | Words observed | Widths | Full-width banners |
+|---|---|---|---|
+| India Markets | Same market tabs; chain table scrolls inside its panel | 390 / 390 | 1 |
+| India Chart | Chart and tools fit within the document | 390 / 390 | 1 |
+| India Automation | KPI/deployment content with locally scrollable tables | 390 / 390 | 1 |
+| India Settings | Section pills scroll locally; connection content wraps without clipping | 390 / 390 | 1 |
+| Forex Markets | Broker/account tables scroll locally | 375 / 375 | 0 |
+| Forex Chart | Chart/tool panels and locally scrollable watchlist | 375 / 375 | 0 |
+| Forex Automation | Named bot rows in a locally scrollable table | 390 / 390 | 0 |
+| Forex Settings | Same section pills; connection content wraps without clipping | 390 / 390 | 0 |
+
+At 390, 869 and 1440 px in **both** markets, the user menu opened by an actual pointer click.
+Header-control center hit tests had no misses; the header contained exactly one kill button.
+No kill switch was toggled.
+
+### Fault fixes and final checks
+
+- **0.1 fixed:** DrawingLayer cleanup used an already removed chart, scheduling another internal
+  frame. Shared lifecycle tracking now prevents any post-removal call, without swallowing
+  unrelated errors. All three `ChartPanel.lifecycle.test.tsx` cases failed before the fix:
+  "does not touch a removed chart when the screen is left (price chart, pane and drawings)",
+  "schedules no draw on a chart that was removed while idle (leaving the chart after it settled)",
+  and "survives a pane being switched off and on and the strict-mode remount that dev builds do".
+  The first HMR walk exposed the additional idle-frame failure; a clean-load repeat across both
+  markets at 1440 and 390 px recorded **zero page errors** when leaving charts.
+- **0.2 fixed:** failed bot loads no longer leave permanent skeleton rows; connection-keyed
+  results cannot display another connection's bots. Failing-first tests:
+  "shows why the list could not load in the table instead of grey placeholder rows that never fill"
+  and "never shows one connection's bots under another, and reads the new connection at once".
+  The browser displayed five named stopped rows.
+- **0.3 fixed in the frontend:** "names the missing route when the server does not know the address
+  at all" and "says which route is missing and what to do, not just 'That item was not found.'"
+  cover the real route error. "keeps the server's own words for an item that is really missing"
+  preserves ordinary missing-item behavior.
+- **0.4 fixed:** "wraps instead of overflowing and sits above the page so its buttons are never covered"
+  and "keeps the user button whole and pushed to the end of its row at every width" pin the header
+  contract. Actual pointer clicks and hit tests passed at 390, 869 and 1440 px in both markets.
+- The narrow Connections fault was the implicit minimum of single-column grid tracks, including
+  capability chips and long connection addresses. Zero-minimum grid tracks, wrapped chips and
+  breakable definition values fix the cause. The new failing-first test is
+  "lets the Connections grid shrink below its contents instead of overflowing the page panel".
+  Final 390 px check: document 390 / 390, main panel 375 / 375, no overflowing connection
+  descendants; Add broker, Diagnostics, Refresh now and Retry remained within the page.
+- Final checks: lint rc 0, `tsc -b` rc 0, **98 Vitest files / 1034 tests passed**; Vite build
+  succeeded. The build warns about the existing large application chunk (over 500 kB); no
+  unrelated chunk-splitting change was made. Backend checks and bridge compile were not run:
+  neither was changed.
+- Colour inventory: **0 literals outside the two token blocks in styles.css**, **0 colour
+  fallbacks**, and **0 hex/rgb/hsl literals in non-test TypeScript/TSX**. Permitted definitions:
+  dark block starts at line 17 (17 occurrences, 15 distinct); Light starts at line 76
+  (20 occurrences, 13 distinct); favicon has three approved neutral fills. Thus 40 colour
+  literal occurrences remain in intentional definitions/assets, not screen styles.
+  Seven token/responsive tests cover the exact palette, added literals, blue, fallbacks,
+  self-hosted fonts, pill scrolling and Connections grids.
+- Dark / Light switching was exercised: Light body `rgb(246, 246, 245)`, Dark restored
+  `rgb(12, 12, 13)`, Urbanist in both. **Light is not yet designed.**
+- India Tools now estimates charges from the existing rates using decimal text arithmetic:
+  buy 100, sell 110, quantity 10 produced itemized totals 0.42 and 0.70, round trip 1.12;
+  monetary cells computed JetBrains Mono. It takes units, not lots, and excludes exercise STT.
+
+### Not verified / deviations
+
+- Contract files visibly returned HTTP 404 for `GET /api/v1/fno/master`; the frontend now
+  shows the missing route and Retry. The running server is suspected to be older than the
+  checked-out backend; deployment provenance is not verified. No backend restart was performed.
+- Real approval actions/expiry/new-arrival toast and market kill API mutations are exercised
+  by mocked tests, not live trading actions in the browser. No trading switches were changed.
+- Member/viewer authorization and legacy-address matrices were verified in Vitest, not through
+  additional real-user logins. The owner walked the owner session.
+- Live broker chart prices, new backtest/report runs, and trading actions were not submitted.
+- The India calculator and Underlyings tab were added because the requested destinations did
+  not exist as standalone screens. They reuse existing rates/decimal helpers and picker APIs.
+- Paper-account kill controls remain available in Settings Risk limits through their existing
+  account API; trading pages have only the current-market header kill control.
+- Private canvas comparison is intentionally skipped by the owner, not a pending login.
