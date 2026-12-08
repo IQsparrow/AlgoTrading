@@ -1,8 +1,9 @@
 # 30 - UI review and fix plan
 
 Status: structure proposed 2026-12-05; look and palette (section 3.6) approved by the owner
-2026-12-06. UX-1 implementation and verification are complete. UX-2 and later tasks are
-not completed by the shell task.
+2026-12-06. UX-1 implementation and verification are complete. UX-2 is done inside task C-1
+(one chart engine and one chart workspace for every market, 2026-12-09; section 8). The VPS
+walk for C-1 is still to do. UX-3 and later tasks are open.
 
 How this review was done: by reading the frontend code at commit `45490b2` (navigation, shell,
 every screen's layout, the stylesheet). The app was **not** opened in a browser for this review,
@@ -282,7 +283,8 @@ a new menu item.
 
 - India/Forex switching and top pill navigation are approved for UX-1; the Home screen and
   floating dock remain separate follow-up work.
-- Whether the chart workspace should support two charts side by side. Not in this plan.
+- Two or four charts side by side: decided in C-1 (D122). Every market offers 1, 2 or 4 charts,
+  each with its own instrument and timeframe, with an optional synced crosshair.
 - A light theme. Not in this plan; the tokens make it possible later.
 
 ## 7. UX-1 implementation and verification
@@ -445,3 +447,78 @@ No kill switch was toggled.
 - Paper-account kill controls remain available in Settings Risk limits through their existing
   account API; trading pages have only the current-market header kill control.
 - Private canvas comparison is intentionally skipped by the owner, not a pending login.
+
+## 8. C-1 / UX-2: one chart engine and one chart workspace (2026-12-09)
+
+UX-2 is folded into C-1 (D122). Frontend only: nothing under `backend/` or `mt5/` changed. No new
+chart types, timeframes, indicators or drawing tools.
+
+### What is built
+
+- **One engine.** `ChartPanel` is the only code that creates a lightweight-charts chart. The Forex
+  sample chart's own engine (`fx/FxChart.tsx`) is deleted. The engine knows nothing about markets:
+  data comes from one hook per market (India candles and live hub, MT5 store and history requests,
+  Forex sample candles). The Forex sample chart gains drawings, older bars on scroll, replay keys
+  and view keeping through the shared engine.
+- **One workspace.** `components/chart/ChartWorkspace.tsx` is used by India, MT5 and the Forex
+  sample. One-row toolbar: the market's lead (search, back, zone), the active pane's symbol and
+  timeframe, then Indicators (a popover), Replay (opens the replay row), layout 1/2/4 with sync
+  crosshair, Full screen, Open in new tab, and the side panel and bottom panel switches.
+  - Right rail with tabs, one panel at a time, can be hidden: MT5 Trade / Watch / Info; India
+    Watch / Info; Forex sample Info only.
+  - Bottom dock with tabs, starts collapsed: MT5 Positions / Orders (with the app's orders log) /
+    History / Bot decisions; India Positions / Orders from a chosen paper account (with "This
+    instrument only"); Forex sample has no dock.
+  - No permanent empty tabs: the India context rail (Positions and Notes placeholders) is deleted;
+    chart signals moved to Info.
+  - Layouts 1, 2 and 4 everywhere, each pane with its own instrument and timeframe, crosshair sync
+    optional. Saved India layouts and saved MT5 layouts (one chart) load unchanged.
+  - The MT5 risk form is no longer in the chart; the Trade tab shows the limits in use as one
+    read-only line linking to Settings.
+  - At 767 px and below the rail and dock open as full-width sheets and a pane switcher replaces
+    the grid.
+  - Panel state per market is kept in `localStorage` (`algo.chartWorkspace.v1.<market>`).
+- **Speed.**
+  1. The live last bar goes to the chart with `series.update()`; `setData` is used only when older
+     bars arrive or an earlier bar changes.
+  2. The chart is created once per pane; a change of instrument, timeframe or MT5 connection
+     reuses it.
+  3. India indicators are read again only when a new bar starts or the settings change, never on
+     a price change inside a bar; oscillator pane series are kept and only re-fed when their
+     values change.
+  4. Merging bars merges only the overlapping window (no full re-sort). A series holds at most
+     50,000 bars; at the cap the chart says so and stops loading older bars.
+  5. The drawing layer redraws only on a view, drawings or size change (one frame per burst): no
+     idle animation loop and no `JSON.stringify` per frame.
+- **Theme and keys.** A theme change re-colours the open chart with `applyOptions`, no reload.
+  Full screen from the toolbar button or F; Escape leaves; the toolbar stays usable. Chart keys
+  (Left, Right, Space, Delete, Escape, F) work only while that chart has focus and never while
+  typing in a field; the old window-wide key listeners are removed.
+- **Styles.** Workspace rules use only the section 3.6 tokens with no `var()` fallbacks; 52
+  unused rules from the three old chart layouts are removed.
+
+### Checks
+
+- `npm run lint`, `tsc -b`, `npm run build` pass. Vitest: 102 files / 1063 tests pass.
+- New tests: `lib/chartData.test.ts` (diff to update or reset), `lib/chartKeys.test.ts`, the
+  merge and cap tests in `lib/candles.test.ts`, `ChartPanel.updates.test.tsx` (update not setData
+  on a tick, one chart across instrument and timeframe changes, oscillator series kept, theme
+  re-colour, no idle frame), `chart/ChartWorkspace.test.tsx` (full screen, F and Escape, keys only
+  while focused, rail and dock), India indicator reads per bar (`TradingScreen.test.tsx`), one MT5
+  chart across symbol, timeframe and connection changes, and Forex sample older bars on scroll.
+
+### Not verified / deviations
+
+- **The VPS walk (Part E) was not done.** C-1 was built on the Mac, which has no MT5 terminal,
+  broker session or app data. No chart was opened in a browser. The 1440 x 900 share (chart at
+  least 70% wide and 60% tall), the 390 px no-sideways-scroll check, live ticks on the MT5
+  forming bar, Trendline Breaker on screen, replay, drawings and crosshair sync in a real browser
+  are all still to be walked on the VPS, read-only, in the section 7 style.
+- Full screen is the workspace filling the window (CSS), not the browser Fullscreen API, so the
+  browser's own bars stay.
+- Escape leaves full screen from anywhere in the workspace (not only from the focused chart),
+  except while typing in a field; inside an open Indicators popover the first Escape closes it.
+- The MT5 saved layout keeps version 1; the new fields (count, active pane, panes, sync) are
+  optional, so an old layout opens as one chart.
+- Hard-coded colours outside the chart files were not recounted; that remains UX-4.
+

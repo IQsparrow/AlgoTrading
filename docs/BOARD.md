@@ -23,7 +23,8 @@ Only the docs-keeper (or the tool finishing a task) edits this file. History of 
 |---|---|---|---|---|
 | UX-1 | Walkthrough fault fixes; approved tokens and self-hosted fonts; market-aware top navigation, Settings, approvals tray and one-banner priority | frontend-dev | Done | D121; 98 Vitest files / 1034 tests, lint/types/build pass. Screenshot-free desktop/390 px walk in `docs/30` section 7; contract-files server route still returns 404 (backend deployment not changed). |
 | UX-1b | Home summary screen per market | frontend-dev | Todo | Separate follow-up; not part of UX-1 |
-| UX-2 | Shared chart workspace layout | frontend-dev | Todo | Toolbar, rail and dock consolidation follows UX-1 |
+| UX-2 | Shared chart workspace layout | frontend-dev | Done (folded into C-1) | Built as part of C-1; see `docs/30` section 8 |
+| C-1 | One chart engine and one chart workspace for India, MT5 and the Forex sample; speed fixes, theme-following chart, full screen | Claude (owner chose to build on the Mac) | Built; VPS walk pending | D122; frontend only. 102 Vitest files / 1063 tests, lint/types/build pass. Not opened in a browser: the read-only VPS walk (layout share at 1440 x 900, 390 px, live MT5 forming bar, TLB, replay, drawings) is still to do, `docs/30` section 8 |
 
 ## Weekend build (28–29 Nov) — see `docs/22_WEEKEND_TRACKS.md`
 
