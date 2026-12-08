@@ -14,13 +14,16 @@ import {
 import type { Mt5Timeframe } from "../api/mt5";
 import type { Timeframe } from "../api/types";
 import { type Bar, formatAxisTime, formatIst, isIntraday } from "../lib/candles";
+import { barChange, indexAtOrBefore, samePoints } from "../lib/chartData";
 import { removeChart } from "../lib/chartLifecycle";
-import { formatChange, formatPrice, formatVolume, legendAt } from "../lib/market";
+import { formatChartTime, type ChartZone } from "../lib/fx";
+import { formatChange, formatPrice, formatVolume } from "../lib/market";
 import { istUtcText } from "../lib/mt5Market";
-import type { OverlayLine, PaneSpec } from "../lib/indicators";
+import type { OverlayLine, PaneLine, PaneSpec } from "../lib/indicators";
 import type { SignalMarker } from "../lib/signals";
 import type { Drawing, DrawingTool } from "../lib/drawingsStore";
 import { DrawingLayer } from "./DrawingLayer";
+import { useThemeVersion } from "./chart/useThemeVersion";
 
 /**
  * Viewport request. A new `key` resets the view. `time` is the reference bar and
@@ -36,13 +39,35 @@ const VISIBLE_BARS = 150;
 const RIGHT_PAD_BARS = 5;
 /** Ask for earlier history when the left edge is within this many bars. */
 const NEAR_START_BARS = 30;
+/** Same price-axis width on every chart so their bars line up. */
+const PRICE_SCALE_WIDTH = 72;
 
+/** A colour token read from the page; anything that is not a token falls back to the text colour. */
 function paint(color: string): string {
-  // Indicator colours are tokens; anything else falls back to the neutral text colour.
   return getComputedStyle(document.documentElement).getPropertyValue(color.startsWith("--") ? color : "--text").trim();
 }
-/** Same price-axis width on both charts so their bars line up. */
-const PRICE_SCALE_WIDTH = 72;
+
+/** The chart's colours, read from the theme tokens (docs/30 section 3.6) each time the theme changes. */
+function chartLook() {
+  return {
+    layout: { background: { color: paint("--chart") }, textColor: paint("--muted") },
+    grid: { vertLines: { color: paint("--line") }, horzLines: { color: paint("--line") } },
+    rightPriceScale: { borderColor: paint("--line-strong") },
+    timeScale: { borderColor: paint("--line-strong") },
+  };
+}
+
+function candleLook() {
+  const up = paint("--up");
+  const down = paint("--down");
+  return { upColor: up, downColor: down, wickUpColor: up, wickDownColor: down };
+}
+
+function formingLook() {
+  const up = paint("--up");
+  const down = paint("--down");
+  return { wickUpColor: up, wickDownColor: down, borderUpColor: up, borderDownColor: down };
+}
 
 /** A horizontal line on the price pane (for example the broker's bid and ask). Numbers are for drawing only. */
 export interface PriceLineSpec {
@@ -66,12 +91,18 @@ interface Props {
   digits?: number;
   /** Also show UTC beside IST in the hover legend. */
   showUtc?: boolean;
+  /** Time zone of the axis and the legend. IST unless a screen offers UTC. */
+  zone?: ChartZone;
   /** Extra lines on the price pane, such as bid and ask. Leave empty while replaying. */
   priceLines?: PriceLineSpec[];
   /** A candle built from live quotes that has not closed: drawn hollow, apart from the closed bars. */
   forming?: Bar | null;
   /** Strategy signal markers on the candle series. */
   markers: SignalMarker[];
+  /** Name of the last-price line and legend ("LTP", "Last close", "Mid"). */
+  lastLabel?: string;
+  /** Hide the volume histogram (sources without volume). */
+  noVolume?: boolean;
   onNearStart: () => void;
   onAnchorChange: (time: number) => void;
   /** Drawings for this instrument and timeframe, and how they are edited. */
@@ -116,6 +147,25 @@ function applyView(chart: IChartApi, bars: Bar[], view: ChartView): void {
   }
 }
 
+const candleOf = (b: Bar) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close });
+const volumeOf = (b: Bar) => ({ time: b.time, value: b.volume, color: paint(b.close >= b.open ? "--up" : "--down") });
+
+/** Axis and label formatting for the chosen zone. */
+function timeText(zone: ChartZone) {
+  return zone === "UTC"
+    ? {
+      axis: (time: number, intraday: boolean) => formatChartTime(time, "UTC", intraday ? "time" : "date"),
+      label: (time: number, intraday: boolean) => `${formatChartTime(time, "UTC", intraday ? "full" : "date")} UTC`,
+    }
+    : { axis: formatAxisTime, label: formatIst };
+}
+
+/**
+ * The one chart engine (docs/30 section 3.2): every chart in the app is drawn here. It is given bars and
+ * settings and knows nothing about the market. A live change to the newest bar is drawn with
+ * series.update(); the whole series is set only on first load, a new instrument or timeframe, an older page
+ * or a replay step back. The chart is created once and follows the theme without a reload.
+ */
 export function ChartPanel({
   bars,
   timeframe,
@@ -125,9 +175,12 @@ export function ChartPanel({
   panes,
   digits,
   showUtc = false,
+  zone = "IST",
   priceLines = [],
   forming = null,
   markers,
+  lastLabel,
+  noVolume = false,
   onNearStart,
   onAnchorChange,
   drawings,
@@ -146,28 +199,36 @@ export function ChartPanel({
   const volumeRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const priceLineRef = useRef<IPriceLine | null>(null);
   const appliedViewKey = useRef<number | null>(null);
-  const overlayRefs = useRef<Map<string, ISeriesApi<"Line">>>(new Map());
-  const digitsRef = useRef(digits);
-  digitsRef.current = digits;
+  const overlayRefs = useRef<Map<string, { series: ISeriesApi<"Line">; data: OverlayLine["data"] | undefined; color: string }>>(new Map());
   const formingRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const formingTime = useRef<number | null>(null);
+  const formingShown = useRef(false);
   const extraLinesRef = useRef<Map<string, IPriceLine>>(new Map());
+  /** The bars the candle series holds now. */
+  const drawn = useRef<Bar[]>([]);
+  const label = lastLabel ?? (digits === undefined ? "LTP" : "Last close");
 
   // Event handlers are registered once; these refs keep them pointing at current props.
   const barsRef = useRef<Bar[]>(bars);
   const timeframeRef = useRef<Timeframe | Mt5Timeframe>(timeframe);
+  const zoneRef = useRef<ChartZone>(zone);
   const followRef = useRef<boolean>(true);
   const followPropRef = useRef<boolean>(follow);
   const onNearStartRef = useRef(onNearStart);
   const onAnchorChangeRef = useRef(onAnchorChange);
   barsRef.current = bars;
   timeframeRef.current = timeframe;
+  zoneRef.current = zone;
   followPropRef.current = follow;
   onNearStartRef.current = onNearStart;
   onAnchorChangeRef.current = onAnchorChange;
   const mirrored = useRef(false);
   const onCrosshairTimeRef = useRef(onCrosshairTime);
   onCrosshairTimeRef.current = onCrosshairTime;
+  const labelRef = useRef(label);
+  labelRef.current = label;
 
+  const theme = useThemeVersion();
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [chartApi, setChartApi] = useState<{ chart: IChartApi; candles: ISeriesApi<"Candlestick"> } | null>(null);
 
@@ -176,40 +237,30 @@ export function ChartPanel({
     if (!el) {
       return;
     }
-
+    const look = chartLook();
     const chart = createChart(el, {
       width: el.clientWidth,
       height: el.clientHeight,
-      layout: { background: { color: paint("--bg") }, textColor: paint("--text-2"), fontSize: 12, fontFamily: "JetBrains Mono" },
-      grid: { vertLines: { color: paint("--surface") }, horzLines: { color: paint("--surface") } },
+      layout: { ...look.layout, fontSize: 12, fontFamily: "JetBrains Mono" },
+      grid: look.grid,
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor: paint("--border"), minimumWidth: PRICE_SCALE_WIDTH },
+      rightPriceScale: { ...look.rightPriceScale, minimumWidth: PRICE_SCALE_WIDTH },
       timeScale: {
-        borderColor: paint("--border"),
+        ...look.timeScale,
         timeVisible: true,
         secondsVisible: false,
-        tickMarkFormatter: (time: Time) =>
-          formatAxisTime(asEpoch(time), isIntraday(timeframeRef.current)),
+        tickMarkFormatter: (time: Time) => timeText(zoneRef.current).axis(asEpoch(time), isIntraday(timeframeRef.current)),
       },
       localization: {
-        timeFormatter: (time: Time) => formatIst(asEpoch(time), isIntraday(timeframeRef.current)),
+        timeFormatter: (time: Time) => timeText(zoneRef.current).label(asEpoch(time), isIntraday(timeframeRef.current)),
       },
     });
 
-    const candles = chart.addCandlestickSeries({
-      upColor: paint("--up"),
-      downColor: paint("--down"),
-      wickUpColor: paint("--up"),
-      wickDownColor: paint("--down"),
-      borderVisible: false,
-    });
+    const candles = chart.addCandlestickSeries({ ...candleLook(), borderVisible: false });
     const formingSeries = chart.addCandlestickSeries({
+      ...formingLook(),
       upColor: "transparent",
       downColor: "transparent",
-      wickUpColor: paint("--up"),
-      wickDownColor: paint("--down"),
-      borderUpColor: paint("--up"),
-      borderDownColor: paint("--down"),
       borderVisible: true,
       priceLineVisible: false,
       lastValueVisible: false,
@@ -251,7 +302,7 @@ export function ChartPanel({
     formingRef.current = formingSeries;
     volumeRef.current = volume;
     setChartApi({ chart, candles });
-    const overlays = overlayRefs.current;
+    const overlayMap = overlayRefs.current;
     const extraLines = extraLinesRef.current;
 
     return () => {
@@ -263,9 +314,12 @@ export function ChartPanel({
       formingRef.current = null;
       volumeRef.current = null;
       priceLineRef.current = null;
+      formingTime.current = null;
+      formingShown.current = false;
+      drawn.current = [];
       extraLines.clear();
       appliedViewKey.current = null;
-      overlays.clear();
+      overlayMap.clear();
     };
   }, []);
 
@@ -283,16 +337,23 @@ export function ChartPanel({
     const previousRange = scale.getVisibleRange();
     const wasFollowing = followRef.current;
 
-    candles.setData(
-      bars.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close })),
-    );
-    volume.setData(
-      bars.map((b) => ({
-        time: b.time,
-        value: b.volume,
-        color: paint(b.close >= b.open ? "--up" : "--down"),
-      })),
-    );
+    const change = barChange(drawn.current, bars);
+    drawn.current = bars;
+    if (change.kind === "reset") {
+      candles.setData(bars.map(candleOf));
+      volume.setData(noVolume ? [] : bars.map(volumeOf));
+      // A new series starts its forming candle afresh.
+      if (formingTime.current !== null) {
+        formingRef.current?.setData([]);
+        formingTime.current = null;
+        formingShown.current = false;
+      }
+    } else if (change.kind === "update") {
+      for (const bar of change.bars) {
+        candles.update(candleOf(bar));
+        if (!noVolume) volume.update(volumeOf(bar));
+      }
+    }
 
     const newest = bars[bars.length - 1];
     if (newest) {
@@ -306,7 +367,7 @@ export function ChartPanel({
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
-          title: digitsRef.current === undefined ? "LTP" : "Last close",
+          title: labelRef.current,
         });
       }
     } else if (priceLineRef.current) {
@@ -317,13 +378,41 @@ export function ChartPanel({
     if (appliedViewKey.current !== view.key) {
       appliedViewKey.current = view.key;
       applyView(chart, bars, view);
+    } else if (change.kind === "none") {
+      return;
     } else if (followPropRef.current && wasFollowing) {
       scale.scrollToRealTime();
       followRef.current = true;
-    } else if (previousRange) {
+    } else if (change.kind === "reset" && previousRange) {
       scale.setVisibleRange(previousRange);
     }
-  }, [bars, view, follow]);
+    // `noVolume` is fixed for a chart's life.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bars, view, follow, chartApi]);
+
+  // The theme changed in Settings: every colour is read again and applied in place, with no reload.
+  const appliedTheme = useRef(theme);
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || appliedTheme.current === theme) return;
+    appliedTheme.current = theme;
+    chart.applyOptions(chartLook());
+    candlesRef.current?.applyOptions(candleLook());
+    formingRef.current?.applyOptions(formingLook());
+    if (!noVolume) volumeRef.current?.setData(drawn.current.map(volumeOf));
+    const newest = drawn.current[drawn.current.length - 1];
+    if (newest) priceLineRef.current?.applyOptions({ color: paint(newest.close >= newest.open ? "--up" : "--down") });
+    for (const entry of overlayRefs.current.values()) entry.series.applyOptions({ color: paint(entry.color) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [theme]);
+
+  // The zone of the axis changed: new formatters make the chart draw its labels again.
+  useEffect(() => {
+    chartRef.current?.applyOptions({
+      timeScale: { tickMarkFormatter: (time: Time) => timeText(zoneRef.current).axis(asEpoch(time), isIntraday(timeframeRef.current)) },
+      localization: { timeFormatter: (time: Time) => timeText(zoneRef.current).label(asEpoch(time), isIntraday(timeframeRef.current)) },
+    });
+  }, [zone, chartApi]);
 
   // Crosshair mirrored from another pane: show it at the bar at or before that time, or clear it.
   useEffect(() => {
@@ -337,11 +426,7 @@ export function ChartPanel({
       }
       return;
     }
-    let bar: Bar | undefined;
-    for (const b of bars) {
-      if (b.time <= syncTime) bar = b;
-      else break;
-    }
+    const bar = bars[indexAtOrBefore(bars, syncTime)];
     if (bar) {
       chart.setCrosshairPosition(bar.close, bar.time, candles);
       mirrored.current = true;
@@ -351,16 +436,16 @@ export function ChartPanel({
     }
   }, [syncTime, bars]);
 
-  // Signal markers. Declared after the data effect and re-applied on every bar update.
+  // Signal markers: set again only when they or the theme change.
   useEffect(() => {
     const candles = candlesRef.current;
     if (!candles) {
       return;
     }
     candles.setMarkers(markers.map((m) => ({ ...m, color: paint(m.color), time: m.time as UTCTimestamp })));
-  }, [markers, bars]);
+  }, [markers, chartApi, theme]);
 
-  // Overlay lines on the price pane: created when enabled, removed when disabled.
+  // Overlay lines on the price pane: created when enabled, removed when disabled, set only when their points change.
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) {
@@ -368,16 +453,16 @@ export function ChartPanel({
     }
     const lines = overlayRefs.current;
     const wanted = new Set(overlays.map((o) => o.key));
-    for (const [key, series] of lines) {
+    for (const [key, entry] of lines) {
       if (!wanted.has(key)) {
-        chart.removeSeries(series);
+        chart.removeSeries(entry.series);
         lines.delete(key);
       }
     }
     for (const overlay of overlays) {
-      let series = lines.get(overlay.key);
-      if (!series) {
-        series = chart.addLineSeries({
+      let entry = lines.get(overlay.key);
+      if (!entry) {
+        const series = chart.addLineSeries({
           color: paint(overlay.color),
           lineWidth: 1,
           lineStyle: overlay.dashed ? LineStyle.Dashed : LineStyle.Solid,
@@ -386,12 +471,17 @@ export function ChartPanel({
           lastValueVisible: false,
           crosshairMarkerVisible: false,
         });
-        lines.set(overlay.key, series);
+        entry = { series, data: undefined, color: overlay.color };
+        lines.set(overlay.key, entry);
+      } else {
+        entry.series.applyOptions({ lineStyle: overlay.dashed ? LineStyle.Dashed : LineStyle.Solid });
       }
-      series.applyOptions({ lineStyle: overlay.dashed ? LineStyle.Dashed : LineStyle.Solid });
-      series.setData(overlay.data);
+      if (!samePoints(entry.data, overlay.data)) {
+        entry.series.setData(overlay.data);
+        entry.data = overlay.data;
+      }
     }
-  }, [overlays]);
+  }, [overlays, chartApi]);
 
   // Prices of broker symbols carry their own number of digits.
   useEffect(() => {
@@ -401,15 +491,28 @@ export function ChartPanel({
     formingRef.current?.applyOptions({ priceFormat: format });
   }, [digits, chartApi]);
 
-  // The forming candle: its own hollow series, so it never mixes with the closed bars.
+  // The forming candle: its own hollow series, so it never mixes with the closed bars. A tick moves it with
+  // update(); when a new bar starts, the old one becomes empty space and the new one is appended.
   useEffect(() => {
     const series = formingRef.current;
     if (!series) return;
     const last = bars[bars.length - 1];
-    series.setData(forming && (!last || forming.time > last.time)
-      ? [{ time: forming.time, open: forming.open, high: forming.high, low: forming.low, close: forming.close }]
-      : []);
-  }, [forming, bars]);
+    const show = forming && (!last || forming.time > last.time) ? forming : null;
+    const before = formingTime.current;
+    if (show) {
+      if (before !== null && show.time < before) {
+        series.setData([candleOf(show)]);
+      } else {
+        if (before !== null && show.time > before && formingShown.current) series.update({ time: before as UTCTimestamp });
+        series.update(candleOf(show));
+      }
+      formingTime.current = show.time;
+      formingShown.current = true;
+    } else if (before !== null && formingShown.current) {
+      series.update({ time: before as UTCTimestamp });
+      formingShown.current = false;
+    }
+  }, [forming, bars, chartApi]);
 
   // Extra price lines (bid and ask): created, moved or removed to match `priceLines`.
   useEffect(() => {
@@ -429,35 +532,42 @@ export function ChartPanel({
       if (existing) existing.applyOptions(options);
       else held.set(spec.key, candles.createPriceLine({ ...options, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true }));
     }
-  }, [priceLines, chartApi]);
+  }, [priceLines, chartApi, theme]);
+
   const intraday = isIntraday(timeframe);
-  const current = legendAt(bars, null);
-  const hovered = legendAt(bars, hoverTime);
-  const hoveredBar = hoverTime === null ? undefined : bars.find((b) => b.time === hoverTime);
-  const shown = (value: number, key: "open" | "high" | "low" | "close") => hoveredBar?.texts?.[key] ?? (digits === undefined ? formatPrice(value) : value.toFixed(digits));
-  const currentClass = !current || current.changePct === null ? "" : current.changePct >= 0 ? "up" : "down";
+  const text = timeText(zone);
+  const lastIndex = bars.length - 1;
+  const current = lastIndex >= 0 ? bars[lastIndex] : undefined;
+  const previous = lastIndex >= 1 ? bars[lastIndex - 1] : undefined;
+  const changePct = current && previous && previous.close !== 0 ? ((current.close - previous.close) / previous.close) * 100 : null;
+  const hoverIndex = hoverTime === null ? -1 : indexAtOrBefore(bars, hoverTime);
+  const hoveredBar = hoverIndex >= 0 && bars[hoverIndex].time === hoverTime ? bars[hoverIndex] : undefined;
+  const hovered = hoveredBar ?? (hoverTime === null ? current : undefined);
+  const price = (value: number) => (digits === undefined ? formatPrice(value) : value.toFixed(digits));
+  const shown = (value: number, key: "open" | "high" | "low" | "close") => hovered?.texts?.[key] ?? price(value);
+  const currentClass = changePct === null ? "" : changePct >= 0 ? "up" : "down";
 
   return (
     <div className="chart-wrap">
       <div className="chart-legend">
         {current ? (
           <>
-            <span className="muted">{digits === undefined ? "LTP" : "Last close"}</span>
-            <span className={currentClass}>{digits === undefined ? formatPrice(current.close) : (bars[bars.length - 1]?.texts?.close ?? current.close.toFixed(digits))}</span>
-            <span className={currentClass}>{formatChange(current.changePct)}</span>
+            <span className="muted">{label}</span>
+            <span className={currentClass}>{current.texts?.close ?? (digits === undefined ? formatPrice(current.close) : current.close.toFixed(digits))}</span>
+            <span className={currentClass}>{formatChange(changePct)}</span>
           </>
         ) : (
           <span className="muted">No bars</span>
         )}
         {hovered && (
           <>
-            <span className="muted">{formatIst(hovered.time, intraday)}</span>
+            <span className="muted">{text.label(hovered.time, intraday)}</span>
             {showUtc && <span className="muted">{istUtcText(hovered.time * 1000).utc}</span>}
             <span>O {shown(hovered.open, "open")}</span>
             <span>H {shown(hovered.high, "high")}</span>
             <span>L {shown(hovered.low, "low")}</span>
             <span>C {shown(hovered.close, "close")}</span>
-            <span className="muted">Vol {formatVolume(hovered.volume)}</span>
+            {!noVolume && <span className="muted">Vol {formatVolume(hovered.volume)}</span>}
           </>
         )}
       </div>
@@ -465,37 +575,45 @@ export function ChartPanel({
       <DrawingLayer host={containerRef.current} chart={chartApi?.chart ?? null} series={chartApi?.candles ?? null} bars={bars} drawings={drawings} tool={tool}
         selectedId={selectedDrawingId} replay={replay} onChange={onDrawingsChange} onSelect={onSelectDrawing} onToolChange={onToolChange} />
       {panes.map((pane) => (
-        <IndicatorPane key={pane.id ?? pane.title} main={chartApi?.chart ?? null} pane={pane} bars={bars} timeframe={timeframe} />
+        <IndicatorPane key={pane.id ?? pane.title} main={chartApi?.chart ?? null} pane={pane} timeframe={timeframe} zone={zone} theme={theme} />
       ))}
     </div>
   );
 }
 
+const lineKey = (line: PaneLine) => `${line.kind}:${line.key}`;
 
-/** One oscillator pane: its own chart, kept in step with the price chart by logical range. */
-function IndicatorPane({ main, pane, bars, timeframe }: { main: IChartApi | null; pane: PaneSpec; bars: Bar[]; timeframe: Timeframe | Mt5Timeframe }) {
+/**
+ * One oscillator pane: its own chart, kept in step with the price chart by logical range. Its series are
+ * kept by key and set only when their points change, so a new bar never deletes and re-adds the pane.
+ */
+function IndicatorPane({ main, pane, timeframe, zone, theme }: { main: IChartApi | null; pane: PaneSpec; timeframe: Timeframe | Mt5Timeframe; zone: ChartZone; theme: number }) {
   const holder = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
-  const seriesRef = useRef<ISeriesApi<SeriesType>[]>([]);
+  const seriesRef = useRef<Map<string, { series: ISeriesApi<SeriesType>; data: unknown[]; color?: string }>>(new Map());
+  const levelsRef = useRef<{ owner: ISeriesApi<SeriesType>; lines: IPriceLine[]; signature: string } | null>(null);
   const timeframeRef = useRef(timeframe);
   timeframeRef.current = timeframe;
+  const zoneRef = useRef(zone);
+  zoneRef.current = zone;
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     const el = holder.current;
     if (!main || !el) return;
+    const look = chartLook();
     const chart = createChart(el, {
       width: el.clientWidth,
       height: el.clientHeight,
-      layout: { background: { color: paint("--bg") }, textColor: paint("--text-2"), fontSize: 11, fontFamily: "JetBrains Mono" },
-      grid: { vertLines: { color: paint("--surface") }, horzLines: { color: paint("--surface") } },
+      layout: { ...look.layout, fontSize: 11, fontFamily: "JetBrains Mono" },
+      grid: look.grid,
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor: paint("--border"), minimumWidth: PRICE_SCALE_WIDTH },
+      rightPriceScale: { ...look.rightPriceScale, minimumWidth: PRICE_SCALE_WIDTH },
       timeScale: {
-        borderColor: paint("--border"),
+        ...look.timeScale,
         timeVisible: true,
         secondsVisible: false,
-        tickMarkFormatter: (time: Time) => formatAxisTime(asEpoch(time), isIntraday(timeframeRef.current)),
+        tickMarkFormatter: (time: Time) => timeText(zoneRef.current).axis(asEpoch(time), isIntraday(timeframeRef.current)),
       },
     });
     chartRef.current = chart;
@@ -505,6 +623,7 @@ function IndicatorPane({ main, pane, bars, timeframe }: { main: IChartApi | null
     main.timeScale().subscribeVisibleLogicalRangeChange(sync);
     const observer = new ResizeObserver(() => chart.applyOptions({ width: el.clientWidth, height: el.clientHeight }));
     observer.observe(el);
+    const held = seriesRef.current;
     setReady(true);
     return () => {
       observer.disconnect();
@@ -515,7 +634,8 @@ function IndicatorPane({ main, pane, bars, timeframe }: { main: IChartApi | null
       }
       removeChart(chart);
       chartRef.current = null;
-      seriesRef.current = [];
+      held.clear();
+      levelsRef.current = null;
       setReady(false);
     };
   }, [main]);
@@ -523,31 +643,55 @@ function IndicatorPane({ main, pane, bars, timeframe }: { main: IChartApi | null
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || !main || !ready) return;
-    for (const series of seriesRef.current) chart.removeSeries(series);
-    seriesRef.current = [];
-    let firstLine: ISeriesApi<"Line"> | null = null;
-    for (const line of pane.lines) {
-      if (line.kind === "histogram") {
-        const series = chart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false });
-        series.setData(line.data.map((point) => ("color" in point && typeof point.color === "string" ? { ...point, color: paint(point.color) } : point)));
-        seriesRef.current.push(series);
-      } else {
-        const series = chart.addLineSeries({
-          color: paint(line.color), lineWidth: 1, title: line.title, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false,
-        });
-        series.setData(line.data);
-        seriesRef.current.push(series);
-        firstLine ??= series;
+    const held = seriesRef.current;
+    const wanted = new Set(pane.lines.map(lineKey));
+    for (const [key, entry] of held) {
+      if (!wanted.has(key)) {
+        if (levelsRef.current?.owner === entry.series) levelsRef.current = null;
+        chart.removeSeries(entry.series);
+        held.delete(key);
       }
     }
-    if (firstLine) {
-      for (const level of pane.levels) {
-        firstLine.createPriceLine({ price: level, color: paint("--border-strong"), lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: "" });
+    let firstLine: ISeriesApi<SeriesType> | null = null;
+    for (const line of pane.lines) {
+      const key = lineKey(line);
+      let entry = held.get(key);
+      if (!entry) {
+        const series = line.kind === "histogram"
+          ? chart.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false })
+          : chart.addLineSeries({ color: paint(line.color), lineWidth: 1, title: line.title, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false });
+        entry = { series, data: [], color: line.kind === "line" ? line.color : undefined };
+        held.set(key, entry);
       }
+      const data = line.kind === "histogram"
+        ? line.data.map((point) => ("color" in point && typeof point.color === "string" ? { ...point, color: paint(point.color) } : point))
+        : line.data;
+      if (!samePoints(entry.data as typeof data, data)) {
+        entry.series.setData(data);
+        entry.data = data;
+      }
+      if (line.kind === "line") firstLine ??= entry.series;
+    }
+    const signature = pane.levels.join(",");
+    if (firstLine && (levelsRef.current?.owner !== firstLine || levelsRef.current.signature !== signature)) {
+      if (levelsRef.current) for (const level of levelsRef.current.lines) levelsRef.current.owner.removePriceLine(level);
+      const lines = pane.levels.map((level) => firstLine.createPriceLine({ price: level, color: paint("--line-strong"), lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: "" }));
+      levelsRef.current = { owner: firstLine, lines, signature };
     }
     const range = main.timeScale().getVisibleLogicalRange();
     if (range) chart.timeScale().setVisibleLogicalRange(range);
-  }, [bars, pane, main, ready]);
+  }, [pane, main, ready]);
+
+  // The theme changed: colours of the pane chart, its lines and its levels follow.
+  const appliedTheme = useRef(theme);
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || appliedTheme.current === theme) return;
+    appliedTheme.current = theme;
+    chart.applyOptions(chartLook());
+    for (const entry of seriesRef.current.values()) if (entry.color) entry.series.applyOptions({ color: paint(entry.color) });
+    for (const level of levelsRef.current?.lines ?? []) level.applyOptions({ color: paint("--line-strong") });
+  }, [theme]);
 
   return (
     <div className="indicator-pane">

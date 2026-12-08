@@ -150,16 +150,43 @@ export function parseChartHash(hash: string): ParsedRoute | null {
 
 export const LAYOUT_VERSION = 1;
 
+/** One chart slot of the workspace: its own symbol and timeframe. */
+export interface PaneSetting {
+  symbol: string;
+  timeframe: Mt5Timeframe;
+}
+
 export interface WorkspaceLayout {
+  /** The first chart's timeframe (kept for layouts saved before several charts existed). */
   timeframe: Mt5Timeframe;
   indicators: IndicatorSpec[];
   /** Whether the account panel under the chart is open. */
   accountOpen: boolean;
   /** Whether the watch strip is shown. */
   watchOpen: boolean;
+  /** How many charts are shown (1, 2 or 4) and which one is active. */
+  count: 1 | 2 | 4;
+  active: number;
+  syncCrosshair: boolean;
+  /** Settings of the four slots; slot 0 follows `timeframe`. */
+  panes: PaneSetting[];
 }
 
-export const DEFAULT_LAYOUT: WorkspaceLayout = { timeframe: "H1", indicators: [], accountOpen: false, watchOpen: true };
+export const PANE_TIMEFRAMES: Mt5Timeframe[] = ["H1", "M15", "H4", "D1"];
+
+export const DEFAULT_LAYOUT: WorkspaceLayout = {
+  timeframe: "H1", indicators: [], accountOpen: false, watchOpen: true, count: 1, active: 0, syncCrosshair: false,
+  panes: PANE_TIMEFRAMES.map((timeframe) => ({ symbol: "", timeframe })),
+};
+
+function readPanes(value: unknown, first: Mt5Timeframe): PaneSetting[] {
+  const saved = Array.isArray(value) ? value : [];
+  return PANE_TIMEFRAMES.map((fallback, i) => {
+    const p = saved[i] as Partial<PaneSetting> | undefined;
+    const symbol = typeof p?.symbol === "string" && p.symbol.length <= 64 ? p.symbol : "";
+    return { symbol, timeframe: i === 0 ? first : isMt5Timeframe(p?.timeframe) ? p.timeframe : fallback };
+  });
+}
 
 /** Saved in this browser for this user and connection; never a pairing token. */
 export const layoutKey = (userId: string, connectionId: string): string => `algo.mt5Layout.v${LAYOUT_VERSION}.${userId}.${connectionId}`;
@@ -184,11 +211,17 @@ export function loadLayout(storage: Pick<Storage, "getItem">, key: string): Work
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return DEFAULT_LAYOUT;
     const p = parsed as Record<string, unknown>;
     if (p.version !== LAYOUT_VERSION) return DEFAULT_LAYOUT;
+    const timeframe = isMt5Timeframe(p.timeframe) ? p.timeframe : DEFAULT_LAYOUT.timeframe;
+    const count = p.count === 2 || p.count === 4 ? p.count : 1;
     return {
-      timeframe: isMt5Timeframe(p.timeframe) ? p.timeframe : DEFAULT_LAYOUT.timeframe,
+      timeframe,
       indicators: Array.isArray(p.indicators) ? p.indicators.filter(isSpec).slice(0, MAX_INDICATORS) : [],
       accountOpen: p.accountOpen === true,
       watchOpen: p.watchOpen !== false,
+      count,
+      active: typeof p.active === "number" && Number.isInteger(p.active) && p.active >= 0 && p.active < count ? p.active : 0,
+      syncCrosshair: p.syncCrosshair === true,
+      panes: readPanes(p.panes, timeframe),
     };
   } catch {
     return DEFAULT_LAYOUT;

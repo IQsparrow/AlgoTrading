@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Toolbar } from "./Toolbar";
 import { ReplayBar } from "./ReplayBar";
 import { IndicatorBar } from "./IndicatorBar";
-import { ChartContextRail } from "./ChartContextRail";
 import { Watchlist } from "./Watchlist";
 import { apiRequest } from "../api/client";
 
@@ -44,7 +43,7 @@ describe("Replay controls", () => {
   });
 });
 
-describe("Indicators and Chart context", () => {
+describe("Indicators", () => {
   it("keeps overlay and oscillator callbacks", () => {
     const toggle = vi.fn(); const pane = vi.fn(); const overlayTf = vi.fn();
     render(<IndicatorBar enabled={["EMA20"]} pane={null} chartTimeframe="5m" overlayTf={null}
@@ -52,17 +51,6 @@ describe("Indicators and Chart context", () => {
     fireEvent.click(screen.getByRole("button", { name: "EMA 20" })); expect(toggle).toHaveBeenCalledWith("EMA20");
     fireEvent.change(screen.getByLabelText("Oscillator pane"), { target: { value: "RSI" } }); expect(pane).toHaveBeenCalledWith("RSI");
     fireEvent.change(screen.getByLabelText("Overlay timeframe"), { target: { value: "15m" } }); expect(overlayTf).toHaveBeenCalledWith("15m");
-  });
-  it("shows existing signals and truthful Positions and Notes empty states", () => {
-    render(<ChartContextRail strategyLabel="EMA crossover v1" signals={[{ ts: "2026-11-27T04:00:00Z", type: "ENTER_LONG", reason: "cross above" }]} />);
-    expect(screen.getByText("No deployment selected for this chart.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Signals" }));
-    expect(screen.getByText("ENTER LONG")).toBeTruthy(); expect(screen.getByText("09:30:00")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Notes" })); expect(screen.getByText("No notes for this instrument.")).toBeTruthy();
-  });
-  it("shows an empty signal table before selecting a strategy", () => {
-    render(<ChartContextRail signals={[]} />); fireEvent.click(screen.getByRole("tab", { name: "Signals" }));
-    expect(screen.getByText("Select a strategy to view its signals.")).toBeTruthy();
   });
 });
 

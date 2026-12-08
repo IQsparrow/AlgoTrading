@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ChartKeyAction } from "../lib/chartKeys";
 import { announceDrawingsSaved, loadDrawings, onDrawingsSaved, saveDrawings, type Drawing, type DrawingTool } from "../lib/drawingsStore";
 
 /**
  * Drawings of one chart (docs/16): the list kept in this browser under `storageKey`, the active tool and
- * the selection. Charts showing the same key stay in step. Delete removes the selection, Escape drops
- * the tool; both only act while `active`.
+ * the selection. Charts showing the same key stay in step. Keys reach it only through the focused chart
+ * (`handleKey`), and only while `active`.
  */
 export function useDrawings(storageKey: string | null, active: boolean) {
   const origin = useRef(`pane${Math.random().toString(36).slice(2, 8)}`);
@@ -40,22 +41,20 @@ export function useDrawings(storageKey: string | null, active: boolean) {
     setSelectedDrawingId(null);
   }, [changeDrawings, drawings, selectedDrawingId]);
 
-  useEffect(() => {
-    if (!active) return;
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
-      if ((event.key === "Delete" || event.key === "Backspace") && selectedDrawingId !== null) {
-        event.preventDefault();
-        deleteSelected();
-      } else if (event.key === "Escape") {
-        setTool("select");
-        setSelectedDrawingId(null);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [active, deleteSelected, selectedDrawingId]);
+  /** Delete removes the selection, Escape drops the tool. Called by the chart while it has focus. */
+  const handleKey = useCallback((action: ChartKeyAction): boolean => {
+    if (!active) return false;
+    if (action === "delete" && selectedDrawingId !== null) {
+      deleteSelected();
+      return true;
+    }
+    if (action === "escape" && (tool !== "select" || selectedDrawingId !== null)) {
+      setTool("select");
+      setSelectedDrawingId(null);
+      return true;
+    }
+    return false;
+  }, [active, deleteSelected, selectedDrawingId, tool]);
 
-  return { drawings, tool, setTool, selectedDrawingId, setSelectedDrawingId, changeDrawings, deleteSelected };
+  return { drawings, tool, setTool, selectedDrawingId, setSelectedDrawingId, changeDrawings, deleteSelected, handleKey };
 }

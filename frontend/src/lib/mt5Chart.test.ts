@@ -99,13 +99,29 @@ describe("saved layout", () => {
 
   it("is kept per user and connection and comes back as saved", () => {
     const s = store();
-    const layout = { timeframe: "M5" as const, indicators: [{ id: "EMA-1", name: "EMA" as const, params: { period: 9 }, visible: false }], accountOpen: true, watchOpen: false };
+    const layout = {
+      ...DEFAULT_LAYOUT, timeframe: "M5" as const, indicators: [{ id: "EMA-1", name: "EMA" as const, params: { period: 9 }, visible: false }], accountOpen: true, watchOpen: false,
+      count: 4 as const, active: 2, syncCrosshair: true,
+      panes: [{ symbol: "XAUUSD.m", timeframe: "M5" as const }, { symbol: "EURUSD.m", timeframe: "M15" as const }, { symbol: "", timeframe: "H4" as const }, { symbol: "US30", timeframe: "D1" as const }],
+    };
     expect(saveLayout(s, layoutKey("u1", "c1"), layout)).toBe(true);
     expect(loadLayout(s, layoutKey("u1", "c1"))).toEqual(layout);
     expect(loadLayout(s, layoutKey("u2", "c1"))).toEqual(DEFAULT_LAYOUT);
     expect(loadLayout(s, layoutKey("u1", "c2"))).toEqual(DEFAULT_LAYOUT);
     expect(layoutKey("u1", "c1")).not.toBe(layoutKey("u2", "c1"));
     expect(drawingScope("u1", "c1", "XAUUSD.m")).not.toBe(drawingScope("u2", "c1", "XAUUSD.m"));
+  });
+
+  it("reads a layout saved before several charts existed as one chart on its timeframe", () => {
+    const s = store();
+    const key = layoutKey("u1", "c1");
+    s.data.set(key, JSON.stringify({ version: 1, timeframe: "M15", indicators: [], accountOpen: false, watchOpen: true }));
+    const read = loadLayout(s, key);
+    expect(read.count).toBe(1);
+    expect(read.active).toBe(0);
+    expect(read.syncCrosshair).toBe(false);
+    expect(read.panes[0]).toEqual({ symbol: "", timeframe: "M15" });
+    expect(read.panes).toHaveLength(4);
   });
 
   it("reads broken, foreign or old data as the default and drops a bad indicator", () => {

@@ -39,15 +39,18 @@ function istDayIso(day: string, end: boolean): string {
  * close or part close, cancel) and there is a "close all"; every one becomes an order the app checks first.
  * Positions and orders follow the bridge's check-ins; an empty list is an empty list on the account.
  */
-export function Mt5AccountPanel({ connection, live, log, onOrder }: {
+export function Mt5AccountPanel({ connection, live, log, onOrder, only }: {
   connection: Mt5Connection;
   /** Positions and orders read by the parent, to share one poll; read here when not given. */
   live?: Live;
   /** The app's orders, so the status of an action updates without a reload. */
   log?: OrdersLog;
   onOrder?: (order: Mt5OrderRecord) => void;
+  /** Show only this list, without the panel's own tabs (the chart dock gives each list its own tab). */
+  only?: Tab;
 }) {
-  const [tab, setTab] = useState<Tab>("positions");
+  const [ownTab, setTab] = useState<Tab>("positions");
+  const tab = only ?? ownTab;
   const [deals, setDeals] = useState<Mt5Deal[] | null>(null);
   const [dealTotal, setDealTotal] = useState(0);
   const [dealError, setDealError] = useState("");
@@ -171,11 +174,13 @@ export function Mt5AccountPanel({ connection, live, log, onOrder }: {
         </dl>
       )}
 
-      <Tabs label="Account tabs" value={tab} onChange={(next) => setTab(next as Tab)} items={[
-        { id: "positions", label: `Positions${positions ? ` (${positions.length})` : ""}` },
-        { id: "orders", label: `Pending orders${orders ? ` (${orders.length})` : ""}` },
-        { id: "history", label: "History" },
-      ]} />
+      {only === undefined && (
+        <Tabs label="Account tabs" value={tab} onChange={(next) => setTab(next as Tab)} items={[
+          { id: "positions", label: `Positions${positions ? ` (${positions.length})` : ""}` },
+          { id: "orders", label: `Pending orders${orders ? ` (${orders.length})` : ""}` },
+          { id: "history", label: "History" },
+        ]} />
+      )}
 
       {error !== "" && <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => void readLive() }} />}
       {!manage && (positions?.length ?? 0) + (orders?.length ?? 0) > 0 && <p className="ui-field-hint">Actions are off: {why}</p>}

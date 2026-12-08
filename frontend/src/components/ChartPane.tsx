@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest, errorMessage } from "../api/client";
 import { fetchIndicator } from "../api/indicators";
 import { fetchSignals } from "../api/strategies";
 import type { CandleRow, IndicatorResponse, Instrument, LiveResponse, StrategySignal, Timeframe } from "../api/types";
-import { formatIst, istDateEndIso, istDateStartIso, isIntraday, mergeBars, timeframeSeconds, type Bar } from "../lib/candles";
+import { atBarCap, BAR_CAP_NOTE, formatIst, istDateEndIso, istDateStartIso, isIntraday, mergeBars, timeframeSeconds, type Bar } from "../lib/candles";
+import type { ChartKeyAction } from "../lib/chartKeys";
+import { formatIstDate, formatIstTime } from "../lib/format";
 import { formatAsOf, sourceLabel } from "../lib/market";
 import { buildOverlays, buildPane, OVERLAYS, PANES, type PaneDef } from "../lib/indicators";
 import { nextBarFromIso, replayIntervalMs, stepBackBars, type ReplaySpeed } from "../lib/replay";
@@ -15,7 +16,8 @@ import type { LivePollHub } from "../lib/livePoll";
 import { Banner } from "./ui/Banner";
 import { EmptyState } from "./ui/EmptyState";
 import { Money } from "./ui/Money";
-import { ChartContextRail } from "./ChartContextRail";
+import { ChartFocusArea, WorkspaceSlot } from "./chart/ChartWorkspace";
+import { DataTable } from "./ui/DataTable";
 import { ChartPanel, type ChartView } from "./ChartPanel";
 import { DrawingToolbar } from "./DrawingToolbar";
 import { IndicatorBar } from "./IndicatorBar";
@@ -45,14 +47,6 @@ function fetchCandles(instrumentId: string, timeframe: Timeframe, extra: Record<
   return apiRequest<CandleRow[]>(`/api/v1/candles?${params.toString()}`).then(displayBars);
 }
 
-/** Where the active pane puts its shared controls (toolbar, tools, drawing tools, import) and its context rail. */
-export interface PaneHosts {
-  controls: HTMLElement | null;
-  drawing: HTMLElement | null;
-  foot: HTMLElement | null;
-  context: HTMLElement | null;
-}
-
 interface Props {
   index: number;
   /** How many charts are on screen; with more than one, each pane has a small header. */
@@ -64,7 +58,6 @@ interface Props {
   hub: LivePollHub<LiveResponse>;
   /** Another pane is replaying: this pane stops polling until it ends. */
   livePaused: boolean;
-  hosts: PaneHosts;
   role: string | null;
   syncTime: number | null;
   onCrosshairTime: (index: number, time: number | null) => void;
@@ -74,7 +67,7 @@ interface Props {
 
 /** One chart with its own instrument, timeframe, bars, indicators, replay and drawings. */
 export function ChartPane({
-  index, count, active, instrument, timeframe, onTimeframe, hub, livePaused, hosts, role, syncTime, onCrosshairTime, onActivate, onReplayChange,
+  index, count, active, instrument, timeframe, onTimeframe, hub, livePaused, role, syncTime, onCrosshairTime, onActivate, onReplayChange,
 }: Props) {
   const [contextSignals, setContextSignals] = useState<StrategySignal[]>([]);
   const [mode, setMode] = useState<Mode>("latest");
@@ -92,6 +85,7 @@ export function ChartPane({
   const [replaySpeed, setReplaySpeed] = useState<ReplaySpeed>(1);
   const [overlayTf, setOverlayTf] = useState<Timeframe | null>(null);
   const [stepping, setStepping] = useState(false);
+  const [capped, setCapped] = useState(false);
 
   const anchorRef = useRef<number | null>(null);
   const modeRef = useRef<Mode>("latest");
@@ -107,6 +101,7 @@ export function ChartPane({
   const loadWindow = useCallback(async (id: string, tf: Timeframe, range: HistoryWindow | null) => {
     const seq = ++requestSeq.current;
     historyExhausted.current = false;
+    setCapped(false);
     setStatus("Loading...");
     setError(null);
     const nextMode: Mode = range === null ? "latest" : "history";
@@ -276,29 +271,12 @@ export function ChartPane({
     return () => window.clearInterval(timer);
   }, [playing, replaySpeed, stepForward]);
 
-  // Keyboard: Left/Right step, Space play/pause. Only the active pane listens.
-  useEffect(() => {
-    if (!replay || !active) return;
-    const onKey = (event: KeyboardEvent) => {
-      const tag = (event.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (event.key === "ArrowRight") {
-        event.preventDefault();
-        void stepForward();
-      } else if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        stepBack();
-      } else if (event.key === " ") {
-        event.preventDefault();
-        setPlaying((p) => !p);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [replay, active, stepForward, stepBack]);
-
   const loadEarlier = useCallback(async () => {
     if (!instrument || earlierInFlight.current || historyExhausted.current || bars.length === 0) return;
+    if (atBarCap(bars)) {
+      setCapped(true);
+      return;
+    }
     earlierInFlight.current = true;
     const seq = requestSeq.current;
     const firstBar = bars[0].time;
@@ -309,7 +287,11 @@ export function ChartPane({
         historyExhausted.current = true;
         return;
       }
-      setBars((prev) => mergeBars(prev, older));
+      setBars((prev) => {
+        const next = mergeBars(prev, older);
+        if (atBarCap(next)) setCapped(true);
+        return next;
+      });
     } catch (err) {
       if (seq === requestSeq.current) setError(errorMessage(err));
     } finally {
@@ -330,10 +312,10 @@ export function ChartPane({
     });
   }, [hub, instrumentId, timeframe, mode, replay, livePaused]);
 
-  // Indicator data is computed up to the last loaded bar (the replay cursor when replaying).
+  // Indicator data is computed up to the last loaded bar (the replay cursor when replaying). It is read again
+  // when a new bar starts or the settings change, never on a price change inside a bar.
   const last = bars[bars.length - 1];
   const cursorIso = last ? new Date(last.time * 1000).toISOString() : undefined;
-  const cursorClose = last?.close;
   const htf = overlayTf && timeframeSeconds(overlayTf) > timeframeSeconds(timeframe) ? overlayTf : null;
   useEffect(() => {
     if (!instrumentId || !cursorIso) {
@@ -355,7 +337,7 @@ export function ChartPane({
     return () => {
       cancelled = true;
     };
-  }, [instrumentId, timeframe, htf, enabledOverlays, paneId, cursorIso, cursorClose]);
+  }, [instrumentId, timeframe, htf, enabledOverlays, paneId, cursorIso]);
 
   const overlays = useMemo(() => buildOverlays(enabledOverlays, indicatorData, bars, timeframe), [enabledOverlays, indicatorData, bars, timeframe]);
   const pane = useMemo(() => buildPane(paneId, paneId ? indicatorData[`pane:${paneId}`] : undefined, bars), [paneId, indicatorData, bars]);
@@ -380,7 +362,24 @@ export function ChartPane({
   }, [strategyPick, instrumentId, timeframe, cursorIso]);
 
   const drawingsStorageKey = instrumentId ? drawingsKey(instrumentId, timeframe) : null;
-  const { drawings, tool, setTool, selectedDrawingId, setSelectedDrawingId, changeDrawings, deleteSelected } = useDrawings(drawingsStorageKey, active);
+  const { drawings, tool, setTool, selectedDrawingId, setSelectedDrawingId, changeDrawings, deleteSelected, handleKey } = useDrawings(drawingsStorageKey, active);
+
+  /** Keys of the focused chart: Left and Right step a replay, Space plays or pauses it, Delete and Escape edit drawings. */
+  function onKey(action: ChartKeyAction): boolean {
+    if (replay && action === "forward") {
+      void stepForward();
+      return true;
+    }
+    if (replay && action === "back") {
+      stepBack();
+      return true;
+    }
+    if (replay && action === "play") {
+      setPlaying((p) => !p);
+      return true;
+    }
+    return handleKey(action);
+  }
 
   const signalMarkers = useMemo(() => buildSignalMarkers(contextSignals, bars), [contextSignals, bars]);
 
@@ -389,10 +388,9 @@ export function ChartPane({
   const source = live ? sourceLabel(live.dataSources) : null;
   const multi = count > 1;
 
-  const into = (host: HTMLElement | null, node: ReactNode) => (active && host ? createPortal(node, host) : null);
-
   return (
-    <div className={`chart-pane${active ? " active" : ""}${multi ? " multi" : ""}`} data-pane={index} onPointerDownCapture={() => { if (!active) onActivate(index); }}>
+    <ChartFocusArea className={`chart-pane${active ? " active" : ""}${multi ? " multi" : ""}`} dataPane={index} label={`Chart ${index + 1}${instrument ? `, ${instrument.symbol}` : ""}`}
+      onKey={onKey} onPointerDown={() => { if (!active) onActivate(index); }}>
       {multi && (
         <div className="pane-head" role="group" aria-label={`Chart ${index + 1}`}>
           <button type="button" className="pane-title" aria-pressed={active} onClick={() => onActivate(index)}>
@@ -437,77 +435,91 @@ export function ChartPane({
         </div>}
       </div>
 
-      <div className="chart-quote-strip" aria-label="Chart quote">
-        <span><span className="caption">LTP</span> {last?.closeText ? <Money value={last.closeText} /> : <span className="ui-number">--</span>}</span>
-        <span title="The candle API does not provide exchange day change"><span className="caption">Day change</span> <span className="ui-number">--</span></span>
-        <span title="Bid and ask are not provided in the candle response"><span className="caption">Bid / Ask</span> <span className="ui-number">-- / --</span></span>
-        <span className="ui-number">{replay ? "Replay cursor" : live ? `As of ${formatAsOf(live.asOf)}` : "Data age unavailable"}</span>
-      </div>
-
-      <footer className="statusbar">
-        <span>{bars.length} bars</span>
+      <WorkspaceSlot name="status" active={active}>
+        <span>{bars.length.toLocaleString("en-US")} bars</span>
         {first && <span>from {formatIst(first.time, intraday)}</span>}
         {last && <span>last {formatIst(last.time, intraday)}</span>}
         {live && !replay && mode === "latest" && <span>as of {formatAsOf(live.asOf)}</span>}
+        {capped && <span>{BAR_CAP_NOTE}</span>}
         <span className="status-msg">{status}</span>
-      </footer>
+      </WorkspaceSlot>
 
-      {into(hosts.controls, (
-        <>
-          <Toolbar
-            instrument={instrument}
-            timeframe={timeframe}
-            mode={mode}
-            marketOpen={live ? live.marketOpen : null}
-            source={source}
-            onTimeframe={onTimeframe}
-            onGoToDate={(date) => void goToDate(date)}
-            onLatest={goToLatest}
-          />
-          <div className="chart-tools">
-            <StrategyBar chartTimeframe={timeframe} onChange={setStrategyPick} />
-            <IndicatorBar
-              enabled={enabledOverlays}
-              pane={paneId}
-              chartTimeframe={timeframe}
-              overlayTf={htf}
-              onOverlayTf={setOverlayTf}
-              onToggle={(id) => setEnabledOverlays((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))}
-              onPane={setPaneId}
-            />
-            <ReplayBar
-              active={replay}
-              busy={stepping}
-              playing={playing}
-              speed={replaySpeed}
-              onSpeed={setReplaySpeed}
-              cursorLabel={replay && last ? formatIst(last.time, intraday) : null}
-              onStart={(date) => void startReplay(date)}
-              onStep={(direction) => {
-                if (direction < 0) stepBack();
-                else void stepForward();
-              }}
-              onTogglePlay={() => setPlaying((p) => !p)}
-              onExit={exitReplay}
-            />
-          </div>
-          {replay && <Banner tone="warn" text="Replay · bars after the cursor are hidden" />}
-        </>
-      ))}
-      {into(hosts.drawing, <DrawingToolbar tool={tool} hasSelection={selectedDrawingId !== null} count={drawings.length} replay={replay} onTool={setTool} onDelete={deleteSelected} />)}
-      {into(hosts.foot, instrumentId ? (
-        <IngestPanel
-          role={role}
-          instrumentId={instrumentId}
+      <WorkspaceSlot name="controls" active={active}>
+        <Toolbar
+          instrument={instrument}
           timeframe={timeframe}
-          onIngested={() => {
-            setReplay(false);
-            setPlaying(false);
-            void loadWindow(instrumentId, timeframe, null);
-          }}
+          mode={mode}
+          marketOpen={live ? live.marketOpen : null}
+          source={source}
+          onTimeframe={onTimeframe}
+          onGoToDate={(date) => void goToDate(date)}
+          onLatest={goToLatest}
         />
-      ) : null)}
-      {into(hosts.context, <ChartContextRail signals={contextSignals} strategyLabel={strategyPick?.label} />)}
-    </div>
+      </WorkspaceSlot>
+      <WorkspaceSlot name="indicators" active={active}>
+        <IndicatorBar
+          enabled={enabledOverlays}
+          pane={paneId}
+          chartTimeframe={timeframe}
+          overlayTf={htf}
+          onOverlayTf={setOverlayTf}
+          onToggle={(id) => setEnabledOverlays((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))}
+          onPane={setPaneId}
+        />
+      </WorkspaceSlot>
+      <WorkspaceSlot name="replay" active={active}>
+        <ReplayBar
+          active={replay}
+          busy={stepping}
+          playing={playing}
+          speed={replaySpeed}
+          onSpeed={setReplaySpeed}
+          cursorLabel={replay && last ? formatIst(last.time, intraday) : null}
+          onStart={(date) => void startReplay(date)}
+          onStep={(direction) => {
+            if (direction < 0) stepBack();
+            else void stepForward();
+          }}
+          onTogglePlay={() => setPlaying((p) => !p)}
+          onExit={exitReplay}
+        />
+        {replay && <span className="caption">Bars after the cursor are hidden. Click the chart, then use Left, Right and Space.</span>}
+      </WorkspaceSlot>
+      <WorkspaceSlot name="drawing" active={active}>
+        <DrawingToolbar tool={tool} hasSelection={selectedDrawingId !== null} count={drawings.length} replay={replay} onTool={setTool} onDelete={deleteSelected} />
+      </WorkspaceSlot>
+      <WorkspaceSlot name="info" active={active}>
+        <section className="cw-info" aria-label="Instrument">
+          <h3>{instrument ? instrument.symbol : "No instrument"}</h3>
+          {instrument && <p className="caption">{instrument.name}</p>}
+          <dl className="cw-facts">
+            <dt>LTP</dt><dd>{last?.closeText ? <Money value={last.closeText} /> : <span className="ui-number">--</span>}</dd>
+            <dt>Data</dt><dd>{source ? source.label : "--"}</dd>
+            <dt>Updated</dt><dd className="ui-number">{replay ? "Replay cursor" : live ? formatAsOf(live.asOf) : "--"}</dd>
+          </dl>
+        </section>
+        <section className="cw-info" aria-label="Strategy signals">
+          <h3>Strategy signals</h3>
+          <StrategyBar chartTimeframe={timeframe} onChange={setStrategyPick} />
+          <DataTable label="Chart signals" rows={contextSignals} rowKey={(row) => `${row.ts}-${row.type}`} columns={[
+            { key: "time", label: "Time IST", render: (row) => <span className="ui-number" title={formatIstDate(row.ts)}>{formatIstTime(row.ts)}</span> },
+            { key: "signal", label: "Signal", render: (row) => row.type.split("_").join(" ") },
+            { key: "reason", label: "Reason", render: (row) => row.reason },
+          ]} emptyMessage={strategyPick ? "No signals in this window." : "Pick a strategy to see its signals on this chart."} />
+        </section>
+        {instrumentId && (
+          <IngestPanel
+            role={role}
+            instrumentId={instrumentId}
+            timeframe={timeframe}
+            onIngested={() => {
+              setReplay(false);
+              setPlaying(false);
+              void loadWindow(instrumentId, timeframe, null);
+            }}
+          />
+        )}
+      </WorkspaceSlot>
+    </ChartFocusArea>
   );
 }

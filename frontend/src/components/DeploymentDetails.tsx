@@ -6,10 +6,10 @@ import { describeInstrument } from "../lib/paper";
 import { formatAsOf } from "../lib/market";
 import { LIVE_POLL_MS } from "../lib/live";
 import { DataTable } from "./ui/DataTable";
+import { PaperOrdersTable, PaperPositionsTable } from "./PaperTables";
 import { Money, Delta } from "./ui/Money";
 import { Tabs } from "./ui/Tabs";
 import { EmptyState } from "./ui/EmptyState";
-import { Button } from "./ui/Button";
 import { enumLabel } from "../lib/format";
 
 interface Props {
@@ -50,26 +50,8 @@ export function DeploymentDetails({ view, orders, ledger, risk, selected, busy, 
     ]} />
     <p className="ui-field-hint">{selected ? `Selected deployment: ${describeInstrument(selected.instrument, "Instrument unavailable")}. Positions are account totals for this instrument.` : "All account activity."}</p>
     <div role="tabpanel">
-      {tab === "positions" && <DataTable label="Open positions" rows={positions} rowKey={(row) => row.instrument_id} stickyFirst emptyMessage="No open positions." columns={[
-        { key: "instrument", label: "Instrument", render: (row) => describeInstrument(row.instrument, "Instrument unavailable") },
-        { key: "quantity", label: "Qty", numeric: true, render: (row) => row.net_qty },
-        { key: "average", label: "Avg price", numeric: true, render: (row) => <Money value={row.avg_price} /> },
-        { key: "mark", label: "Mark", numeric: true, render: (row) => <Money value={row.mark_price} /> },
-        { key: "value", label: "Market value", numeric: true, render: (row) => <Money value={row.market_value} /> },
-        { key: "margin", label: "Blocked margin", numeric: true, render: (row) => <Money value={row.blocked_margin} /> },
-        { key: "unrealized", label: "Unrealized", numeric: true, render: (row) => <Delta value={row.unrealized_pnl} /> },
-        { key: "realized", label: "Realized", numeric: true, render: (row) => <Delta value={row.realized_pnl} /> },
-      ]} />}
-      {tab === "orders" && <DataTable label="Orders" rows={visibleOrders} rowKey={(row) => row.id} stickyFirst emptyMessage="No orders yet." columns={[
-        { key: "instrument", label: "Instrument", render: (row) => describeInstrument(row.instrument, "Instrument unavailable") },
-        { key: "time", label: "Decided IST", render: (row) => row.decided_ts ? formatAsOf(row.decided_ts) : "--" },
-        { key: "side", label: "Side", render: (row) => row.side },
-        { key: "qty", label: "Qty", numeric: true, render: (row) => row.qty },
-        { key: "price", label: "Ref price", numeric: true, render: (row) => row.ref_price ? <Money value={row.ref_price} /> : "--" },
-        { key: "status", label: "Status", render: (row) => enumLabel(row.status) },
-        { key: "reason", label: "Reason", render: (row) => row.reason },
-        { key: "details", label: "Details", render: (row) => <Button variant="ghost" disabled={busy} onClick={() => onDetails(row)}>Details</Button> },
-      ]} />}
+      {tab === "positions" && <PaperPositionsTable rows={positions} />}
+      {tab === "orders" && <PaperOrdersTable rows={visibleOrders} busy={busy} onDetails={onDetails} />}
       {tab === "ledger" && <DataTable label="Cash ledger" rows={visibleLedger} rowKey={(row) => String(row.seq)} emptyMessage="No ledger entries." columns={[
         { key: "type", label: "Type", render: (row) => enumLabel(row.entry_type) },
         { key: "time", label: "Time IST", render: (row) => row.ts_utc ? formatAsOf(row.ts_utc) : "--" },

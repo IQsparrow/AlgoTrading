@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as auth from "../../api/auth";
 import { ApiError } from "../../api/client";
@@ -31,9 +32,12 @@ interface ChartProps {
   onNearStart: () => void;
 }
 let chart: ChartProps;
+/** How many times a chart was created: a new chart per symbol, timeframe or connection would be slow. */
+let chartMounts = 0;
 vi.mock("../ChartPanel", () => ({
   ChartPanel: (props: ChartProps) => {
     chart = props;
+    useEffect(() => { chartMounts += 1; }, []);
     return <div data-testid="chart" />;
   },
 }));
@@ -96,9 +100,13 @@ const route = { connection: "c1", symbol: SYMBOL, timeframe: null as api.Mt5Time
 const mount = (over: Partial<typeof route> = {}) => render(<Mt5ChartWorkspace route={{ ...route, ...over }} onBack={() => undefined} />);
 const lastOf = <T,>(items: T[]): T => items[items.length - 1];
 const barTimes = () => chart.bars.map((b) => b.time as number);
+/** Indicators and replay sit behind their toolbar buttons; open them when they are closed. */
+const openIndicators = () => { if (!screen.queryByRole("dialog", { name: "Indicators" })) fireEvent.click(screen.getByRole("button", { name: /Indicators/ })); };
+const openReplay = () => { if (!screen.queryByRole("group", { name: "Replay controls" })) fireEvent.click(screen.getByRole("button", { name: /Replay/ })); };
 
 beforeEach(() => {
   chart = undefined as unknown as ChartProps;
+  chartMounts = 0;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW_MS);
   timing.poll = 5;
@@ -209,6 +217,25 @@ describe("Chart workspace: bars", () => {
     await waitFor(() => expect(api.getMt5Candles).toHaveBeenCalledWith("c1", expect.objectContaining({ symbol: "EURUSD.m", timeframe: "M5" })));
     expect(window.location.hash).toBe("#/mt5/chart?c=c1&s=EURUSD.m&tf=M5");
     for (const tf of ["M1", "M5", "M15", "M30", "H1", "H4", "D1"]) expect(screen.getByRole("button", { name: tf })).toBeTruthy();
+  });
+});
+
+describe("Chart workspace: one chart", () => {
+  it("keeps the same chart when the symbol, the timeframe or the connection changes", async () => {
+    const eur = { ...gold, name: "EURUSD.m", digits: 5, description: "Euro" };
+    vi.mocked(api.listMt5Connections).mockResolvedValue({ items: [connection(), connection({ id: "c2", label: "Second demo" })] });
+    vi.mocked(api.listMt5Symbols).mockResolvedValue({ items: [eur], total: 1 });
+    vi.mocked(api.getMt5Symbol).mockImplementation(async (_id, name) => (name === "EURUSD.m" ? eur : gold));
+    const view = mount();
+    await loaded();
+    fireEvent.change(screen.getByLabelText("Search symbols"), { target: { value: "eur" } });
+    fireEvent.click(await screen.findByRole("button", { name: /EURUSD\.m/ }));
+    await waitFor(() => expect(chart.digits).toBe(5));
+    fireEvent.click(screen.getByRole("button", { name: "M5" }));
+    await waitFor(() => expect(api.getMt5Candles).toHaveBeenCalledWith("c1", expect.objectContaining({ timeframe: "M5" })));
+    view.rerender(<Mt5ChartWorkspace route={{ ...route, connection: "c2" }} onBack={() => undefined} />);
+    await waitFor(() => expect(api.getMt5Candles).toHaveBeenCalledWith("c2", expect.anything()));
+    expect(chartMounts).toBe(1);
   });
 });
 
@@ -341,6 +368,7 @@ describe("Chart workspace: live prices and the forming candle", () => {
 
 describe("Chart workspace: indicators on a broker symbol", () => {
   const add = async (name?: string) => {
+    openIndicators();
     if (name) fireEvent.change(screen.getByLabelText("Indicator"), { target: { value: name } });
     fireEvent.click(screen.getByRole("button", { name: "Add indicator" }));
   };
@@ -385,6 +413,7 @@ describe("Chart workspace: indicators on a broker symbol", () => {
   it("offers every indicator the app has, plus Bollinger Bands, Stochastic and SuperTrend", async () => {
     mount();
     await loaded();
+    openIndicators();
     const options = within(screen.getByLabelText("Indicator")).getAllByRole("option").map((o) => o.textContent);
     for (const name of ["EMA", "SMA", "RSI", "MACD", "ATR", "VWAP", "Bollinger Bands", "Stochastic", "SuperTrend"]) {
       expect(options.some((o) => o?.startsWith(name))).toBe(true);
@@ -416,6 +445,7 @@ describe("Chart workspace: replay", () => {
   };
   const startAt = async (index: number) => {
     const t = sec(BROKER[index]);
+    openReplay();
     fireEvent.change(screen.getByLabelText("Replay start (IST)"), { target: { value: ist(t) } });
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     await waitFor(() => expect(chart.replay).toBe(true));
@@ -440,6 +470,7 @@ describe("Chart workspace: replay", () => {
   it("never shows or reads a bar after the position: stepping forward fetches exactly the next bar, and indicators stop at the position", async () => {
     mount();
     await loaded();
+    openIndicators();
     fireEvent.change(screen.getByLabelText("Indicator"), { target: { value: "EMA" } });
     fireEvent.click(screen.getByRole("button", { name: "Add indicator" }));
     await waitFor(() => expect(chart.overlays).toHaveLength(1));
@@ -499,6 +530,7 @@ describe("Chart workspace: replay", () => {
   it("starts at the bar under the pointer", async () => {
     mount();
     await loaded();
+    openReplay();
     expect((screen.getByRole("button", { name: "Start at pointer bar" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -507,6 +539,7 @@ describe("Chart workspace: replay", () => {
     await loaded();
     // start on the newest bar: no later bar exists in the store or on the broker
     const t = sec(BROKER[399]);
+    openReplay();
     fireEvent.change(screen.getByLabelText("Replay start (IST)"), { target: { value: ist(t) } });
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     await waitFor(() => expect(chart.replay).toBe(true));
@@ -520,6 +553,7 @@ describe("Chart workspace: saved layout", () => {
   it("restores indicators and timeframe for this user and connection, and the address wins for the timeframe", async () => {
     const first = mount();
     await loaded();
+    openIndicators();
     fireEvent.change(screen.getByLabelText("Indicator"), { target: { value: "RSI" } });
     fireEvent.click(screen.getByRole("button", { name: "Add indicator" }));
     fireEvent.click(screen.getByRole("button", { name: "M15" }));
@@ -527,12 +561,12 @@ describe("Chart workspace: saved layout", () => {
     first.unmount();
 
     mount();
-    await screen.findByRole("button", { name: "Hide RSI 14" });
+    await screen.findByLabelText("Hide RSI 14");
     expect(screen.getByRole("button", { name: "M15" }).getAttribute("aria-pressed")).toBe("true");
     cleanup();
 
     mount({ timeframe: "H4" });
-    await screen.findByRole("button", { name: "Hide RSI 14" });
+    await screen.findByLabelText("Hide RSI 14");
     expect(screen.getByRole("button", { name: "H4" }).getAttribute("aria-pressed")).toBe("true");
   });
 
@@ -545,10 +579,11 @@ describe("Chart workspace: saved layout", () => {
 });
 
 describe("Chart workspace: account", () => {
-  it("shows the account panel under the chart on request, with no action while there is nothing to act on", async () => {
+  it("shows positions in the bottom panel on request, with no action while there is nothing to act on", async () => {
     mount();
     await loaded();
-    fireEvent.click(screen.getByRole("button", { name: /Show account/ }));
+    expect(screen.queryByText("No open positions on this account.")).toBeNull(); // the bottom panel starts collapsed
+    fireEvent.click(within(screen.getByRole("tablist", { name: "Bottom panel" })).getByRole("tab", { name: /^Positions/ }));
     expect(await screen.findByText("No open positions on this account.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /close all positions/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /^(stops|close)$/i })).toBeNull();
@@ -646,6 +681,7 @@ describe("Chart workspace: Trendline Breaker overlay", () => {
     vi.mocked(api.getMt5Tlb).mockImplementation(async () => answer());
     mount({ tlb: "3,10,long,2,1.5,40" } as never);
     await loaded();
+    openIndicators();
     await waitFor(() => expect(api.getMt5Tlb).toHaveBeenCalledWith("c1", expect.objectContaining({ swing_length: 3, retest_bars: 10, direction: "long", stop_buffer_ticks: 2, risk_reward: "1.5", max_bars_in_trade: 40 })));
     fireEvent.change(screen.getByLabelText("Swing length"), { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));

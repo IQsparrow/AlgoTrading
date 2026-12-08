@@ -1,59 +1,65 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Columns2, Crosshair, Grid2x2, PanelLeft, PanelRight, Search, Square } from "lucide-react";
+import { useCallback, useMemo, useEffect, useState } from "react";
+import { Search } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { Instrument, LiveResponse } from "../api/types";
 import {
-  loadChartLayout, saveChartLayout, setActive, setLayout, setPaneInstrument, setPaneTimeframe, setSyncCrosshair, visiblePanes, LAYOUTS, type LayoutCount,
+  loadChartLayout, saveChartLayout, setActive, setLayout, setPaneInstrument, setPaneTimeframe, setSyncCrosshair, visiblePanes,
 } from "../lib/chartLayout";
 import { LivePollHub } from "../lib/livePoll";
+import { placeHash, placeOf } from "../lib/nav";
+import { loadChartAccount, saveChartAccount } from "../lib/paper";
 import { Button } from "./ui/Button";
-import { Drawer } from "./ui/Drawer";
-import { Tabs } from "./ui/Tabs";
-import { ChartPane, type PaneHosts } from "./ChartPane";
+import { ChartWorkspace, WorkspaceHost, type WorkspaceTab } from "./chart/ChartWorkspace";
+import { useNarrow } from "./chart/useNarrow";
+import { useChartWorkspace } from "./chart/workspaceContext";
+import { ChartPane } from "./ChartPane";
+import { IndiaPaperDock } from "./IndiaPaperDock";
 import { Watchlist } from "./Watchlist";
 
 const LIVE_LIMIT = 300;
 export const LIVE_POLL_MS = 3000;
-const NARROW_QUERY = "(max-width: 767px)";
-
-const LAYOUT_ICONS: Record<LayoutCount, typeof Square> = { 1: Square, 2: Columns2, 4: Grid2x2 };
-const LAYOUT_LABELS: Record<LayoutCount, string> = { 1: "1 chart", 2: "2 charts side by side", 4: "4 charts in a grid" };
 
 function fetchLive(instrumentId: string, timeframe: string): Promise<LiveResponse> {
   const params = new URLSearchParams({ instrument_id: instrumentId, timeframe, limit: String(LIVE_LIMIT) });
   return apiRequest<LiveResponse>(`/api/v1/live/candles?${params.toString()}`);
 }
 
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_QUERY).matches);
-  useEffect(() => {
-    const query = window.matchMedia(NARROW_QUERY);
-    const onChange = () => setNarrow(query.matches);
-    query.addEventListener("change", onChange);
-    window.addEventListener("resize", onChange);
-    return () => {
-      query.removeEventListener("change", onChange);
-      window.removeEventListener("resize", onChange);
-    };
-  }, []);
-  return narrow;
+/** The toolbar's search button: opens the watch list in the rail and puts the cursor in its search box. */
+function SearchButton({ onSearch }: { onSearch: () => void }) {
+  const workspace = useChartWorkspace();
+  return (
+    <Button title="Search instruments" aria-label="Search instruments" onClick={() => {
+      workspace?.openRail("watch");
+      onSearch();
+    }}><Search size={16} aria-hidden="true" /></Button>
+  );
 }
 
-/** Chart screen: watchlist, a layout of one, two or four chart panes, and the controls of the active pane. */
+/** The watch list in the rail; on a phone a pick closes the sheet so the chart shows. */
+function WatchTab({ selectedId, onSelect, focusSearchSignal }: { selectedId: string; onSelect: (instrument: Instrument) => void; focusSearchSignal: number }) {
+  const workspace = useChartWorkspace();
+  return <Watchlist selectedId={selectedId} focusSearchSignal={focusSearchSignal} onSelect={(instrument) => {
+    onSelect(instrument);
+    workspace?.closeSheet();
+  }} />;
+}
+
+/**
+ * India chart: the shared chart workspace with one, two or four panes (each with its own instrument and
+ * timeframe), the watch list and the active pane's details in the rail, and the selected paper account's
+ * positions and orders in the dock.
+ */
 export function TradingScreen({ role = null }: { role?: string | null }) {
   const [searchSignal, setSearchSignal] = useState(0);
-  const [contextOpen, setContextOpen] = useState(false);
   const [layoutState, setLayoutState] = useState(() => loadChartLayout(window.localStorage).state);
-  // Wide screens keep the watchlist beside the chart; a phone opens it as a drawer, first when there is no instrument yet.
-  const [watchlistOpen, setWatchlistOpen] = useState(
-    () => !window.matchMedia(NARROW_QUERY).matches || layoutState.panes[layoutState.active]?.instrument == null,
-  );
   const [replaying, setReplaying] = useState<number[]>([]);
   const [crosshair, setCrosshair] = useState<{ index: number; time: number } | null>(null);
-  const [hosts, setHosts] = useState<PaneHosts>({ controls: null, drawing: null, foot: null, context: null });
+  const [accountId, setAccountId] = useState(loadChartAccount);
   const narrow = useNarrow();
   // One hub for the whole screen, so panes on the same instrument and timeframe share one poll.
   const hub = useMemo(() => new LivePollHub<LiveResponse>(fetchLive, LIVE_POLL_MS), []);
+  // A phone with no instrument yet opens the watch list first.
+  const [startWithRail] = useState(() => (layoutState.panes[layoutState.active]?.instrument == null ? "watch" : null));
 
   useEffect(() => {
     saveChartLayout(window.localStorage, layoutState);
@@ -73,102 +79,67 @@ export function TradingScreen({ role = null }: { role?: string | null }) {
   }, []);
 
   const activate = useCallback((index: number) => setLayoutState((s) => setActive(s, index)), []);
+  const chooseAccount = useCallback((id: string) => {
+    setAccountId(id);
+    saveChartAccount(id);
+  }, []);
 
-  // Stable ref callbacks: a new function each render would detach and re-attach the host every time.
-  const setControls = useCallback((el: HTMLElement | null) => setHosts((p) => (p.controls === el ? p : { ...p, controls: el })), []);
-  const setDrawing = useCallback((el: HTMLElement | null) => setHosts((p) => (p.drawing === el ? p : { ...p, drawing: el })), []);
-  const setFoot = useCallback((el: HTMLElement | null) => setHosts((p) => (p.foot === el ? p : { ...p, foot: el })), []);
-  const setContext = useCallback((el: HTMLElement | null) => setHosts((p) => (p.context === el ? p : { ...p, context: el })), []);
+  const railTabs: WorkspaceTab[] = [
+    {
+      id: "watch", label: "Watch", content: (
+        <WatchTab
+          selectedId={activePane?.instrument?.id ?? ""}
+          onSelect={(instrument: Instrument) => setLayoutState((s) => setPaneInstrument(s, s.active, instrument))}
+          focusSearchSignal={searchSignal}
+        />
+      ),
+    },
+    { id: "info", label: "Info", content: <WorkspaceHost name="info" className="cw-info-host" /> },
+  ];
+  const dockTabs: WorkspaceTab[] = [
+    { id: "positions", label: "Positions", content: <IndiaPaperDock kind="positions" accountId={accountId} onAccount={chooseAccount} instrumentId={activePane?.instrument?.id ?? null} /> },
+    { id: "orders", label: "Orders", content: <IndiaPaperDock kind="orders" accountId={accountId} onAccount={chooseAccount} instrumentId={activePane?.instrument?.id ?? null} /> },
+  ];
 
   return (
-    <div className={`trading chart-screen ${watchlistOpen ? "watchlist-open" : ""} ${contextOpen ? "context-open" : ""}`}>
-      {narrow ? (
-        <Drawer open={watchlistOpen} title="Watchlist" onClose={() => setWatchlistOpen(false)}>
-          <Watchlist
-            selectedId={activePane?.instrument?.id ?? ""}
-            onSelect={(instrument: Instrument) => {
-              setLayoutState((s) => setPaneInstrument(s, s.active, instrument));
-              setWatchlistOpen(false);
-            }}
-            focusSearchSignal={searchSignal}
+    <ChartWorkspace
+      name="India"
+      layout={layoutState.layout}
+      onLayout={(n) => setLayoutState((s) => setLayout(s, n))}
+      syncCrosshair={syncCrosshair}
+      onSyncCrosshair={(on) => setLayoutState((s) => setSyncCrosshair(s, on))}
+      newTabHref={`${window.location.origin}/${placeHash(placeOf("india", "chart"))}`}
+      indicators
+      replay
+      replaying={replaying.includes(active)}
+      lead={<SearchButton onSearch={() => setSearchSignal((n) => n + 1)} />}
+      railTabs={railTabs}
+      dockTabs={dockTabs}
+      paneLabels={layoutState.panes.map((pane, index) => `Chart ${index + 1}${pane.instrument ? ` · ${pane.instrument.symbol}` : ""}`)}
+      active={active}
+      onActivate={activate}
+      startWithRail={startWithRail}
+    >
+      <div className={`chart-grid layout-${showCount}`} data-layout={showCount}>
+        {shown.map(({ index, pane }) => (
+          <ChartPane
+            key={index}
+            index={index}
+            count={showCount}
+            active={index === active}
+            instrument={pane.instrument}
+            timeframe={pane.timeframe}
+            onTimeframe={(tf) => setLayoutState((s) => setPaneTimeframe(s, index, tf))}
+            hub={hub}
+            livePaused={replaying.some((i) => i !== index)}
+            role={role}
+            syncTime={syncCrosshair && crosshair !== null && crosshair.index !== index ? crosshair.time : null}
+            onCrosshairTime={onCrosshairTime}
+            onActivate={activate}
+            onReplayChange={onReplayChange}
           />
-        </Drawer>
-      ) : (
-        <div className="chart-watchlist">
-          <Watchlist
-            selectedId={activePane?.instrument?.id ?? ""}
-            onSelect={(instrument: Instrument) => setLayoutState((s) => setPaneInstrument(s, s.active, instrument))}
-            focusSearchSignal={searchSignal}
-          />
-        </div>
-      )}
-
-      <section className="main-pane">
-        <div className={`chart-toolbar-wrap ${replaying.includes(active) ? "chart-replaying" : ""}`}>
-          <div className="chart-rail-actions">
-            <Button title="Search instruments" aria-label="Search instruments" onClick={() => {
-              setWatchlistOpen(true);
-              setSearchSignal((n) => n + 1);
-            }}><Search size={18} aria-hidden="true" /></Button>
-            <Button aria-label="Toggle watchlist" title="Toggle watchlist" aria-pressed={watchlistOpen}
-              onClick={() => setWatchlistOpen((open) => !open)}><PanelLeft size={18} aria-hidden="true" /></Button>
-            <Button aria-label="Toggle chart context" title="Toggle chart context" aria-pressed={contextOpen}
-              onClick={() => setContextOpen((open) => !open)}><PanelRight size={18} aria-hidden="true" /></Button>
-            <div className="layout-picker" role="group" aria-label="Chart layout">
-              {LAYOUTS.map((n) => {
-                const Icon = LAYOUT_ICONS[n];
-                return (
-                  <Button key={n} aria-label={LAYOUT_LABELS[n]} title={LAYOUT_LABELS[n]} aria-pressed={layoutState.layout === n}
-                    variant={layoutState.layout === n ? "primary" : "secondary"} onClick={() => setLayoutState((s) => setLayout(s, n))}>
-                    <Icon size={18} aria-hidden="true" /> {n}
-                  </Button>
-                );
-              })}
-              {layoutState.layout > 1 && !narrow && (
-                <Button aria-label="Sync crosshair time" title="Sync crosshair time across charts" aria-pressed={syncCrosshair}
-                  variant={syncCrosshair ? "primary" : "secondary"} onClick={() => setLayoutState((s) => setSyncCrosshair(s, !s.syncCrosshair))}>
-                  <Crosshair size={18} aria-hidden="true" />
-                </Button>
-              )}
-            </div>
-          </div>
-          <div ref={setControls} className="chart-controls-host" />
-        </div>
-
-        {narrow && layoutState.layout > 1 && (
-          <Tabs label="Chart panes" value={String(active)} onChange={(id) => activate(Number(id))}
-            items={visiblePanes(layoutState).map(({ index, pane }) => ({ id: String(index), label: `Chart ${index + 1}${pane.instrument ? ` · ${pane.instrument.symbol}` : ""}` }))} />
-        )}
-
-        <div ref={setDrawing} className="chart-drawing-host" />
-
-        <div className={`chart-grid layout-${showCount}`} data-layout={showCount}>
-          {shown.map(({ index, pane }) => (
-            <ChartPane
-              key={index}
-              index={index}
-              count={showCount}
-              active={index === active}
-              instrument={pane.instrument}
-              timeframe={pane.timeframe}
-              onTimeframe={(tf) => setLayoutState((s) => setPaneTimeframe(s, index, tf))}
-              hub={hub}
-              livePaused={replaying.some((i) => i !== index)}
-              hosts={hosts}
-              role={role}
-              syncTime={syncCrosshair && crosshair !== null && crosshair.index !== index ? crosshair.time : null}
-              onCrosshairTime={onCrosshairTime}
-              onActivate={activate}
-              onReplayChange={onReplayChange}
-            />
-          ))}
-        </div>
-
-        <div ref={setFoot} className="chart-foot-host" />
-      </section>
-      <aside className="chart-context" aria-label="Chart context rail">
-        <div ref={setContext} className="chart-context-host" />
-      </aside>
-    </div>
+        ))}
+      </div>
+    </ChartWorkspace>
   );
 }

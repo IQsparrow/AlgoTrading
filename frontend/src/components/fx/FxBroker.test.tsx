@@ -15,6 +15,8 @@ vi.mock("../../api/fx", () => ({
 vi.mock("../../api/strategies", () => ({ listStrategies: vi.fn().mockResolvedValue([]), listVersions: vi.fn().mockResolvedValue([]) }));
 vi.mock("../mt5/Mt5ChartWorkspace", () => ({
   Mt5ChartWorkspace: (props: { route: { connection: string }; embedded?: boolean }) => <div data-testid="workspace" data-connection={props.route.connection} data-embedded={String(props.embedded)} />,
+}));
+vi.mock("../mt5/Mt5SymbolSearch", () => ({
   SymbolSearch: (props: { onPick: (name: string) => void }) => <button type="button" onClick={() => props.onPick("XAUUSD.m")}>Pick gold</button>,
 }));
 

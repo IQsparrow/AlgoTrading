@@ -3,7 +3,7 @@ import { getMt5Quotes, getMt5Symbol, type Mt5Connection, type Mt5QuoteRow, type 
 import { errorText } from "../../lib/connections";
 import { spreadPoints } from "../../lib/mt5Market";
 import { brokerPositionSize, costOfPoints, sizeFormProblems, swapDescription, type SizeInput } from "../../lib/mt5Size";
-import { SymbolSearch } from "../mt5/Mt5ChartWorkspace";
+import { SymbolSearch } from "../mt5/Mt5SymbolSearch";
 import { Banner } from "../ui/Banner";
 import { DataTable } from "../ui/DataTable";
 import { FormField } from "../ui/FormField";

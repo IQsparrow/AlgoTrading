@@ -19,10 +19,13 @@ vi.mock("../../api/strategies", () => ({ listStrategies: vi.fn(), listVersions: 
 // No MT5 connection: these tests cover the built-in pairs; broker mode is in FxBroker.test.tsx.
 vi.mock("../../api/mt5", () => ({ listMt5Connections: vi.fn() }));
 // The chart library needs a real canvas; the screen logic is what these tests cover.
-vi.mock("./FxChart", () => ({
-  FxChart: (props: { bars: unknown[]; bid: number | null; ask: number | null; label: string; zone: string }) => (
-    <div data-testid="chart" data-zone={props.zone} data-bars={props.bars.length} data-bid={props.bid ?? ""} data-ask={props.ask ?? ""}>{props.label}</div>
-  ),
+let nearStart: () => void = () => undefined;
+vi.mock("../ChartPanel", () => ({
+  ChartPanel: (props: { bars: unknown[]; zone: string; priceLines?: { key: string; price: number }[]; onNearStart: () => void }) => {
+    nearStart = props.onNearStart;
+    const line = (key: string) => props.priceLines?.find((l) => l.key === key)?.price ?? "";
+    return <div data-testid="chart" data-zone={props.zone} data-bars={props.bars.length} data-bid={line("bid")} data-ask={line("ask")} />;
+  },
 }));
 
 const pair = (symbol: string, source: string, extra: Partial<FxPair> = {}): FxPair => ({
@@ -43,7 +46,7 @@ beforeEach(() => {
   vi.mocked(api.getFxMarket).mockResolvedValue(market);
   vi.mocked(api.listFxCandles).mockResolvedValue(candles);
 });
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); window.localStorage.clear(); });
 
 const btn = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const field = (name: string | RegExp) => screen.getByLabelText(name) as HTMLInputElement;
@@ -61,7 +64,7 @@ describe("Forex pairs and chart", () => {
     expect(within(screen.getByRole("region", { name: "Spread" })).getByText("2.0 pips")).toBeTruthy();
     const chart = screen.getByTestId("chart");
     expect(chart.dataset.bars).toBe("2");
-    expect(chart.textContent).toBe("EURUSD 60m mid-price chart");
+    expect(screen.getByRole("group", { name: "EURUSD 60m mid-price chart" })).toBeTruthy();
     expect(api.listFxCandles).toHaveBeenCalledWith("eurusd", "60m");
   });
 
@@ -102,6 +105,23 @@ describe("Forex pairs and chart", () => {
   });
 });
 
+describe("Forex sample: older bars", () => {
+  it("loads older bars when the chart is scrolled to its start, and stops when there are none", async () => {
+    render(<FxChartScreen role="member" />);
+    await waitFor(() => expect(screen.getByTestId("chart").dataset.bars).toBe("2"));
+    vi.mocked(api.listFxCandles).mockResolvedValueOnce([["2026-11-26T19:00:00+00:00", "1.0790", "1.0800", "1.0780", "1.0800", "10", null, [], "0.0002"]]);
+    nearStart();
+    await waitFor(() => expect(screen.getByTestId("chart").dataset.bars).toBe("3"));
+    expect(api.listFxCandles).toHaveBeenLastCalledWith("eurusd", "60m", { to: "2026-11-26T19:59:59.000Z" });
+    vi.mocked(api.listFxCandles).mockResolvedValueOnce([]);
+    nearStart();
+    await waitFor(() => expect(api.listFxCandles).toHaveBeenLastCalledWith("eurusd", "60m", { to: "2026-11-26T18:59:59.000Z" }));
+    const asked = vi.mocked(api.listFxCandles).mock.calls.length;
+    await waitFor(() => { nearStart(); expect(vi.mocked(api.listFxCandles).mock.calls.length).toBe(asked); });
+    expect(screen.getByTestId("chart").dataset.bars).toBe("3");
+  });
+});
+
 describe("Forex chart time zone", () => {
   it("shows UTC by default, labels the axis and switches to IST", async () => {
     render(<FxChartScreen role="member" />);
@@ -137,6 +157,7 @@ describe("Forex bar replay", () => {
   async function startAt(date: string) {
     render(<FxChartScreen role="member" />);
     await waitFor(() => expect(bars()).toBe("4"));
+    fireEvent.click(btn(/^Replay$/)); // the replay row opens from the toolbar
     fireEvent.change(field("Replay start date (UTC)"), { target: { value: date } });
     fireEvent.click(btn(/Start/));
     await screen.findByText(/bars after the cursor are hidden/);
@@ -186,6 +207,7 @@ describe("Forex bar replay", () => {
     serve();
     render(<FxChartScreen role="member" />);
     await waitFor(() => expect(bars()).toBe("4"));
+    fireEvent.click(btn(/^Replay$/)); // the replay row opens from the toolbar
     fireEvent.change(field("Replay start date (UTC)"), { target: { value: "2026-12-30" } });
     fireEvent.click(btn(/Start/));
     expect(await screen.findByText("No bars on or after 2026-12-30 (UTC)")).toBeTruthy();

@@ -7,7 +7,7 @@ import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { DataTable, type TableColumn } from "../ui/DataTable";
 import { SelectField } from "../ui/SelectField";
-import { SymbolSearch } from "./Mt5ChartWorkspace";
+import { SymbolSearch } from "./Mt5SymbolSearch";
 
 const DAY_MS = 86_400_000;
 const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);

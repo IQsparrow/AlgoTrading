@@ -9,7 +9,7 @@ import { TradingScreen } from "./TradingScreen";
 vi.mock("../api/client", () => ({ apiRequest: vi.fn(), errorMessage: (e: Error) => e.message, ApiError: class extends Error {} }));
 vi.mock("./ChartPanel", () => ({ ChartPanel: () => <div data-testid="chart-canvas" /> }));
 vi.mock("./StrategyBar", () => ({ StrategyBar: () => null }));
-vi.mock("./IndicatorBar", () => ({ IndicatorBar: () => null }));
+vi.mock("./IndicatorBar", () => ({ IndicatorBar: ({ onPane }: { onPane: (id: "RSI") => void }) => <button type="button" onClick={() => onPane("RSI")}>RSI pane</button> }));
 vi.mock("./ReplayBar", () => ({ ReplayBar: () => null }));
 vi.mock("./IngestPanel", () => ({ IngestPanel: () => null }));
 vi.mock("./ChartContextRail", () => ({ ChartContextRail: () => null }));
@@ -164,7 +164,7 @@ describe("Narrow screens", () => {
     await flush();
     expect(stored().active).toBe(1);
     expect(screen.getAllByTestId("chart-canvas")).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Toggle watchlist" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search instruments" }));
     expect(screen.getByTestId("watch-selected").textContent).toBe("bank");
   });
 
@@ -174,8 +174,8 @@ describe("Narrow screens", () => {
     render(<TradingScreen />);
     await flush();
     expect(screen.queryByTestId("watch-selected")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Toggle watchlist" }));
-    expect(screen.getByRole("dialog", { name: "Watchlist" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Search instruments" }));
+    expect(screen.getByRole("dialog", { name: "Side panel" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Pick BANKNIFTY" }));
     await flush();
     expect(screen.queryByTestId("watch-selected")).toBeNull();
@@ -194,12 +194,43 @@ describe("Narrow screens", () => {
     render(<TradingScreen />);
     await flush();
     expect(screen.getByTestId("watch-selected").textContent).toBe("nifty");
-    expect(screen.queryByRole("dialog", { name: "Watchlist" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Side panel" })).toBeNull();
   });
 
   it("has no switcher when only one chart is chosen", () => {
     setNarrow(true);
     render(<TradingScreen />);
     expect(screen.queryByRole("tablist", { name: "Chart panes" })).toBeNull();
+  });
+});
+
+describe("Indicators on a live chart", () => {
+  const row = (iso: string, close: string): unknown[] => [iso, "100", "110", "90", close, "10", null, []];
+  const indicatorCalls = () => vi.mocked(apiRequest).mock.calls.filter(([path]) => String(path).includes("/indicators?")).length;
+
+  it("reads indicators again when a new bar starts, not on each price change inside a bar", async () => {
+    vi.useFakeTimers();
+    let live = [row("2026-11-27T03:45:00Z", "100")];
+    vi.mocked(apiRequest).mockImplementation(async (path: string) => {
+      if (String(path).includes("/live/candles")) return { rows: live, market_open: true, data_sources: [], as_of: "2026-11-27T04:00:00Z" };
+      if (String(path).includes("/indicators?")) return { name: "RSI", timeframe: "5m", params: {}, series: { value: [] } };
+      if (String(path).includes("/candles?")) return [row("2026-11-27T03:40:00Z", "99")];
+      return [];
+    });
+    saveLayout(1, [{ instrument: nifty, timeframe: "5m" }]);
+    render(<TradingScreen />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    fireEvent.click(screen.getByText("RSI pane"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); }); // history and the first live bar are in
+    const first = indicatorCalls();
+    expect(first).toBeGreaterThanOrEqual(1);
+    for (const close of ["101", "102", "103"]) {
+      live = [row("2026-11-27T03:45:00Z", close)];
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    }
+    expect(indicatorCalls()).toBe(first);
+    live = [row("2026-11-27T03:45:00Z", "103"), row("2026-11-27T03:50:00Z", "104")];
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(indicatorCalls()).toBe(first + 1);
   });
 });

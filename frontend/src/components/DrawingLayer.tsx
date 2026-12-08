@@ -37,6 +37,22 @@ interface Frame {
 
 const MIN_DRAG = 4;
 
+function sameShape(a: Shape, b: Shape): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "hline" && b.kind === "hline") return a.y === b.y;
+  if (a.kind === "vline" && b.kind === "vline") return a.x === b.x;
+  if ("a" in a && "a" in b) return a.a.x === b.a.x && a.a.y === b.a.y && a.b.x === b.b.x && a.b.y === b.b.y;
+  return false;
+}
+
+/** True when two frames paint the same thing, so the layer need not render again. */
+function sameFrame(a: Frame | null, b: Frame | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.bounds.width !== b.bounds.width || a.bounds.height !== b.bounds.height || a.maxX !== b.maxX || a.items.length !== b.items.length) return false;
+  return a.items.every((item, i) => item.id === b.items[i].id && item.label === b.items[i].label && sameShape(item.shape, b.items[i].shape));
+}
+
 /** Paints the drawings over the chart and handles drawing, selecting and moving them. */
 export function DrawingLayer(props: Props) {
   const { host, tool, selectedId } = props;
@@ -45,7 +61,6 @@ export function DrawingLayer(props: Props) {
   live.current = props;
   const frameRef = useRef<Frame | null>(null);
   const draftRef = useRef<Drawing | null>(null);
-  const signature = useRef("");
 
   const helpers = () => {
     const { chart: c, series: s, bars: b, host: h } = live.current;
@@ -107,41 +122,80 @@ export function DrawingLayer(props: Props) {
     return { id, kind: shape.kind, a: { time: at, price: ap }, b: { time: bt, price: bp } };
   };
 
-  // Recomputed every frame while there is something to show: the price scale can change without an event.
-  useEffect(() => {
-    let raf = 0;
-    const tick = () => {
-      raf = window.requestAnimationFrame(tick);
-      const h = helpers();
-      const { drawings: list } = live.current;
-      const d = draftRef.current;
-      if (!h || (list.length === 0 && !d)) {
-        if (frameRef.current !== null) {
-          frameRef.current = null;
-          signature.current = "";
-          setFrame(null);
-        }
-        return;
+  /**
+   * The frame is worked out again only when something that moves a drawing changes: the visible range, the
+   * size, the bars, the drawings, a gesture, or a pointer or wheel action that can rescale the price axis.
+   * Several triggers in one frame are drawn once; nothing runs while the chart is idle.
+   */
+  const pending = useRef(0);
+  const recompute = () => {
+    const h = helpers();
+    const { drawings: list } = live.current;
+    const d = draftRef.current;
+    if (!h || (list.length === 0 && !d)) {
+      if (frameRef.current !== null) {
+        frameRef.current = null;
+        setFrame(null);
       }
-      const lastBar = h.times[h.times.length - 1];
-      const lastX = live.current.replay && lastBar !== undefined ? h.xOf(lastBar) : null;
-      const items: Item[] = [];
-      for (const item of d ? [...list.filter((x) => x.id !== d.id), d] : list) {
-        const shape = shapeOf(item, h);
-        if (shape) items.push({ id: item.id, shape, label: item.kind === "hline" ? item.price : undefined });
-      }
-      const next: Frame = { bounds: h.bounds, maxX: lastX ?? undefined, items };
-      const sig = JSON.stringify([next.bounds, next.maxX, next.items]);
-      if (sig !== signature.current) {
-        signature.current = sig;
-        frameRef.current = next;
-        setFrame(next);
-      }
-    };
-    raf = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(raf);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      return;
+    }
+    const lastBar = h.times[h.times.length - 1];
+    const lastX = live.current.replay && lastBar !== undefined ? h.xOf(lastBar) : null;
+    const items: Item[] = [];
+    for (const item of d ? [...list.filter((x) => x.id !== d.id), d] : list) {
+      const shape = shapeOf(item, h);
+      if (shape) items.push({ id: item.id, shape, label: item.kind === "hline" ? item.price : undefined });
+    }
+    const next: Frame = { bounds: h.bounds, maxX: lastX ?? undefined, items };
+    if (!sameFrame(frameRef.current, next)) {
+      frameRef.current = next;
+      setFrame(next);
+    }
+  };
+  const schedule = useRef(() => undefined as void);
+  schedule.current = () => {
+    if (pending.current !== 0) return;
+    pending.current = window.requestAnimationFrame(() => {
+      pending.current = 0;
+      recompute();
+    });
+  };
+  useEffect(() => () => {
+    if (pending.current !== 0) window.cancelAnimationFrame(pending.current);
+    pending.current = 0;
   }, []);
+
+  // Drawings, bars, replay or the chart itself changed.
+  useEffect(() => {
+    schedule.current();
+  }, [props.drawings, props.bars, props.replay, props.chart, props.series, host]);
+
+  // The view moved or the chart changed size.
+  useEffect(() => {
+    const chart = props.chart;
+    if (!isChartAlive(chart) || !host) return;
+    const onChange = () => schedule.current();
+    const scale = chart.timeScale();
+    scale.subscribeVisibleLogicalRangeChange(onChange);
+    const observer = new ResizeObserver(onChange);
+    observer.observe(host);
+    // The price axis can be dragged or wheeled without a range event.
+    const onPointer = (event: PointerEvent) => {
+      if (event.buttons !== 0) onChange();
+    };
+    host.addEventListener("wheel", onChange, { passive: true });
+    host.addEventListener("pointermove", onPointer);
+    host.addEventListener("pointerup", onChange);
+    host.addEventListener("dblclick", onChange);
+    return () => {
+      observer.disconnect();
+      host.removeEventListener("wheel", onChange);
+      host.removeEventListener("pointermove", onPointer);
+      host.removeEventListener("pointerup", onChange);
+      host.removeEventListener("dblclick", onChange);
+      if (isChartAlive(chart)) scale.unsubscribeVisibleLogicalRangeChange(onChange);
+    };
+  }, [props.chart, host]);
 
   // Pointer handling on the chart host, in the capture phase so a hit never starts a chart pan.
   useEffect(() => {
@@ -184,6 +238,7 @@ export function DrawingLayer(props: Props) {
       const shape: Shape = t === "hline" ? { kind: "hline", y: start.y } : t === "vline" ? { kind: "vline", x: start.x } : { kind: t === "rect" ? "rect" : "trend", a: start, b: start };
       const d = drawingFrom(id, shape, h);
       draftRef.current = d;
+      schedule.current();
     };
 
     const onMove = (event: PointerEvent) => {
@@ -203,6 +258,7 @@ export function DrawingLayer(props: Props) {
       }
       const d = drawingFrom(gesture.id, shape, h);
       if (d) draftRef.current = d;
+      schedule.current();
     };
 
     const onUp = (event: PointerEvent) => {
@@ -212,6 +268,7 @@ export function DrawingLayer(props: Props) {
       lock(false);
       const d = draftRef.current;
       draftRef.current = null;
+      schedule.current();
       if (!d) return;
       const { drawings: list, onChange, onSelect, onToolChange } = live.current;
       if (g.mode === "move") {

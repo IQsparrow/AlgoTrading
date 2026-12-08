@@ -1,11 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CandleRow } from "../api/types";
 import {
+  atBarCap,
+  type Bar,
   formatAxisTime,
   formatIst,
   istDateEndIso,
   istDateStartIso,
   isIntraday,
+  MAX_SERIES_BARS,
   mergeBars,
   toBars,
   toUtcSeconds,
@@ -92,5 +95,35 @@ describe("IST formatting", () => {
   it("formats axis ticks in IST", () => {
     const time = toUtcSeconds("2025-11-24T03:45:00Z");
     expect(formatAxisTime(time, true)).toBe("09:15");
+  });
+});
+
+describe("mergeBars on long series", () => {
+  const at = (i: number) => ({ time: 1_700_000_000 + i * 60, open: 1, high: 2, low: 0, close: 1, volume: 1 }) as Bar;
+  const run = (from: number, n: number) => Array.from({ length: n }, (_, k) => at(from + k));
+
+  it("appends and prepends in order without sorting the whole series", () => {
+    const existing = run(100, 1000);
+    const sort = vi.spyOn(Array.prototype, "sort");
+    const merged = mergeBars(mergeBars(existing, run(1100, 5)), run(90, 10));
+    expect(sort).not.toHaveBeenCalled();
+    sort.mockRestore();
+    expect(merged).toHaveLength(1015);
+    expect(merged.every((b, k) => k === 0 || b.time > merged[k - 1].time)).toBe(true);
+  });
+
+  it("replaces bars it already has instead of doubling them", () => {
+    const merged = mergeBars(run(0, 10), [{ ...at(9), close: 7 }, at(10)]);
+    expect(merged).toHaveLength(11);
+    expect(merged[9].close).toBe(7);
+  });
+
+  it("keeps at most the cap, dropping the oldest, and says when the cap is reached", () => {
+    const merged = mergeBars(run(0, 8), run(8, 4), 10);
+    expect(merged).toHaveLength(10);
+    expect(merged[0].time).toBe(at(2).time);
+    expect(atBarCap(merged, 10)).toBe(true);
+    expect(atBarCap(run(0, 9), 10)).toBe(false);
+    expect(MAX_SERIES_BARS).toBe(50_000);
   });
 });

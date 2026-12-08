@@ -2,11 +2,11 @@ import { useState } from "react";
 import { errorMessage } from "../../api/client";
 import {
   deleteMt5Deployment, pauseMt5Deployment, startMt5Deployment, stopMt5Deployment,
-  type Mt5BotTrade, type Mt5Connection, type Mt5Decision,
+  type Mt5BotTrade, type Mt5Connection,
 } from "../../api/mt5";
 import { chartHref } from "../../lib/mt5Chart";
 import { encodeTlb } from "../../lib/mt5Tlb";
-import { canStart, isLive, MODE_TEXT, moneyTone, OUTCOME_TEXT, rulesHeld, signedMoney, STATUS_TEXT, valueRows } from "../../lib/mt5Bots";
+import { canStart, isLive, MODE_TEXT, moneyTone, signedMoney, STATUS_TEXT } from "../../lib/mt5Bots";
 import { istUtcTextIso } from "../../lib/mt5Market";
 import { trim } from "../../lib/mt5Orders";
 import { Badge } from "../ui/Badge";
@@ -18,32 +18,12 @@ import { KpiCard } from "../ui/KpiCard";
 import { Tabs } from "../ui/Tabs";
 import { Mt5OrdersLog } from "./Mt5OrdersLog";
 import { useMt5BotPage } from "./useMt5Bots";
+import { decisionColumns } from "./decisionColumns";
 
 const timeCell = (iso: string) => {
   const t = istUtcTextIso(iso);
   return <time dateTime={iso} title={t.utc}>{t.ist}</time>;
 };
-
-const decisionColumns: TableColumn<Mt5Decision>[] = [
-  { key: "bar", label: "Bar (opened)", render: (d) => timeCell(d.bar_time) },
-  {
-    key: "outcome", label: "Decision", render: (d) => (
-      <Badge variant={d.outcome === "enter_long" || d.outcome === "enter_short" || d.outcome === "exit" ? "reviewed" : d.outcome === "error" ? "review" : "status"}>
-        {OUTCOME_TEXT[d.outcome]}
-      </Badge>
-    ),
-  },
-  { key: "reason", label: "Reason", render: (d) => d.reason },
-  {
-    key: "values", label: "Values at the bar", render: (d) => (
-      <span className="mt5-values">
-        {valueRows(d).map((v) => <span key={v.name}>{v.name} {v.value} </span>)}
-        {rulesHeld(d).length > 0 && <em>rules true: {rulesHeld(d).join(", ")}</em>}
-      </span>
-    ),
-  },
-  { key: "order", label: "Order", render: (d) => (d.order_id === null ? "--" : d.order_id.slice(0, 8)) },
-];
 
 const tradeColumns = (currency: string): TableColumn<Mt5BotTrade>[] => [
   { key: "opened", label: "Opened", render: (t) => timeCell(t.opened_at) },

@@ -141,3 +141,22 @@ export function stepSummary(result: PaperStepResult): string {
     `${result.rejected} rejected, ${result.blocked} blocked.${halt}`
   );
 }
+
+const ACCOUNT_KEY = "algo.chartPaperAccount.v1";
+
+/** The paper account the India chart's dock shows; remembered in this browser. */
+export function loadChartAccount(): string {
+  try {
+    return window.localStorage.getItem(ACCOUNT_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveChartAccount(id: string): void {
+  try {
+    window.localStorage.setItem(ACCOUNT_KEY, id);
+  } catch {
+    // Kept for this visit only.
+  }
+}
