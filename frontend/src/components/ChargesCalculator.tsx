@@ -7,6 +7,8 @@ import { inForceBanner } from "../lib/rates";
 import { Banner } from "./ui/Banner";
 import { FormField } from "./ui/FormField";
 import { SelectField } from "./ui/SelectField";
+import { HelpTip } from "./ui/HelpTip";
+import { InlineNote } from "./ui/InlineNote";
 
 const rupees = (value: number) => value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const POSITIVE = /^\d+(\.\d+)?$/;
@@ -46,7 +48,8 @@ export function ChargesCalculator({ onOpenRates }: { onOpenRates?: () => void })
       <h2>Charges calculator</h2>
       {loadError !== "" && <Banner tone="danger" text={loadError} action={{ label: "Retry", onClick: load }} />}
       {source !== null && rates !== null && (
-        <Banner tone={source.tone} text={`Source: ${source.title}${rates.rate_set ? `, as of ${formatIstDate(rates.rates_as_of)}` : ""}. ${source.text}`}
+        <InlineNote tone={source.tone} text={`Source: ${source.title}${rates.rate_set ? `, as of ${formatIstDate(rates.rates_as_of)}` : ""}.`}
+          help={<HelpTip label="Rates">{source.text}</HelpTip>}
           action={onOpenRates ? { label: "Open rates", onClick: onOpenRates } : undefined} />
       )}
       <form className="charges-form" onSubmit={(event) => { event.preventDefault(); setShown(true); }}>

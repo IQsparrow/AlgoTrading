@@ -19,6 +19,8 @@ import { DataTable } from "./ui/DataTable";
 import { Drawer } from "./ui/Drawer";
 import { FormField } from "./ui/FormField";
 import { Toast } from "./ui/Toast";
+import { HelpTip } from "./ui/HelpTip";
+import { InlineNote } from "./ui/InlineNote";
 
 type Editing = { kind: "new" } | { kind: "edit"; set: RateSet } | null;
 
@@ -161,8 +163,7 @@ export function RatesScreen({ role, onChanged }: Props) {
     <div className="rates-page">
       <div className="deployment-page-head">
         <div>
-          <h2>Charges and margin</h2>
-          <p className="ui-field-hint">Brokerage, taxes, exchange fees and margin used by backtests and paper fills. Only the owner can change them.</p>
+          <div className="ui-heading-row"><h2>Charges and margin</h2><HelpTip label="Charges and margin">Brokerage, taxes, exchange fees and margin used by backtests and paper fills. Only the owner can change them.</HelpTip></div>
         </div>
         <div className="connections-actions">
           <Button variant="primary" onClick={() => setEditing({ kind: "new" })} disabled={gate.disabled || full === null} title={gate.hint ?? undefined}>New rate set</Button>
@@ -175,7 +176,8 @@ export function RatesScreen({ role, onChanged }: Props) {
       {error === "" && full === null && <p className="ui-field-hint" role="status">Loading rates...</p>}
 
       {banner && full && (
-        <Banner tone={banner.tone} text={`${banner.title}${banner.asOf ? ` · as of ${formatIstDate(banner.asOf)}` : ` · as of ${full.rates_as_of}`} · ${full.status === "REVIEWED" ? "REVIEWED" : "RATES TO REVIEW"}. ${banner.text}`} />
+        <InlineNote tone={banner.tone} text={`${banner.title}${banner.asOf ? ` · as of ${formatIstDate(banner.asOf)}` : ` · as of ${full.rates_as_of}`} · ${full.status === "REVIEWED" ? "REVIEWED" : "RATES TO REVIEW"}.`}
+          help={<HelpTip label="Rates in force">{banner.text}</HelpTip>} />
       )}
 
       {full && current && builtin && groupFields(full.fields).map((group) => (

@@ -13,6 +13,7 @@ import { EmptyState } from "./ui/EmptyState";
 import { FormField } from "./ui/FormField";
 import { SelectField } from "./ui/SelectField";
 import { Toast } from "./ui/Toast";
+import { HelpTip } from "./ui/HelpTip";
 
 const ROLES = [{ value: "member", label: "Member" }, { value: "owner", label: "Owner" }];
 
@@ -105,8 +106,7 @@ export function UsersScreen({ role, meId }: { role: string | null; meId: string 
     <div className="users-page">
       <div className="deployment-page-head">
         <div>
-          <h2>Users</h2>
-          <p className="ui-field-hint">Everyone who can sign in to this server. Each user has their own accounts, strategies and connections. The last active owner cannot be demoted or switched off.</p>
+          <div className="ui-heading-row"><h2>Users</h2><HelpTip label="Users">Everyone who can sign in to this server. Each user has their own accounts, strategies and connections. The last active owner cannot be demoted or switched off.</HelpTip></div>
         </div>
         <Button variant="primary" onClick={() => setAdding(true)} disabled={role !== "owner"}>Add user</Button>
       </div>

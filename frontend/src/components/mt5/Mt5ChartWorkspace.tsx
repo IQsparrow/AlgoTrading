@@ -231,9 +231,8 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
     { id: "bots", label: "Bot decisions", content: <Mt5BotDecisionsDock connectionId={connectionId} symbol={symbol} /> },
   ];
 
-  const banner = connection.state === "offline"
-    ? <Banner tone="warn" text="The bridge is offline. Bars shown are the stored ones; prices are not live." />
-    : null;
+  // The shell banner already says the bridge is offline; the chart only notes what that means for its data.
+  const demoBadge = connection.is_demo === true ? "MT5 · DEMO" : connection.is_demo === false ? "MT5 · NOT DEMO" : "MT5 · account not known yet";
 
   return (
     <div className="mt5-workspace" data-mode={replaying.includes(active) ? "replay" : "live"}>
@@ -250,12 +249,12 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
         lead={(
           <>
             {!embedded && <Button variant="ghost" onClick={onBack}>Back to the app</Button>}
-            <Badge variant="paper">{connection.is_demo === false ? "MT5 · NOT DEMO" : "MT5 · DEMO"}</Badge>
+            <Badge variant={connection.is_demo === false ? "review" : "paper"}>{demoBadge}</Badge>
+            {connection.state === "offline" && <Badge variant="review" title="The bridge is offline: bars shown are the stored ones and prices are not live.">Bridge offline · stored bars</Badge>}
           </>
         )}
         railTabs={railTabs}
         dockTabs={dockTabs}
-        banner={banner}
         paneLabels={layout.panes.map((p, i) => `Chart ${i + 1}${p.symbol ? ` · ${p.symbol}` : ""}`)}
         active={active}
         onActivate={activate}

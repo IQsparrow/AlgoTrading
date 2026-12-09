@@ -1,6 +1,5 @@
 import type { Mt5Connection } from "../../api/mt5";
 import { Badge } from "../ui/Badge";
-import { Banner } from "../ui/Banner";
 import { SelectField } from "../ui/SelectField";
 import type { FxSource } from "./useBrokerSource";
 
@@ -26,10 +25,11 @@ export function SourceSwitch({ connections, source, onSource, connectionId, onCo
       )}
       {source === "broker" && current && (
         <p className="ui-field-hint">
-          {current.label} · {current.state === "online" ? "online" : "offline"} {current.is_demo ? <Badge variant="paper">DEMO</Badge> : <Badge variant="review">NOT DEMO</Badge>}
+          {current.label} · {current.state === "online" ? "online" : current.state === "never_seen" ? "not checked in yet" : "offline"}{" "}
+          {current.is_demo === true && <Badge variant="paper">DEMO</Badge>}{current.is_demo === false && <Badge variant="review">NOT DEMO</Badge>}
         </p>
       )}
-      {source === "sample" && <Banner tone="info" text="Offline sample: the seven built-in pairs use synthetic prices made for testing. They are not your broker's symbols." />}
+      {source === "sample" && <p className="ui-field-hint">Offline sample: the seven built-in pairs use synthetic prices made for testing. They are not your broker's symbols.</p>}
     </div>
   );
 }

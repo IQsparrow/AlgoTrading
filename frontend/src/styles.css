@@ -2271,7 +2271,9 @@ button,
 .cw-chart-area { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
 .cw-drawing { display: flex; flex: none; flex-direction: column; gap: 4px; padding: 8px 4px; border-right: 1px solid var(--line); }
 .cw-drawing:empty { display: none; }
-.cw-drawing .drawing-toolbar { flex-direction: column; }
+.cw-drawing .drawing-toolbar { flex-direction: column; flex-wrap: nowrap; padding: 0; border: 0; background: transparent; }
+/* In the workspace the hint is a tooltip on each tool; it stays readable to screen readers. */
+.cw-drawing .drawing-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .cw .chart-grid { flex: 1; min-width: 0; min-height: 0; grid-auto-rows: minmax(0, 1fr); align-content: stretch; }
 .cw .chart-grid.layout-4 { grid-template-rows: repeat(2, minmax(0, 1fr)); }
 .cw .chart-pane { min-height: 0; outline: none; }
@@ -2296,13 +2298,22 @@ button,
 .cw-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
 .cw-facts dt { color: var(--muted); }
 .cw-facts dd { margin: 0; }
-.cw-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cw-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cw-kpis .ui-kpi { padding: 8px 12px; border-radius: 12px; }
+.cw-kpis .ui-kpi-value { min-height: 0; font-size: 16px; overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cw-kpis .ui-kpi p { margin-top: 4px; font-size: 11px; }
 .cw .ingest-form { margin: 0; padding: 0; border-top: 0; flex-wrap: wrap; }
 
 @media (max-width: 767px) {
   .cw { flex: none; min-height: 0; }
-  .cw-toolbar { padding: 8px; }
+  /* One toolbar row that scrolls sideways inside itself, like the top pills, instead of wrapping over the chart. */
+  .cw-toolbar { padding: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .cw-toolbar::-webkit-scrollbar { display: none; }
+  .cw-controls, .cw-toolbar-end, .cw-controls .chip-row, .cw-controls .tf-group, .cw-controls .goto, .cw .toolbar .tf-group, .cw .goto { flex: none; flex-wrap: nowrap; }
+  .cw-controls > *, .cw-controls .toolbar > *, .cw-toolbar-end > * { flex: none; }
+  .cw .symbol { overflow-wrap: normal; white-space: nowrap; }
   .cw-toolbar-end { margin-left: 0; }
+  .cw-popover { position: fixed; top: 25vh; right: 16px; left: 16px; width: auto; max-width: none; max-height: 60vh; }
   .cw-chart-area { height: 60vh; min-height: 360px; flex: none; }
   .cw-drawing { flex-direction: row; flex-wrap: wrap; border-right: 0; }
   .cw-chart-area { flex-direction: column; }
@@ -2310,3 +2321,31 @@ button,
   .cw-dock-body { height: auto; padding: 0; }
   .cw .ui-button { min-height: 44px; }
 }
+
+/* Chart pages (C-1 walk fix): the workspace uses the full width and the page adds no padding or heading block. */
+.chart-page { display: flex; flex: 1; flex-direction: column; gap: 0; min-height: 0; padding: 0; }
+.chart-page > .deployment-page-head { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.chart-page > .deployment-page-head h2 { margin: 0; font-size: 15px; }
+.chart-page > .deployment-page-head .ui-field-hint { margin: 2px 0 0; }
+.chart-page > .fx-source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.chart-page > .fx-source .ui-field-hint { margin: 0; }
+.chart-page .mt5-workspace, .chart-page .fx-sample { display: flex; flex: 1; flex-direction: column; min-height: 0; max-width: none; margin: 0; padding: 0; gap: 0; }
+
+
+/* UX-3: notes and help (docs/30 section 3.3). A note is as wide as its text; help sits behind a "?". */
+.ui-note { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: min(100%, 80ch); margin: 0; padding: 4px 0; color: var(--text-2); font-size: 13px; line-height: 1.4; }
+.ui-note-icon { display: inline-flex; flex: none; color: var(--info); }
+.ui-note-warn .ui-note-icon { color: var(--warn); }
+.ui-note-danger .ui-note-icon { color: var(--danger); }
+.ui-note-danger .ui-note-text { color: var(--text); }
+.ui-note-text { min-width: 0; }
+.ui-note .ui-button { min-height: 28px; padding: 2px 8px; }
+.ui-help { position: relative; display: inline-flex; vertical-align: middle; margin-left: 4px; }
+.ui-help-button { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: transparent; color: var(--text-2); font-size: 11px; font-weight: 600; line-height: 1; cursor: help; }
+.ui-help-button:hover, .ui-help-button:focus-visible { color: var(--text); border-color: var(--text-2); }
+.ui-help-text { position: absolute; top: calc(100% + 6px); left: 50%; z-index: 60; width: max-content; max-width: min(320px, calc(100vw - 32px)); padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 400; line-height: 1.45; text-align: left; white-space: normal; box-shadow: var(--shadow-card); transform: translateX(-50%); visibility: hidden; opacity: 0; pointer-events: none; }
+.ui-help:hover .ui-help-text, .ui-help.open .ui-help-text, .ui-help-button:focus-visible + .ui-help-text { visibility: visible; opacity: 1; }
+.ui-help-para { display: block; }
+.ui-help-para + .ui-help-para { margin-top: 6px; }
+.ui-heading-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ui-heading-row > h2, .ui-heading-row > h3 { margin: 0; }

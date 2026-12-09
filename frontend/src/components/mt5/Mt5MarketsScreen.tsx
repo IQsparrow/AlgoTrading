@@ -12,6 +12,7 @@ import { Drawer } from "../ui/Drawer";
 import { EmptyState } from "../ui/EmptyState";
 import { FormField } from "../ui/FormField";
 import { SelectField } from "../ui/SelectField";
+import { InlineNote } from "../ui/InlineNote";
 import { Mt5AccountPanel } from "./Mt5AccountPanel";
 import { Mt5OrdersLog } from "./Mt5OrdersLog";
 import { Mt5OrderTicket } from "./Mt5OrderTicket";
@@ -212,8 +213,8 @@ export function Mt5MarketsScreen({ userId }: { userId: string | null }) {
                 options={(connections ?? []).map((c) => ({ value: c.id, label: c.label }))} />
               <Mt5ConnectionLine connection={connection} />
             </div>
-            {connection.state === "never_seen" && <Banner tone="info" text="The bridge has not checked in yet. Symbols appear after it connects." />}
-            {connection.state === "offline" && <Banner tone="warn" text="The bridge is offline. The list below is what it last sent; prices are not live." />}
+            {connection.state === "never_seen" && <InlineNote text="The bridge has not checked in yet. Symbols appear after it connects." />}
+            {connection.state === "offline" && <InlineNote tone="warn" text="The bridge is offline. The list below is what it last sent; prices are not live." />}
           </section>
 
           <div className="mt5-markets-grid">

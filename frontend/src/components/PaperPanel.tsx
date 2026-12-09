@@ -29,6 +29,7 @@ import { KpiCard } from "./ui/KpiCard";
 import { Money, Delta } from "./ui/Money";
 import { StatusPill } from "./ui/StatusPill";
 import { Toast } from "./ui/Toast";
+import { HelpTip } from "./ui/HelpTip";
 
 interface VersionOption { id: string; label: string; backtestOnly: boolean }
 interface AccountData {
@@ -173,7 +174,7 @@ export function PaperPanel({ role = null, feed = null, rates = null, onOpenRisk 
 
   return <div className="deployments-page">
     <div className="deployment-page-head">
-      <div><h2>Deployments</h2><p className="ui-field-hint">Paper accounts, running strategies and risk-checked fills.</p></div>
+      <div><div className="ui-heading-row"><h2>Deployments</h2><HelpTip label="Deployments">Paper accounts, running strategies and risk-checked fills.</HelpTip></div></div>
       <div className="deployment-actions"><Button onClick={() => openDrawer("account")} disabled={busy}><Plus size={16} aria-hidden="true" /> Account</Button>
         <Button variant="primary" onClick={() => openDrawer("deployment")} disabled={busy || !accountId}><Plus size={16} aria-hidden="true" /> New deployment</Button></div>
     </div>

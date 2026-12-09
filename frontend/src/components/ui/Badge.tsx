@@ -12,6 +12,6 @@ export type BadgeVariant =
   | "status";
 
 /** One badge for every source, mode, rate and AI label (docs/25 §5). */
-export function Badge({ variant, children }: { variant: BadgeVariant; children: ReactNode }) {
-  return <span className={`badge badge-${variant}`}>{children}</span>;
+export function Badge({ variant, children, title }: { variant: BadgeVariant; children: ReactNode; title?: string }) {
+  return <span className={`badge badge-${variant}`} title={title}>{children}</span>;
 }

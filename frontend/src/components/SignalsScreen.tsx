@@ -21,6 +21,8 @@ import { EmptyState } from "./ui/EmptyState";
 import { FormField } from "./ui/FormField";
 import { SelectField } from "./ui/SelectField";
 import { Toast } from "./ui/Toast";
+import { HelpTip } from "./ui/HelpTip";
+import { InlineNote } from "./ui/InlineNote";
 import { enumLabel } from "../lib/format";
 
 interface Item {
@@ -150,8 +152,7 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
     <div className="signals-page">
       <div className="deployment-page-head">
         <div>
-          <h2>Signals</h2>
-          <p className="ui-field-hint">Send entries and exits from outside the strategy rules, or let a tool call the webhook. Paper trades only.</p>
+          <div className="ui-heading-row"><h2>Signals</h2><HelpTip label="Signals">Send entries and exits from outside the strategy rules, or let a tool call the webhook. Paper trades only.</HelpTip></div>
         </div>
         <Badge variant="paper">PAPER</Badge>
       </div>
@@ -166,11 +167,9 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
       {items !== null && items.length > 0 && selected && (
         <>
           <SelectField label="Deployment" value={selectedId} onValueChange={setSelectedId} options={items.map((i) => ({ value: i.deployment.id, label: i.label }))} />
-          <p className="ui-field-hint">{RULES_NOTE}</p>
-
           <section className="ui-card" aria-label="Send a signal">
-            <h3>Send a signal</h3>
-            {isIndexDeployment(selected.deployment) && <Banner tone="info" text={INDEX_HINT} />}
+            <div className="ui-heading-row"><h3>Send a signal</h3><HelpTip label="How signals are used"><span className="ui-help-para">{RULES_NOTE}</span><span className="ui-help-para">{TIMING_NOTE}</span></HelpTip></div>
+            {isIndexDeployment(selected.deployment) && <InlineNote tone="warn" text={INDEX_HINT} />}
             <FormField label="Note (optional)" value={note} onValueChange={setNote} maxLength={200} hint="Shown in the signals table." />
             <FormField label="Signal time (IST, optional)" type="datetime-local" value={at} onValueChange={setAt}
               hint="Leave empty to send now. Pick a time inside the replayed history to test a deployment that has no live bars."
@@ -180,8 +179,7 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
                 <Button key={a.action} variant={a.action === "EXIT" ? "secondary" : "primary"} onClick={() => setPending(a.action)} disabled={busy || (at !== "" && atIso === null)}>{a.label}</Button>
               ))}
             </div>
-            <p className="ui-field-hint">{TIMING_NOTE}</p>
-            {sentWaiting && <Banner tone="info" text={`Sent. ${sentWaiting}`} />}
+            {sentWaiting && <InlineNote text={`Sent. ${sentWaiting}`} />}
           </section>
 
           <section className="rates-block" aria-label="Signals received">

@@ -33,6 +33,7 @@ import { Drawer } from "./ui/Drawer";
 import { EmptyState } from "./ui/EmptyState";
 import { FormField } from "./ui/FormField";
 import { Tabs } from "./ui/Tabs";
+import { HelpTip } from "./ui/HelpTip";
 import { UnderlyingPicker } from "./UnderlyingPicker";
 
 function message(error: unknown): string {
@@ -140,8 +141,7 @@ export function OptionChain({ onUseInStrategy }: { onUseInStrategy?: (right: "CE
     <div className="chain-page">
       <div className="deployment-page-head">
         <div>
-          <h2>Option chain</h2>
-          <p className="ui-field-hint">Read only. Select a strike to see its Greeks.</p>
+          <div className="ui-heading-row"><h2>Option chain</h2><HelpTip label="Option chain">Read only. Select a strike to see its Greeks.</HelpTip></div>
         </div>
         {chain !== null && (
           <div className="chain-badges" aria-label="Chain labels">

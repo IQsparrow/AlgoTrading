@@ -11,6 +11,8 @@ import { Button } from "../ui/Button";
 import { DataTable, type TableColumn } from "../ui/DataTable";
 import { EmptyState } from "../ui/EmptyState";
 import { SelectField } from "../ui/SelectField";
+import { HelpTip } from "../ui/HelpTip";
+import { InlineNote } from "../ui/InlineNote";
 import { Mt5BotForm } from "./Mt5BotForm";
 import { Mt5BotPage } from "./Mt5BotPage";
 import { Mt5ConnectionLine } from "./Mt5ConnectionLine";
@@ -113,10 +115,11 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed, report = fals
       <Mt5ConnectionLine connection={connection} />
       {loadError !== "" && <Banner tone="danger" text={loadError} />}
       {bots.botsEnabled === false && bots.items !== null && (
-        <Banner tone="info" text="Bots are switched off on the server (MT5_BOTS_ENABLED is not true). You can make and edit bots, but none can start or send an order." />
+        <InlineNote text="Bots are switched off on the server: you can make and edit bots, but none can start or send an order."
+          help={<HelpTip label="Bots switched off">The server setting MT5_BOTS_ENABLED is not true. The owner turns it on in the server settings.</HelpTip>} />
       )}
-      {connection.is_demo === false && <Banner tone="danger" text="This is not a demo account. Bots run on a demo account only." />}
-      {connection.kill_switch === true && <Banner tone="warn" text="The kill switch is on: no bot enters a position. Exits still work." />}
+      {connection.is_demo === false && <InlineNote tone="danger" text="This is not a demo account. Bots run on a demo account only." />}
+      {connection.kill_switch === true && <InlineNote tone="warn" text="The kill switch is on: no bot enters a position. Exits still work." />}
 
       {mode.kind === "list" && (
         <>

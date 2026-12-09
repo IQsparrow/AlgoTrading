@@ -15,6 +15,7 @@ import { FormField } from "./ui/FormField";
 import { KpiCard } from "./ui/KpiCard";
 import { SelectField } from "./ui/SelectField";
 import { Toast } from "./ui/Toast";
+import { HelpTip } from "./ui/HelpTip";
 
 type Editing = { kind: "add" } | { kind: "edit"; connection: AiConnection } | null;
 
@@ -136,8 +137,7 @@ export function AiSettings() {
     <div className="ai-page">
       <div className="deployment-page-head">
         <div>
-          <h2>AI assistant</h2>
-          <p className="ui-field-hint">Optional. AI drafts a strategy or comments on a backtest; it never saves, trades or bypasses the risk engine. Your key is saved encrypted and never shown again.</p>
+          <div className="ui-heading-row"><h2>AI assistant</h2><HelpTip label="AI assistant">Optional. AI drafts a strategy or comments on a backtest; it never saves, trades or bypasses the risk engine. Your key is saved encrypted and never shown again.</HelpTip></div>
         </div>
         <Button variant="primary" onClick={() => setEditing({ kind: "add" })} disabled={providers === null}>Add AI provider</Button>
       </div>

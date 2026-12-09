@@ -284,6 +284,9 @@ function FxSamplePane({ index, count, active, pair, pairs, timeframe, zone, onPa
 }
 
 /** Forex pairs and chart (B-24) on the shared workspace: built-in pairs with synthetic or CSV mid prices. */
+/** The chart's one warning about sample data: a toolbar badge, with the sentence in the Info tab (one-banner rule, docs/30 section 5). */
+const SYNTHETIC_NOTE = "SYNTHETIC prices: generated for testing, not real market prices. Load CSV history for real data.";
+
 export function FxSampleChart({ role, headless = false }: { role: string | null; headless?: boolean }) {
   const [pairs, setPairs] = useState<FxPair[] | null>(null);
   const [market, setMarket] = useState<FxMarket | null>(null);
@@ -343,10 +346,12 @@ export function FxSampleChart({ role, headless = false }: { role: string | null;
   const shownCount = narrow ? 1 : layout.count;
   const indexes = narrow ? [layout.active] : Array.from({ length: layout.count }, (_, i) => i);
 
+  const synthetic = activePair !== null && activePair !== undefined && isSynthetic(activePair.data_source);
   const railTabs: WorkspaceTab[] = [{
     id: "info", label: "Info", content: (
       <>
         <div className="fx-status"><StatusPill tone={status.tone}>{status.text}</StatusPill>{market && <span className="ui-field-hint">{market.hours}</span>}</div>
+        {synthetic && <p className="ui-field-hint">{SYNTHETIC_NOTE}</p>}
         <WorkspaceHost name="info" className="cw-info-host" />
         <section className="cw-info" aria-label="Pairs">
           <h3>Pairs</h3>
@@ -362,15 +367,18 @@ export function FxSampleChart({ role, headless = false }: { role: string | null;
   }];
 
   const zoneButtons = (
-    <div className="fx-zone" role="group" aria-label="Chart time zone">
-      {(["UTC", "IST"] as const).map((z) => (
-        <Button key={z} variant={zone === z ? "primary" : "secondary"} aria-pressed={zone === z} onClick={() => setZone(z)}>{z}</Button>
-      ))}
-    </div>
+    <>
+      <div className="fx-zone" role="group" aria-label="Chart time zone">
+        {(["UTC", "IST"] as const).map((z) => (
+          <Button key={z} variant={zone === z ? "primary" : "secondary"} aria-pressed={zone === z} onClick={() => setZone(z)}>{z}</Button>
+        ))}
+      </div>
+      {synthetic && <Badge variant="synthetic" title={SYNTHETIC_NOTE}>SYNTHETIC</Badge>}
+    </>
   );
 
   return (
-    <div className={headless ? "fx-sample" : "fx-page"}>
+    <div className={headless ? "fx-sample" : "fx-page chart-page"}>
       {!headless && <FxHeader title="Forex pairs and chart" text="Mid-price candles with the latest bid and ask. Choose UTC or IST for the time axis." />}
       {error !== "" && <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => void loadPairs() }} />}
       {pairs !== null && pairs.length === 0 && (
@@ -396,9 +404,6 @@ export function FxSampleChart({ role, headless = false }: { role: string | null;
           lead={zoneButtons}
           railTabs={railTabs}
           dockTabs={[]}
-          banner={activePair && isSynthetic(activePair.data_source)
-            ? <Banner tone="warn" text="SYNTHETIC prices: generated for testing, not real market prices. Load CSV history for real data." />
-            : null}
           paneLabels={layout.panes.map((p, i) => `Chart ${i + 1} · ${pairOf(p.pairId)?.symbol ?? ""}`)}
           active={layout.active}
           onActivate={activate}

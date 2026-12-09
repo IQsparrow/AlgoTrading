@@ -10,6 +10,7 @@ import { Button } from "./ui/Button";
 import { FormField } from "./ui/FormField";
 import { SelectField } from "./ui/SelectField";
 import { Toast } from "./ui/Toast";
+import { HelpTip } from "./ui/HelpTip";
 
 /** Account: who you are, change your own password, theme. */
 export function AccountScreen({ user }: { user: AuthUser | null }) {
@@ -56,8 +57,7 @@ export function AccountScreen({ user }: { user: AuthUser | null }) {
     <div className="account-page">
       <div className="deployment-page-head">
         <div>
-          <h2>Account</h2>
-          <p className="ui-field-hint">Your sign-in, password and appearance.</p>
+          <div className="ui-heading-row"><h2>Account</h2><HelpTip label="Account">Your sign-in, password and appearance.</HelpTip></div>
         </div>
       </div>
 

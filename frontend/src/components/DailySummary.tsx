@@ -23,6 +23,7 @@ import { FormField } from "./ui/FormField";
 import { KpiCard } from "./ui/KpiCard";
 import { Delta, Money } from "./ui/Money";
 import { SelectField } from "./ui/SelectField";
+import { HelpTip } from "./ui/HelpTip";
 
 /** Per-account summary of one trading day (docs/20). Read only. */
 export function DailySummary() {
@@ -65,8 +66,7 @@ export function DailySummary() {
     <div className="summary-page">
       <div className="deployment-page-head">
         <div>
-          <h2>Daily summary</h2>
-          <p className="ui-field-hint">Closed trades and risk events for one IST trading day. Read only.</p>
+          <div className="ui-heading-row"><h2>Daily summary</h2><HelpTip label="Daily summary">Closed trades and risk events for one IST trading day. Read only.</HelpTip></div>
         </div>
         <Badge variant="status">{modeLabel}</Badge>
       </div>

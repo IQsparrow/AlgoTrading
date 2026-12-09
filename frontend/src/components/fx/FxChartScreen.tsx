@@ -15,11 +15,12 @@ export function FxChartScreen({ role, initial = null }: { role: string | null; i
   if (connections === null) return <p className="ui-field-hint" role="status">Loading...</p>;
   if (connections.length === 0) return <FxSampleChart role={role} />;
   // An address that names a connection and a symbol opens that chart as it is.
-  if (initial !== null) return <div className="fx-page"><Mt5ChartWorkspace route={initial} onBack={() => undefined} embedded /></div>;
+  if (initial !== null) return <div className="fx-page chart-page"><h2 className="sr-only">Forex chart</h2><Mt5ChartWorkspace route={initial} onBack={() => undefined} embedded /></div>;
+  // A chart page gives the chart the room: no page heading block, just the source switch above the workspace.
   return (
-    <div className="fx-page">
+    <div className="fx-page chart-page">
       {source === "broker"
-        ? <FxHeader title="Forex chart" text="Real symbols and prices from your MT5 connection." simulated={false} />
+        ? <h2 className="sr-only">Forex chart</h2>
         : <FxHeader title="Forex pairs and chart (offline sample)" text="Built-in pairs with synthetic prices, not your broker's." />}
       <SourceSwitch connections={connections} source={source} onSource={setSource} connectionId={connectionId} onConnection={setConnectionId} />
       {source === "broker"

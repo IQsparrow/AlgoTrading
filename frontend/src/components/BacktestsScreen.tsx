@@ -10,6 +10,7 @@ import { Banner } from "./ui/Banner";
 import { EmptyState } from "./ui/EmptyState";
 import { SelectField } from "./ui/SelectField";
 import { Tabs } from "./ui/Tabs";
+import { HelpTip } from "./ui/HelpTip";
 
 interface Props {
   /** The strategy and version to open first, for example from "Backtest this version". */
@@ -65,8 +66,7 @@ export function BacktestsScreen({ target = null, onDeploy, onOpenAiSettings, onU
     <div className="backtests-page">
       <div className="deployment-page-head">
         <div>
-          <h2>Backtests</h2>
-          <p className="ui-field-hint">Replay a saved strategy version on stored bars. Results are reproducible and carry their cost model and rates.</p>
+          <div className="ui-heading-row"><h2>Backtests</h2><HelpTip label="Backtests">Replay a saved strategy version on stored bars. Results are reproducible and carry their cost model and rates.</HelpTip></div>
         </div>
       </div>
       {error && <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => setRetry((n) => n + 1) }} />}

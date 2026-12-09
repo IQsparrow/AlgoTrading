@@ -20,6 +20,7 @@ import { KpiCard } from "./ui/KpiCard";
 import { Delta, Money } from "./ui/Money";
 import { SelectField } from "./ui/SelectField";
 import { TextAreaField } from "./ui/TextAreaField";
+import { HelpTip } from "./ui/HelpTip";
 
 function download(name: string, text: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
@@ -117,8 +118,7 @@ export function JournalScreen() {
     <div className="journal-page">
       <div className="deployment-page-head">
         <div>
-          <h2>Journal</h2>
-          <p className="ui-field-hint">Closed paper trades, first in, first out, as the server works them out. Notes and tags stay in this browser.</p>
+          <div className="ui-heading-row"><h2>Journal</h2><HelpTip label="Journal">Closed paper trades, first in, first out, as the server works them out. Notes and tags stay in this browser.</HelpTip></div>
         </div>
         <div className="connections-actions">
           <Badge variant="paper">PAPER</Badge>

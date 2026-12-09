@@ -15,6 +15,8 @@ import { FormField } from "../ui/FormField";
 import { KpiCard } from "../ui/KpiCard";
 import { Delta } from "../ui/Money";
 import { SelectField } from "../ui/SelectField";
+import { HelpTip } from "../ui/HelpTip";
+import { InlineNote } from "../ui/InlineNote";
 import { FxCostInputs } from "./FxCostInputs";
 import { FxHeader, PairSelect } from "./FxHeader";
 import { SourceSwitch } from "./FxBrokerSource";
@@ -59,13 +61,15 @@ export function FxBacktestScreen() {
 function BrokerBacktestNotice() {
   return (
     <section className="fx-card" aria-label="Broker backtest status">
-      <Banner tone="info" text="Backtests on broker symbols are not available yet. Charts, indicators and replay already use the stored broker bars." />
-      <p className="ui-field-hint">The Forex backtest engine works on the seven built-in pairs. To run it on a broker symbol it needs:</p>
-      <ul className="ui-field-hint">
-        <li>A pair record for each broker symbol, filled from its stored settings (digits, point, contract size, lot limits).</li>
-        <li>Profit and swap handled by the symbol's own calculation mode, instead of the built-in pair rules.</li>
-        <li>Conversion rates to the account currency taken from stored broker bars, not from the built-in sample rates.</li>
-      </ul>
+      <InlineNote text="Backtests on broker symbols are not available yet. Charts, indicators and replay already use the stored broker bars."
+        help={(
+          <HelpTip label="What is missing">
+            <span className="ui-help-para">The Forex backtest engine works on the seven built-in pairs. To run it on a broker symbol it needs:</span>
+            <span className="ui-help-para">A pair record for each broker symbol, filled from its stored settings (digits, point, contract size, lot limits).</span>
+            <span className="ui-help-para">Profit and swap handled by the symbol's own calculation mode, instead of the built-in pair rules.</span>
+            <span className="ui-help-para">Conversion rates to the account currency taken from stored broker bars, not from the built-in sample rates.</span>
+          </HelpTip>
+        )} />
       <p className="ui-field-hint">Choose "Offline sample" above to backtest the built-in pairs meanwhile.</p>
     </section>
   );

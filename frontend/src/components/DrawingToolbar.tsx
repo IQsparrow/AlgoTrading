@@ -32,7 +32,7 @@ export function DrawingToolbar({ tool, hasSelection, count, replay, onTool, onDe
   return (
     <div className="drawing-toolbar" role="toolbar" aria-label="Drawing tools">
       {TOOLS.map(({ id, label, icon: Icon }) => (
-        <Button key={id} aria-label={label} title={label} aria-pressed={tool === id} variant={tool === id ? "primary" : "secondary"} onClick={() => onTool(id)}>
+        <Button key={id} aria-label={label} title={`${label}: ${TOOL_HINT[id]}`} aria-pressed={tool === id} variant={tool === id ? "primary" : "secondary"} onClick={() => onTool(id)}>
           <Icon size={18} aria-hidden="true" />
         </Button>
       ))}
