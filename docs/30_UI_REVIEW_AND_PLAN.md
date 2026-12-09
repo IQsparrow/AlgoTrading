@@ -4,7 +4,8 @@ Status: structure proposed 2026-12-05; look and palette (section 3.6) approved b
 2026-12-06. UX-1 implementation and verification are complete. UX-2 is done inside task C-1
 (one chart engine and one chart workspace for every market, 2026-12-09; section 8), checked in
 a browser on the Mac the same day; the VPS walk with live MT5 data is still to do. UX-3
-(messages) is done (section 9). UX-4 and later tasks are open.
+(messages) is done (section 9). UX-4 (tokens and density) is done (section 10). UX-5 and later
+tasks are open.
 
 How this review was done: by reading the frontend code at commit `45490b2` (navigation, shell,
 every screen's layout, the stylesheet). The app was **not** opened in a browser for this review,
@@ -590,4 +591,36 @@ Not done / deviations:
 - Safety sentences that must stay visible were left as text: the Forex simulation notice, the
   Connections "no orders are sent" line, the option-chain IV placeholder caveat.
 - Long field hints in Settings > Risk limits (seven) and Strategy Studio were not changed.
+
+## 10. UX-4: tokens and density (2026-12-09)
+
+Frontend only (`styles.css`, one Telegram screen), built and checked on the Mac.
+
+- **Phone header:** at 390 px the header was about 300 px tall, and the chart started 450 to 660 px
+  down. It is now three short rows, 157 px on both markets and in Settings: brand mark, market,
+  kill switch, bell and user menu; status chips in one row that scrolls sideways; the menu pills.
+  The brand name and the clock are hidden on phones (the clock stays in the user menu). The India
+  chart now starts at 317 px. A phone rule for the MT5 page's kill-switch panel (`width: 100%`) had
+  also stretched the Forex kill switch in the header; the header one is excluded now.
+- **Colours:** every colour literal in `styles.css` is a token definition (both themes); no
+  literal colour or `var()` fallback in any `.ts`/`.tsx` file; every token used is defined.
+- **Breakpoints:** 768 / 1280 / 1600 only (section 3.5). 560 and 900 became 767; 1100 became
+  1279; `min-width: 1024` became 1280. The touch-size rule (40 px controls) now applies at
+  phone width or to a coarse pointer, instead of every width under 1024, so laptops stay dense.
+- **Scale:** font sizes are 12, 12.5, 13, 14, 16, 17, 20, 32 (KPI values) and 34 (section 3.6);
+  radii 4, 8, 14 and round; gap, padding and margin 2, 4, 8, 12, 16, 24, 32 px, except the sign-in
+  page's 40, 48 and 64 px layout gaps.
+- **Fixed in passing:** the KPI card's narrow-card rule (20 px number under 150 px) never applied
+  because a later 32 px rule beat it; it now comes after it. Settings > Connections > Telegram
+  still had a second full-width banner ("the reader is off"); it is now a note with the server
+  setting behind "?".
+- **Removed unused rules:** `.live-banner`, `.paper-action`, `.shell-main`, and `.mt5-price` and
+  `.nav-item` from selector lists (no code uses them).
+- **Sweep, all 30 screens** (both markets and every Settings section) at 1440 x 900, 1024 x 768
+  and 390 x 844: no sideways page scroll, nothing past the screen edge outside scroll areas,
+  exactly one full-width banner on each.
+- **Checks:** lint, `tsc -b`, build pass; Vitest 103 files / 1066 tests.
+
+Not done: the light theme was not walked screen by screen after the spacing change (tokens are
+shared, so only sizes changed).
 
