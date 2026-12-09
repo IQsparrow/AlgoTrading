@@ -93,12 +93,12 @@ export function DailySummary() {
           <DataTable label="Daily summary" rows={accounts} rowKey={(a: DailySummaryAccount) => a.account_id} stickyFirst columns={[
             { key: "account", label: "Account", render: (a) => a.account_name },
             { key: "trades", label: "Trades", numeric: true, render: (a) => tradesText(a) },
-            { key: "gross", label: "Gross", numeric: true, render: (a) => <Delta value={a.gross_pnl} /> },
-            { key: "costs", label: "Costs", numeric: true, render: (a) => <Money value={a.costs} /> },
+            { key: "gross", optional: true, label: "Gross", numeric: true, render: (a) => <Delta value={a.gross_pnl} /> },
+            { key: "costs", optional: true, label: "Costs", numeric: true, render: (a) => <Money value={a.costs} /> },
             { key: "realized", label: "Realized", numeric: true, render: (a) => <Delta value={a.realized_pnl} /> },
             { key: "unrealized", label: "Unrealized", numeric: true,
               render: (a) => (a.unrealized_pnl === null ? <span title={unrealizedHint(a)}>{unrealizedCell(a)}</span> : <Delta value={a.unrealized_pnl} />) },
-            { key: "dd", label: "Max drawdown", numeric: true, render: (a) => <Money value={a.max_drawdown} /> },
+            { key: "dd", optional: true, label: "Max drawdown", numeric: true, render: (a) => <Money value={a.max_drawdown} /> },
             { key: "risk", label: "Risk events", render: (a) => riskEventsText(a.risk_events) },
             { key: "gaps", label: "Data gaps", numeric: true, render: (a) => a.data_gaps.length },
           ]} />

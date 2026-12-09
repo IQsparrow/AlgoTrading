@@ -214,15 +214,15 @@ function SampleBacktest({ headless = false }: { headless?: boolean }) {
                 { key: "side", label: "Side", render: (t) => (t.side === "BUY" ? "Long" : "Short") },
                 { key: "lots", label: "Lots", numeric: true, render: (t) => t.lots },
                 { key: "entry", label: "Entry (UTC)", render: (t) => dateOnly(t.entry_ts) },
-                { key: "entryPrice", label: "Entry price", numeric: true, render: (t) => formatPrice(t.entry_price, precision) },
+                { key: "entryPrice", optional: true, label: "Entry price", numeric: true, render: (t) => formatPrice(t.entry_price, precision) },
                 { key: "exit", label: "Exit (UTC)", render: (t) => dateOnly(t.exit_ts) },
-                { key: "exitPrice", label: "Exit price", numeric: true, render: (t) => formatPrice(t.exit_price, precision) },
-                { key: "pips", label: "Pips", numeric: true, render: (t) => t.pips },
-                { key: "gross", label: "Gross", numeric: true, render: (t) => <Delta value={t.gross_pnl} /> },
-                { key: "costs", label: "Charged", numeric: true, render: (t) => money(t.costs, currency) },
+                { key: "exitPrice", optional: true, label: "Exit price", numeric: true, render: (t) => formatPrice(t.exit_price, precision) },
+                { key: "pips", optional: true, label: "Pips", numeric: true, render: (t) => t.pips },
+                { key: "gross", optional: true, label: "Gross", numeric: true, render: (t) => <Delta value={t.gross_pnl} /> },
+                { key: "costs", optional: true, label: "Charged", numeric: true, render: (t) => money(t.costs, currency) },
                 { key: "net", label: "Net", numeric: true, render: (t) => <Delta value={t.net_pnl} /> },
-                { key: "nights", label: "Nights", numeric: true, render: (t) => t.fx_costs.nights },
-                { key: "reason", label: "Exit reason", render: (t) => exitReasonLabel(t.exit_reason) },
+                { key: "nights", optional: true, label: "Nights", numeric: true, render: (t) => t.fx_costs.nights },
+                { key: "reason", optional: true, label: "Exit reason", render: (t) => exitReasonLabel(t.exit_reason) },
               ]} />
           </div>
 

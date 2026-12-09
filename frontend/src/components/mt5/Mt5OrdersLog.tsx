@@ -53,8 +53,8 @@ export function Mt5OrdersLog({ log }: { log: OrdersLog }) {
     { key: "action", label: "Order", render: (o) => `${actionText(o)} ${o.symbol}` },
     { key: "volume", label: "Lots", numeric: true, render: (o) => (o.volume === null ? "--" : trim(o.volume)) },
     { key: "price", label: "Price", numeric: true, render: (o) => o.price ?? "--" },
-    { key: "sl", label: "SL", numeric: true, render: (o) => (o.sl === null || Number(o.sl) === 0 ? "--" : o.sl) },
-    { key: "tp", label: "TP", numeric: true, render: (o) => (o.tp === null || Number(o.tp) === 0 ? "--" : o.tp) },
+    { key: "sl", optional: true, label: "SL", numeric: true, render: (o) => (o.sl === null || Number(o.sl) === 0 ? "--" : o.sl) },
+    { key: "tp", optional: true, label: "TP", numeric: true, render: (o) => (o.tp === null || Number(o.tp) === 0 ? "--" : o.tp) },
     { key: "status", label: "Status", render: (o) => <Badge variant={o.status === "done" ? "reviewed" : o.status === "rejected" ? "review" : "status"}>{o.status}</Badge> },
     {
       key: "message", label: "Message", render: (o) => (

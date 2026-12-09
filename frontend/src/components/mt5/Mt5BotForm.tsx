@@ -8,10 +8,12 @@ import {
 } from "../../api/mt5";
 import { TF_SECONDS } from "../../lib/mt5Chart";
 import { bodyFromForm, EMPTY_FORM, MODE_TEXT, type FormState } from "../../lib/mt5Bots";
-import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { FormField } from "../ui/FormField";
+import { HelpTip } from "../ui/HelpTip";
+import { InlineNote } from "../ui/InlineNote";
 import { SelectField } from "../ui/SelectField";
+import { StepForm, StepSummary } from "../ui/StepForm";
 
 const TIMEFRAMES = Object.keys(TF_SECONDS) as Mt5Timeframe[];
 const PREVIEW_DELAY_MS = 400;
@@ -86,39 +88,61 @@ export function Mt5BotForm({ connection, initial, initialStrategyId = "", onCrea
   }
 
   const symbolOptions = [{ value: "", label: "Choose a symbol" }, ...watch.map((s) => ({ value: s }))];
-  return (
-    <section className="mt5-bot-form" aria-label="New bot">
-      <h3>New bot</h3>
-      <p className="ui-field-hint">
-        A bot runs a saved strategy version on closed bars of one symbol. Its orders go through the same checks as yours.
-        Only symbols on the watch list can be chosen, so that their price arrives.
-      </p>
-      <div className="mt5-form-grid">
-        <SelectField label="Strategy" value={strategyId} onValueChange={(v) => { setStrategyId(v); set("versionId", ""); }}
-          options={[{ value: "", label: "Choose a strategy" }, ...strategies.map((s) => ({ value: s.id, label: s.name }))]} />
-        <SelectField label="Version" value={form.versionId} onValueChange={(v) => set("versionId", v)} disabled={strategyId === ""}
-          options={[{ value: "", label: "Choose a version" }, ...versions.map((v) => ({ value: v.id, label: `Version ${v.version_int} (${v.dsl_schema_version})` }))]} />
-        <SelectField label="Symbol" value={form.symbol} onValueChange={(v) => set("symbol", v)} options={symbolOptions}
-          hint={watch.length === 0 ? "The watch list is empty. Add symbols on the Markets screen." : undefined} />
-        <SelectField label="Timeframe" value={form.timeframe} onValueChange={(v) => set("timeframe", v as Mt5Timeframe)} options={TIMEFRAMES.map((t) => ({ value: t }))} />
-        <SelectField label="Size" value={form.sizingMethod} onValueChange={(v) => set("sizingMethod", v as FormState["sizingMethod"])}
-          options={[{ value: "fixed_lots", label: "Fixed lots" }, { value: "risk_percent", label: "Percent of balance risked to the stop" }]} />
-        <FormField label={form.sizingMethod === "fixed_lots" ? "Lots" : "Percent of balance"} inputMode="decimal" value={form.sizingValue}
-          onValueChange={(v) => set("sizingValue", v)}
-          hint={form.sizingMethod === "risk_percent" ? "Lots follow from the stop distance and the symbol's tick value, rounded down to its step." : undefined} />
-        <SelectField label="Mode" value={form.mode} onValueChange={(v) => set("mode", v as FormState["mode"])}
-          options={(["approval", "auto"] as const).map((m) => ({ value: m, label: MODE_TEXT[m] }))} />
-        <SelectField label="When stopped" value={form.onStop} onValueChange={(v) => set("onStop", v as FormState["onStop"])}
-          options={[{ value: "keep", label: "Keep its positions open" }, { value: "close", label: "Close its positions" }]} />
-        <FormField label="Open positions at most" inputMode="numeric" value={form.maxOpen} onValueChange={(v) => set("maxOpen", v)} />
-        <FormField label="Trades per day at most" inputMode="numeric" value={form.maxTrades} onValueChange={(v) => set("maxTrades", v)} hint="UTC day. Empty: no limit." />
-        <FormField label={`Daily loss limit (${connection.account?.currency ?? "account currency"})`} inputMode="decimal" value={form.lossLimit}
-          onValueChange={(v) => set("lossLimit", v)} hint="Closed and open result of this bot today. Empty: none." />
-        <FormField label="Name" value={form.label} maxLength={64} onValueChange={(v) => set("label", v)} hint="Optional." />
-      </div>
+  const strategyName = strategies.find((s) => s.id === strategyId)?.name ?? "";
+  const version = versions.find((v) => v.id === form.versionId);
+  const currency = connection.account?.currency ?? "account currency";
+  const sizeText = form.sizingMethod === "fixed_lots" ? `${form.sizingValue} lots` : `${form.sizingValue}% of balance risked to the stop`;
 
+  const pick = (
+    <div className="mt5-form-grid">
+      <SelectField label="Strategy" value={strategyId} onValueChange={(v) => { setStrategyId(v); set("versionId", ""); }}
+        options={[{ value: "", label: "Choose a strategy" }, ...strategies.map((s) => ({ value: s.id, label: s.name }))]} />
+      <SelectField label="Version" value={form.versionId} onValueChange={(v) => set("versionId", v)} disabled={strategyId === ""}
+        options={[{ value: "", label: "Choose a version" }, ...versions.map((v) => ({ value: v.id, label: `Version ${v.version_int} (${v.dsl_schema_version})` }))]} />
+      <SelectField label="Symbol" value={form.symbol} onValueChange={(v) => set("symbol", v)} options={symbolOptions}
+        hint={watch.length === 0 ? "The watch list is empty. Add symbols on the Markets screen." : "Only symbols on the watch list, so that their price arrives."} />
+      <SelectField label="Timeframe" value={form.timeframe} onValueChange={(v) => set("timeframe", v as Mt5Timeframe)} options={TIMEFRAMES.map((t) => ({ value: t }))} />
+    </div>
+  );
+  const sizing = (
+    <div className="mt5-form-grid">
+      <SelectField label="Size" value={form.sizingMethod} onValueChange={(v) => set("sizingMethod", v as FormState["sizingMethod"])}
+        options={[{ value: "fixed_lots", label: "Fixed lots" }, { value: "risk_percent", label: "Percent of balance risked to the stop" }]} />
+      <FormField label={form.sizingMethod === "fixed_lots" ? "Lots" : "Percent of balance"} inputMode="decimal" value={form.sizingValue}
+        onValueChange={(v) => set("sizingValue", v)}
+        hint={form.sizingMethod === "risk_percent" ? "Lots follow from the stop distance and the symbol's tick value, rounded down to its step." : undefined} />
+      <SelectField label="Mode" value={form.mode} onValueChange={(v) => set("mode", v as FormState["mode"])}
+        options={(["approval", "auto"] as const).map((m) => ({ value: m, label: MODE_TEXT[m] }))} />
+      <SelectField label="When stopped" value={form.onStop} onValueChange={(v) => set("onStop", v as FormState["onStop"])}
+        options={[{ value: "keep", label: "Keep its positions open" }, { value: "close", label: "Close its positions" }]} />
+    </div>
+  );
+  const limits = (
+    <div className="mt5-form-grid">
+      <FormField label="Open positions at most" inputMode="numeric" value={form.maxOpen} onValueChange={(v) => set("maxOpen", v)} />
+      <FormField label="Trades per day at most" inputMode="numeric" value={form.maxTrades} onValueChange={(v) => set("maxTrades", v)} hint="UTC day. Empty: no limit." />
+      <FormField label={`Daily loss limit (${currency})`} inputMode="decimal" value={form.lossLimit}
+        onValueChange={(v) => set("lossLimit", v)} hint="Closed and open result of this bot today. Empty: none." />
+      <FormField label="Name" value={form.label} maxLength={64} onValueChange={(v) => set("label", v)} hint="Optional." />
+    </div>
+  );
+  const review = (
+    <>
+      <StepSummary items={[
+        { label: "Strategy", value: version ? `${strategyName}, version ${version.version_int}` : "", missing: form.versionId === "" },
+        { label: "Symbol and timeframe", value: `${form.symbol} · ${form.timeframe}`, missing: form.symbol === "" },
+        { label: "Size", value: sizeText, missing: form.sizingValue.trim() === "" },
+        { label: "Mode", value: MODE_TEXT[form.mode] },
+        { label: "When stopped", value: form.onStop === "close" ? "Close its positions" : "Keep its positions open" },
+        { label: "Limits", value: [
+          form.maxOpen.trim() !== "" ? `${form.maxOpen} open at most` : "",
+          form.maxTrades.trim() !== "" ? `${form.maxTrades} trades a day` : "no daily trade limit",
+          form.lossLimit.trim() !== "" ? `daily loss ${form.lossLimit} ${currency}` : "no daily loss limit",
+        ].filter(Boolean).join(", ") },
+        { label: "Name", value: form.label.trim() || "No name" },
+      ]} />
       {problem !== "" && <p className="ui-field-hint">{problem}</p>}
-      {preview !== null && !preview.ok && <Banner tone="danger" text={preview.problem ?? "This bot cannot be made."} />}
+      {preview !== null && !preview.ok && <InlineNote tone="danger" text={preview.problem ?? "This bot cannot be made."} />}
       {preview?.ok === true && (
         <div className="mt5-preview" aria-label="What this bot needs">
           <p>
@@ -131,11 +155,24 @@ export function Mt5BotForm({ connection, initial, initialStrategyId = "", onCrea
           <p className="ui-field-hint">Account type: {preview.margin_mode ?? "not reported yet"}. On a netting account only one running bot per symbol is allowed.</p>
         </div>
       )}
-      {error !== "" && <Banner tone="danger" text={error} />}
+      {error !== "" && <InlineNote tone="danger" text={error} />}
       <div className="mt5-form-actions">
         <Button variant="primary" busy={busy} disabled={body === null || preview?.ok !== true} onClick={() => void create()}>Create bot</Button>
-        <Button onClick={onCancel}>Cancel</Button>
       </div>
+    </>
+  );
+
+  return (
+    <section className="mt5-bot-form" aria-label="New bot">
+      <div className="ui-heading-row">
+        <h3>New bot</h3>
+        <HelpTip label="New bot">A bot runs a saved strategy version on closed bars of one symbol. Its orders go through the same checks as yours.</HelpTip>
+      </div>
+      <StepForm label="New bot" onCancel={onCancel} cancelDisabled={busy} steps={[
+        { id: "pick", label: "Strategy and symbol", content: pick, complete: form.versionId !== "" && form.symbol !== "" },
+        { id: "size", label: "Size and mode", content: sizing, complete: form.sizingValue.trim() !== "" },
+        { id: "limits", label: "Limits and name", content: limits },
+      ]} review={{ content: review }} />
     </section>
   );
 }

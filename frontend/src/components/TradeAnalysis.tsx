@@ -42,7 +42,7 @@ function Candidates({ side, name, tried }: { side: SideSearch; name: string; tri
             { key: "rule", label: "Rule", render: (r) => <>{r.label}{r.rank === 1 && side.proposed && <> <Badge variant="status">Used in the draft</Badge></>}</> },
             { key: "matched", label: "Entries explained", numeric: true, render: (r) => `${r.matched} of ${r.entries}` },
             { key: "chance", label: "By chance", numeric: true, render: (r) => r.expected_by_chance },
-            { key: "unmatched", label: "Signals with no bot entry", numeric: true, render: (r) => r.unmatched_signals },
+            { key: "unmatched", optional: true, label: "Signals with no bot entry", numeric: true, render: (r) => r.unmatched_signals },
             { key: "score", label: "Score", numeric: true, render: (r) => r.score },
             { key: "tier", label: "Fit", render: (r) => <Badge variant={TIER[r.tier].variant}>{TIER[r.tier].label}</Badge> },
           ]} />

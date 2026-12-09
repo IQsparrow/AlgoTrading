@@ -81,9 +81,8 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed, report = fals
 
   const columns: TableColumn<Mt5Deployment>[] = [
     { key: "bot", label: "Bot", render: (b) => <strong>{b.label || b.strategy_name || "Strategy"}</strong> },
-    { key: "strategy", label: "Strategy", render: (b) => `${b.strategy_name ?? "?"} v${b.strategy_version ?? "?"}` },
-    { key: "symbol", label: "Symbol", render: (b) => b.symbol },
-    { key: "tf", label: "Timeframe", render: (b) => b.timeframe },
+    { key: "strategy", optional: true, label: "Strategy", render: (b) => `${b.strategy_name ?? "?"} v${b.strategy_version ?? "?"}` },
+    { key: "symbol", label: "Symbol", render: (b) => <>{b.symbol} <span className="ui-field-hint">· {b.timeframe}</span></> },
     { key: "mode", label: "Mode", render: (b) => (b.mode === "auto" ? "Auto" : "Approval") },
     {
       key: "status", label: "Status", render: (b) => (
@@ -102,7 +101,7 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed, report = fals
       key: "today", label: `Today (${connection.account?.currency ?? ""})`, numeric: true,
       render: (b) => <span className={`ui-value-${moneyTone(b.today)}`}>{signedMoney(b.today, "")}</span>,
     },
-    { key: "open", label: "", render: (b) => <Button onClick={() => setMode({ kind: "bot", id: b.id })} aria-label={`Open bot ${b.label || b.symbol}`}>Open</Button> },
+    { key: "open", pinned: true, label: "", render: (b) => <Button onClick={() => setMode({ kind: "bot", id: b.id })} aria-label={`Open bot ${b.label || b.symbol}`}>Open</Button> },
   ];
 
   return (

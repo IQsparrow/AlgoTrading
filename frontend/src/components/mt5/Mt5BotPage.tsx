@@ -30,10 +30,10 @@ const tradeColumns = (currency: string): TableColumn<Mt5BotTrade>[] => [
   { key: "closed", label: "Closed", render: (t) => (t.closed_at === null ? "open" : timeCell(t.closed_at)) },
   { key: "side", label: "Side", render: (t) => t.side },
   { key: "volume", label: "Lots", numeric: true, render: (t) => t.volume },
-  { key: "open", label: "In", numeric: true, render: (t) => t.open_price },
-  { key: "close", label: "Out", numeric: true, render: (t) => t.close_price ?? "--" },
-  { key: "swap", label: "Swap", numeric: true, render: (t) => t.swap },
-  { key: "commission", label: "Commission", numeric: true, render: (t) => t.commission },
+  { key: "open", optional: true, label: "In", numeric: true, render: (t) => t.open_price },
+  { key: "close", optional: true, label: "Out", numeric: true, render: (t) => t.close_price ?? "--" },
+  { key: "swap", optional: true, label: "Swap", numeric: true, render: (t) => t.swap },
+  { key: "commission", optional: true, label: "Commission", numeric: true, render: (t) => t.commission },
   { key: "net", label: `Net (${currency})`, numeric: true, render: (t) => <span className={`ui-value-${moneyTone(t.net)}`}>{signedMoney(t.net, "")}</span> },
 ];
 

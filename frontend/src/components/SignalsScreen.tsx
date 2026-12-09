@@ -197,7 +197,7 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
                   const waiting = waitingLine(s);
                   return waiting ? <>{s.status_reason}<span className="ui-field-hint" style={{ display: "block" }}>{waiting}</span></> : s.status_reason;
                 } },
-                { key: "bar", label: "Bar IST", render: (s) => (s.bar_ts ? formatAsOf(s.bar_ts) : "--") },
+                { key: "bar", optional: true, label: "Bar IST", render: (s) => (s.bar_ts ? formatAsOf(s.bar_ts) : "--") },
                 { key: "note", label: "Note", render: (s) => s.note },
               ]} />
           </section>

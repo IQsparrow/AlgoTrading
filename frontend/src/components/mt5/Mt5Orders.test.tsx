@@ -81,6 +81,19 @@ describe("Order ticket", () => {
     expect(screen.queryByText(/Cannot send yet/)).toBeNull();
   });
 
+  it("shows only what the order type needs: price for limit and stop, take profit and stop entry collapsed", () => {
+    const { container } = render(ticket());
+    expect(screen.queryByLabelText("Price")).toBeNull(); // market order
+    expect(screen.getByLabelText("Stop loss (price)")).toBeTruthy(); // the stop always shows
+    const more = container.querySelector("details.ui-more") as HTMLDetailsElement;
+    expect(more.open).toBe(false);
+    fill("Order type", "limit");
+    expect(screen.getByLabelText("Price")).toBeTruthy();
+    fill("Take profit (price)", "1.08300");
+    expect(more.open).toBe(true); // stays open while it holds a value
+    expect(more.querySelector("summary")?.textContent).toBe("Take profit 1.08300");
+  });
+
   it("shows no live price when there is none, and offers to watch the symbol", () => {
     const onWatch = vi.fn();
     render(ticket({ bid: null, ask: null, watched: false, onWatch }));

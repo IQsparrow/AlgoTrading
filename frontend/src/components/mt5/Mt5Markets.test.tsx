@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { showColumn } from "../ui/tableTestUtils";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api/mt5";
@@ -269,6 +270,7 @@ describe("Account panel (read-only)", () => {
     });
     render(<Mt5AccountPanel connection={conn({ deals_total: 72 })} />);
     const positions = within(await screen.findByRole("region", { name: "Open positions" }));
+    showColumn("Open positions", "Opened");
     const gold = (await positions.findByText("XAUUSD.m")).closest("tr")!;
     expect(within(gold).getByText("BUY")).toBeTruthy();
     expect(within(gold).getByText("0.1")).toBeTruthy();

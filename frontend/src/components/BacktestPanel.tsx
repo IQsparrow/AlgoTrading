@@ -293,14 +293,14 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
               { key: "side", label: "Side", render: (t) => t.side },
               { key: "qty", label: "Qty", numeric: true, render: (t) => t.qty },
               { key: "entry", label: "Entry IST", render: (t) => formatIst(epochSeconds(t.entry_ts), intraday) },
-              { key: "entryPrice", label: "Entry", numeric: true, render: (t) => <Money value={t.entry_price} /> },
+              { key: "entryPrice", optional: true, label: "Entry", numeric: true, render: (t) => <Money value={t.entry_price} /> },
               { key: "exit", label: "Exit IST", render: (t) => formatIst(epochSeconds(t.exit_ts), intraday) },
-              { key: "exitPrice", label: "Exit", numeric: true, render: (t) => <Money value={t.exit_price} /> },
-              { key: "reason", label: "Reason", render: (t) => exitReasonLabel(t.exit_reason) },
-              { key: "gross", label: "Gross", numeric: true, render: (t) => <Delta value={t.gross_pnl} /> },
-              { key: "costs", label: "Costs", numeric: true, render: (t) => <Money value={t.costs} /> },
+              { key: "exitPrice", optional: true, label: "Exit", numeric: true, render: (t) => <Money value={t.exit_price} /> },
+              { key: "reason", optional: true, label: "Reason", render: (t) => exitReasonLabel(t.exit_reason) },
+              { key: "gross", optional: true, label: "Gross", numeric: true, render: (t) => <Delta value={t.gross_pnl} /> },
+              { key: "costs", optional: true, label: "Costs", numeric: true, render: (t) => <Money value={t.costs} /> },
               { key: "pnl", label: "Net P&L", numeric: true, render: (t) => <Delta value={t.pnl} /> },
-              { key: "margin", label: "Margin", numeric: true, render: (t) => (t.margin ? <Money value={t.margin} /> : "--") },
+              { key: "margin", optional: true, label: "Margin", numeric: true, render: (t) => (t.margin ? <Money value={t.margin} /> : "--") },
             ]} />
           </section>
           )}

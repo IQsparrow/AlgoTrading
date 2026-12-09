@@ -193,7 +193,25 @@ describe("Create flow", () => {
     await waitFor(() => expect(strategies.listVersions).toHaveBeenCalled());
     fireEvent.change(await screen.findByLabelText("Version"), { target: { value: "v1" } });
     fireEvent.change(await screen.findByLabelText("Symbol"), { target: { value: "EURUSD.m" } });
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
   };
+
+  it("splits the form into steps, keeps what was typed, and sums it up before Create", async () => {
+    vi.mocked(api.previewMt5Deployment).mockResolvedValue({ ok: false, problem: "not yet" });
+    render(<Mt5BotForm connection={conn()} onCreated={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Create bot" })).toBeNull(); // not on the first step
+    expect(screen.getByRole("button", { name: "Strategy and symbol" }).getAttribute("aria-current")).toBe("step");
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.change(screen.getByLabelText("Lots"), { target: { value: "0.05" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect((screen.getByLabelText("Lots") as HTMLInputElement).value).toBe("0.05");
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    const summary = screen.getByRole("region", { name: "Review" });
+    expect(summary.textContent).toContain("0.05 lots");
+    expect(summary.textContent).toContain("Not chosen yet"); // no strategy or symbol yet
+    expect((screen.getByRole("button", { name: "Create bot" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 
   it("shows the checks that will apply and the history needed, then creates the bot", async () => {
     vi.mocked(api.previewMt5Deployment).mockResolvedValue({

@@ -7,6 +7,7 @@ import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { FormField } from "../ui/FormField";
+import { InlineNote } from "../ui/InlineNote";
 import { SelectField } from "../ui/SelectField";
 import { OrderStatusLine } from "./Mt5OrdersLog";
 import type { OrdersLog } from "./useMt5Orders";
@@ -30,10 +31,14 @@ const KINDS: { value: OrderKind; label: string }[] = [
   { value: "stop", label: "Stop" },
 ];
 
-function StopField({ label, mode, value, onMode, onValue, error }: { label: string; mode: StopMode; value: string; onMode: (m: StopMode) => void; onValue: (v: string) => void; error?: string }) {
+function StopField({ label, mode, value, onValue, error }: { label: string; mode: StopMode; value: string; onValue: (v: string) => void; error?: string }) {
+  return <FormField label={`${label} ${mode === "price" ? "(price)" : "(points away)"}`} value={value} onValueChange={onValue} inputMode="decimal" error={error} />;
+}
+
+function ModeSwitch({ label, mode, onMode }: { label: string; mode: StopMode; onMode: (m: StopMode) => void }) {
   return (
     <div className="mt5-stop">
-      <FormField label={`${label} ${mode === "price" ? "(price)" : "(points away)"}`} value={value} onValueChange={onValue} inputMode="decimal" error={error} />
+      <span className="ui-field-hint">{label} entered</span>
       <div className="chip-row" role="group" aria-label={`${label} entered as`}>
         {(["price", "points"] as const).map((m) => (
           <Button key={m} className={`chip${mode === m ? " active" : ""}`} aria-pressed={mode === m} onClick={() => onMode(m)}>{m === "price" ? "By price" : "By distance"}</Button>
@@ -55,6 +60,9 @@ export function Mt5OrderTicket({ connection, symbol, bid, ask, watched, risk, lo
   const [error, setError] = useState("");
   const [placed, setPlaced] = useState<Mt5OrderRecord | null>(null);
   const set = (patch: Partial<TicketInput>) => setInput((prev) => ({ ...prev, ...patch }));
+  // Take profit and the price-or-distance choice are extras: collapsed until wanted, open while one of them is set.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const extrasSet = input.tp.trim() !== "" || input.slMode === "points" || input.tpMode === "points";
 
   const ctx = useMemo(() => (symbol ? { symbol, bid, ask, risk, connection } : null), [symbol, bid, ask, risk, connection]);
   const problems = useMemo(() => (ctx ? ticketProblems(input, ctx) : ["Choose a symbol first."]), [input, ctx]);
@@ -88,7 +96,7 @@ export function Mt5OrderTicket({ connection, symbol, bid, ask, watched, risk, lo
         Order ticket {symbol && <span className="ui-field-hint">{symbol.name}</span>}{" "}
         <Badge variant="paper">DEMO</Badge>
       </h3>
-      {!connection.orders_allowed && <Banner tone="warn" text={connection.orders_note || "Orders are not allowed on this connection."} />}
+      {!connection.orders_allowed && <InlineNote tone="warn" text={connection.orders_note || "Orders are not allowed on this connection."} />}
 
       {symbol === null ? (
         <p className="ui-field-hint">Choose a symbol to place an order.</p>
@@ -107,8 +115,15 @@ export function Mt5OrderTicket({ connection, symbol, bid, ask, watched, risk, lo
           <FormField label="Lots" value={input.lots} onValueChange={(v) => set({ lots: v })} inputMode="decimal"
             hint={`Min ${trim(symbol.volume_min)}, step ${trim(symbol.volume_step)}, max ${trim(symbol.volume_max)}${risk ? `; your limit ${trim(risk.max_lots_per_order)}` : ""}`} />
           {input.kind !== "market" && <FormField label="Price" value={input.price} onValueChange={(v) => set({ price: v })} inputMode="decimal" hint={`${symbol.digits} decimals`} />}
-          <StopField label="Stop loss" mode={input.slMode} value={input.sl} onMode={(m) => set({ slMode: m, sl: "" })} onValue={(v) => set({ sl: v })} />
-          <StopField label="Take profit" mode={input.tpMode} value={input.tp} onMode={(m) => set({ tpMode: m, tp: "" })} onValue={(v) => set({ tp: v })} />
+          <StopField label="Stop loss" mode={input.slMode} value={input.sl} onValue={(v) => set({ sl: v })} />
+          <details className="ui-more" open={moreOpen || extrasSet} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
+            <summary>{input.tp.trim() !== "" ? `Take profit ${input.tp}` : "Take profit and stop entry"}</summary>
+            <div className="ui-more-body">
+              <StopField label="Take profit" mode={input.tpMode} value={input.tp} onValue={(v) => set({ tp: v })} />
+              <ModeSwitch label="Stop loss" mode={input.slMode} onMode={(m) => set({ slMode: m, sl: "" })} />
+              <ModeSwitch label="Take profit" mode={input.tpMode} onMode={(m) => set({ tpMode: m, tp: "" })} />
+            </div>
+          </details>
 
           {numbers && (
             <dl className="mt5-ticket-numbers" aria-label="What this order is worth">

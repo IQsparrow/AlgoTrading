@@ -2022,6 +2022,7 @@ body {
 .mt5-approval { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; border: 2px solid var(--accent); border-radius: 8px; padding: 8px 12px; }
 .mt5-approval-actions { display: inline-flex; gap: 8px; }
 .mt5-bots, .mt5-bot-page, .mt5-bot-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.mt5-bots, .mt5-bot-page { padding: 16px; }
 .mt5-bot-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .mt5-bot-head h3 { margin: 0; }
 .mt5-bot-actions, .mt5-form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -2349,3 +2350,38 @@ button,
   .hdr .mt5-kill .ui-button { min-height: 36px; padding: 4px 8px; }
   .hdr-nav { padding-top: 4px; }
 }
+
+/* UX-5: step forms (docs/30 section 3.7). */
+.ui-steps { display: grid; gap: 16px; min-width: 0; }
+.ui-steps-list { display: flex; gap: 4px; margin: 0; padding: 0; overflow-x: auto; scrollbar-width: none; list-style: none; }
+.ui-steps-list::-webkit-scrollbar { display: none; }
+.ui-steps-list > li { flex: none; }
+.ui-steps-tab { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 12px 4px 4px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.ui-steps-tab:hover:not(:disabled) { color: var(--text); }
+.ui-steps-tab[aria-current="step"] { border-color: var(--line-strong); background: var(--well); color: var(--text); }
+.ui-steps-num { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; background: var(--raised); color: var(--text); font-size: 12px; }
+.ui-steps-tab[aria-current="step"] .ui-steps-num { background: var(--ink); color: var(--on-ink); }
+.ui-steps-panel { display: grid; gap: 12px; min-width: 0; }
+.ui-steps-panel[hidden] { display: none; }
+.ui-steps-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ui-steps-summary { display: grid; gap: 4px; margin: 0; }
+.ui-steps-summary > div { display: grid; grid-template-columns: minmax(120px, 40%) minmax(0, 1fr); gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.ui-steps-summary dt { color: var(--muted); }
+.ui-steps-summary dd { margin: 0; overflow-wrap: anywhere; }
+.ui-steps-summary .missing dd { color: var(--wait); }
+
+/* UX-5: the order ticket's collapsed extras. */
+.ui-more { min-width: 0; border-top: 1px solid var(--line); padding-top: 8px; }
+.ui-more > summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+.ui-more[open] > summary { margin-bottom: 12px; color: var(--text); }
+.ui-more-body { display: grid; gap: 12px; }
+
+/* UX-5: the table column chooser. */
+.ui-table-wrap { display: grid; gap: 4px; min-width: 0; }
+.ui-table-tools { display: flex; justify-content: flex-end; }
+.ui-columns { position: relative; }
+.ui-columns > summary { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 2px 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; list-style: none; }
+.ui-columns > summary::-webkit-details-marker { display: none; }
+.ui-columns[open] > summary { color: var(--text); border-color: var(--line-strong); }
+.ui-columns-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; display: grid; gap: 4px; min-width: 200px; max-height: 320px; overflow-y: auto; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-card); }
+.ui-columns-menu label { display: flex; align-items: center; gap: 8px; min-height: 28px; white-space: nowrap; }

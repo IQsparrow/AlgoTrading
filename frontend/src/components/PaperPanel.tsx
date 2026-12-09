@@ -30,6 +30,8 @@ import { Money, Delta } from "./ui/Money";
 import { StatusPill } from "./ui/StatusPill";
 import { Toast } from "./ui/Toast";
 import { HelpTip } from "./ui/HelpTip";
+import { InlineNote } from "./ui/InlineNote";
+import { StepForm, StepSummary } from "./ui/StepForm";
 
 interface VersionOption { id: string; label: string; backtestOnly: boolean }
 interface AccountData {
@@ -250,29 +252,47 @@ export function PaperPanel({ role = null, feed = null, rates = null, onOpenRisk 
       {drawer === "account" ? <><FormField label="Account name" value={newName} onValueChange={setNewName} disabled={busy} />
         <FormField label="Account capital" value={newCapital} onValueChange={setNewCapital} disabled={busy} />
         <Button variant="primary" busy={busy} onClick={() => void onCreateAccount()}>Create account</Button></>
-        : <><label className="deployment-select">Account<select aria-label="Deployment account" value={accountId} disabled={busy} onChange={(event) => setAccountId(event.target.value)}>
-          {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-          </select></label>
-          <label className="deployment-select">Strategy version<select aria-label="Strategy version" value={depVersionId} onChange={(event) => setDepVersionId(event.target.value)} disabled={busy || versions.length === 0}>
-            {versions.length === 0 && <option value="">Save a strategy version first</option>}{versions.map((version) => <option key={version.id} value={version.id} disabled={version.backtestOnly}>{version.label}{version.backtestOnly ? " — backtest only" : ""}</option>)}
-          </select></label>
-          <InstrumentPicker selected={instrument} onSelect={setInstrument} disabled={busy} />
-          <label className="deployment-select">Deployment mode<select aria-label="Deployment mode" value={depMode} onChange={(event) => setDepMode(event.target.value as "paper" | "paper-live")} disabled={busy}>
-            <option value="paper">Paper</option><option value="paper-live" disabled={role !== "owner"}>Live paper{role !== "owner" ? " (Owner only)" : ""}</option>
-          </select></label>
-          <label className="deployment-select">Signals come from<select aria-label="Signals come from" value={signalSource} onChange={(event) => setSignalSource(event.target.value as "rules" | "external")} disabled={busy}>
-            <option value="rules">Strategy rules</option><option value="external">Outside signals</option>
-          </select></label>
-          {signalSource === "external" && <><p className="ui-field-hint">The strategy's entry and exit rules are not used. Its timeframe, session, sizing, stop and target still apply, and every risk check still runs.</p>
-            <p className="ui-field-hint">Suggested template: Manual and outside signals.</p>{suggested && <Button onClick={() => setDepVersionId(suggested.id)}>Use Manual and outside signals</Button>}</>}
-          <label className="deployment-select">Contract mode<select aria-label="Contract mode" value={contractMode} onChange={(event) => setContractMode(event.target.value)} disabled={busy}>
-            <option value="specific">Specific</option><option value="continuous">Continuous</option>
-          </select></label>
-          <FormField label="Lots" value={lots} onValueChange={setLots} hint="Optional positive whole number" disabled={busy} />
-          <FormField label="Start date" type="date" value={depDate} onValueChange={setDepDate} hint="IST, 09:15 session open" disabled={busy} />
-          <FormField label="Deployment slippage bps" value={depSlippage} onValueChange={setDepSlippage} disabled={busy} />
-          {depMode === LIVE_MODE && <Banner tone="info" text="Live market data, paper fills only. No real orders are placed." />}
-          <Button variant="primary" busy={busy} onClick={onDeploy}>Deploy strategy</Button></>}
+        : <StepForm label="New deployment" onCancel={() => setDrawer(null)} cancelDisabled={busy} steps={[
+          { id: "what", label: "What to run", complete: depVersionId !== "" && instrument !== null, content: <>
+            <label className="deployment-select">Account<select aria-label="Deployment account" value={accountId} disabled={busy} onChange={(event) => setAccountId(event.target.value)}>
+              {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+            </select></label>
+            <label className="deployment-select">Strategy version<select aria-label="Strategy version" value={depVersionId} onChange={(event) => setDepVersionId(event.target.value)} disabled={busy || versions.length === 0}>
+              {versions.length === 0 && <option value="">Save a strategy version first</option>}{versions.map((version) => <option key={version.id} value={version.id} disabled={version.backtestOnly}>{version.label}{version.backtestOnly ? " — backtest only" : ""}</option>)}
+            </select></label>
+            <InstrumentPicker selected={instrument} onSelect={setInstrument} disabled={busy} />
+            <label className="deployment-select">Signals come from<select aria-label="Signals come from" value={signalSource} onChange={(event) => setSignalSource(event.target.value as "rules" | "external")} disabled={busy}>
+              <option value="rules">Strategy rules</option><option value="external">Outside signals</option>
+            </select></label>
+            {signalSource === "external" && <><p className="ui-field-hint">The strategy's entry and exit rules are not used. Its timeframe, session, sizing, stop and target still apply, and every risk check still runs.</p>
+              <p className="ui-field-hint">Suggested template: Manual and outside signals.</p>{suggested && <Button onClick={() => setDepVersionId(suggested.id)}>Use Manual and outside signals</Button>}</>}
+          </> },
+          { id: "how", label: "How it runs", complete: depDate !== "", content: <>
+            <label className="deployment-select">Deployment mode<select aria-label="Deployment mode" value={depMode} onChange={(event) => setDepMode(event.target.value as "paper" | "paper-live")} disabled={busy}>
+              <option value="paper">Paper</option><option value="paper-live" disabled={role !== "owner"}>Live paper{role !== "owner" ? " (Owner only)" : ""}</option>
+            </select></label>
+            <label className="deployment-select">Contract mode<select aria-label="Contract mode" value={contractMode} onChange={(event) => setContractMode(event.target.value)} disabled={busy}>
+              <option value="specific">Specific</option><option value="continuous">Continuous</option>
+            </select></label>
+            <FormField label="Lots" value={lots} onValueChange={setLots} hint="Optional positive whole number" disabled={busy} />
+            <FormField label="Start date" type="date" value={depDate} onValueChange={setDepDate} hint="IST, 09:15 session open" disabled={busy} />
+            <FormField label="Deployment slippage bps" value={depSlippage} onValueChange={setDepSlippage} disabled={busy} />
+          </> },
+        ]} review={{ content: <>
+          <StepSummary items={[
+            { label: "Account", value: accounts.find((a) => a.id === accountId)?.name ?? "", missing: accountId === "" },
+            { label: "Strategy version", value: versions.find((v) => v.id === depVersionId)?.label ?? "", missing: depVersionId === "" },
+            { label: "Instrument", value: instrument?.symbol ?? "", missing: instrument === null },
+            { label: "Signals come from", value: signalSource === "external" ? "Outside signals" : "Strategy rules" },
+            { label: "Mode", value: depMode === LIVE_MODE ? "Live paper" : "Paper" },
+            { label: "Contract mode", value: contractMode === "continuous" ? "Continuous" : "Specific" },
+            { label: "Lots", value: lots.trim() || "From the strategy's sizing" },
+            { label: "Start", value: depDate !== "" ? `${depDate}, 09:15 IST` : "", missing: depDate === "" },
+            { label: "Slippage", value: `${depSlippage || "0"} bps` },
+          ]} />
+          {depMode === LIVE_MODE && <InlineNote text="Live market data, paper fills only. No real orders are placed." />}
+          <div><Button variant="primary" busy={busy} onClick={onDeploy}>Deploy strategy</Button></div>
+        </> }} />}
     </Drawer>
     <Drawer open={detail !== null} title="Order details" onClose={() => setDetail(null)}>
       {detail && <><p>{detail.side} {detail.qty} {describeInstrument(detail.instrument, "Instrument unavailable")} · {detail.status}</p>

@@ -79,7 +79,7 @@ describe("Deployments workspace", () => {
     render(<PaperPanel role="owner" />); await loaded(); fireEvent.click(screen.getByRole("button", { name: "New deployment" }));
     const drawer = screen.getByRole("dialog");
     fireEvent.change(within(drawer).getByLabelText("Start date"), { target: { value: "2026-11-27" } });
-    fireEvent.click(within(drawer).getByRole("button", { name: "Deploy strategy" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Review" })); fireEvent.click(within(drawer).getByRole("button", { name: "Deploy strategy" }));
     const text = await screen.findByText(/^Backtest only: this strategy uses multi-leg options/);
     expect(text.textContent).toContain("Used here: multi-leg options.");
     expect(text.textContent).toContain("Run it from Backtests instead.");
@@ -91,7 +91,7 @@ describe("Deployments workspace", () => {
     expect(within(drawer).getByText(/Its timeframe, session, sizing, stop and target still apply/)).toBeTruthy();
     fireEvent.change(within(drawer).getByLabelText("Start date"), { target: { value: "2026-11-27" } });
     fireEvent.change(within(drawer).getByLabelText("Lots"), { target: { value: "2" } });
-    fireEvent.click(within(drawer).getByRole("button", { name: "Deploy strategy" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Review" })); fireEvent.click(within(drawer).getByRole("button", { name: "Deploy strategy" }));
     await screen.findByText("Deployment created. Step it to process bars.");
     expect(paper.createDeployment).toHaveBeenCalledWith({ account_id: "a1", strategy_version_id: "v1", instrument_id: "i1", from_ts: "2026-11-27T09:15:00+05:30", slippage_bps: "5", contract_mode: "specific", mode: "paper", signal_source: "external", lots: 2 });
   });
@@ -100,7 +100,7 @@ describe("Deployments workspace", () => {
     render(<PaperPanel role="owner" />); await loaded(); fireEvent.click(screen.getByRole("button", { name: "New deployment" }));
     const drawer = screen.getByRole("dialog");
     fireEvent.change(within(drawer).getByLabelText("Start date"), { target: { value: "2026-11-27" } });
-    fireEvent.click(within(drawer).getByRole("button", { name: "Deploy strategy" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Review" })); fireEvent.click(within(drawer).getByRole("button", { name: "Deploy strategy" }));
     expect(await within(drawer).findByText("This account already runs a deployment on this instrument")).toBeTruthy();
     expect(screen.queryByText(/this account already has a deployment on this instrument/)).toBeNull();
     fireEvent.click(within(drawer).getByRole("button", { name: "Show that deployment" }));
@@ -113,7 +113,7 @@ describe("Deployments workspace", () => {
     render(<PaperPanel role="owner" />); await loaded(); fireEvent.click(screen.getByRole("button", { name: "New deployment" }));
     const drawer = screen.getByRole("dialog");
     fireEvent.change(within(drawer).getByLabelText("Start date"), { target: { value: "2026-11-27" } });
-    fireEvent.click(within(drawer).getByRole("button", { name: "Deploy strategy" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Review" })); fireEvent.click(within(drawer).getByRole("button", { name: "Deploy strategy" }));
     expect(await within(drawer).findByText("bad start date")).toBeTruthy();
     expect(within(drawer).queryByRole("button", { name: "Show that deployment" })).toBeNull();
   });
@@ -131,6 +131,7 @@ describe("Deployments workspace", () => {
     expect((screen.getByRole("button", { name: "Step" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("Token expired. New entries are blocked.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "New deployment" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "How it runs" }));
     expect((within(screen.getByRole("dialog")).getByRole("option", { name: "Live paper (Owner only)" }) as HTMLOptionElement).disabled).toBe(true);
   });
   it("shows load errors with retry, loading skeletons and no-account state", async () => {

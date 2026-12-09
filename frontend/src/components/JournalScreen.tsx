@@ -164,13 +164,13 @@ export function JournalScreen() {
               { key: "symbol", label: "Symbol", render: (r) => (r.kind === "trade" ? tradeSymbol(r.trade) : `${r.count} trade${r.count === 1 ? "" : "s"}`) },
               { key: "side", label: "Side", render: (r) => (r.kind === "trade" ? r.trade.direction : "") },
               { key: "qty", label: "Qty", ...numeric((r) => (r.kind === "trade" ? r.trade.qty : "")) },
-              { key: "entry", label: "Entry", ...numeric((r) => (r.kind === "trade" ? <Money value={r.trade.entry_price} /> : "")) },
-              { key: "exit", label: "Exit", ...numeric((r) => (r.kind === "trade" ? <Money value={r.trade.exit_price} /> : "")) },
-              { key: "gross", label: "Gross", ...numeric((r) => <Delta value={r.kind === "trade" ? r.trade.gross : r.gross} />) },
-              { key: "costs", label: "Costs", ...numeric((r) => <Money value={r.kind === "trade" ? r.trade.costs : r.costs} />) },
+              { key: "entry", optional: true, label: "Entry", ...numeric((r) => (r.kind === "trade" ? <Money value={r.trade.entry_price} /> : "")) },
+              { key: "exit", optional: true, label: "Exit", ...numeric((r) => (r.kind === "trade" ? <Money value={r.trade.exit_price} /> : "")) },
+              { key: "gross", optional: true, label: "Gross", ...numeric((r) => <Delta value={r.kind === "trade" ? r.trade.gross : r.gross} />) },
+              { key: "costs", optional: true, label: "Costs", ...numeric((r) => <Money value={r.kind === "trade" ? r.trade.costs : r.costs} />) },
               { key: "net", label: "Net P&L", ...numeric((r) => <Delta value={r.kind === "trade" ? r.trade.net : r.net} />) },
               { key: "reason", label: "Exit reason", render: (r) => (r.kind === "trade" ? exitReasonLabel(r.trade.exit_reason) : "") },
-              { key: "notes", label: "Notes", render: (r) => {
+              { key: "notes", pinned: true, label: "Notes", render: (r) => {
                 if (r.kind !== "trade") return "";
                 const note = notes[r.trade.id];
                 return (

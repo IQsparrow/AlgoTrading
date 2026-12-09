@@ -72,7 +72,7 @@ export function DeploymentDetails({ view, orders, ledger, risk, selected, busy, 
             { key: "action", label: "Action", render: (row) => enumLabel(row.action) },
             { key: "status", label: "Status", render: (row) => enumLabel(row.status) },
             { key: "reason", label: "Reason", render: (row) => row.status_reason },
-            { key: "bar", label: "Bar IST", render: (row) => row.bar_ts ? formatAsOf(row.bar_ts) : "--" },
+            { key: "bar", optional: true, label: "Bar IST", render: (row) => row.bar_ts ? formatAsOf(row.bar_ts) : "--" },
             { key: "note", label: "Note", render: (row) => row.note },
           ]} />)}
     </div>

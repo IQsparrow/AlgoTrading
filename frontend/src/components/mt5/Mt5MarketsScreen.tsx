@@ -231,7 +231,7 @@ export function Mt5MarketsScreen({ userId }: { userId: string | null }) {
                 emptyMessage={connection.symbols_count === 0 ? "No symbols yet. They arrive after the bridge's first sync." : "No symbols match."}
                 columns={[
                   {
-                    key: "star", label: "Watch",
+                    key: "star", pinned: true, label: "Watch",
                     render: (s) => {
                       const on = watch.includes(s.name);
                       return <Button variant="ghost" aria-pressed={on} aria-label={`${on ? "Remove" : "Add"} ${s.name} ${on ? "from" : "to"} the watch list`}
@@ -240,13 +240,13 @@ export function Mt5MarketsScreen({ userId }: { userId: string | null }) {
                   },
                   { key: "symbol", label: "Symbol", render: (s) => <Button variant="ghost" title="Open in the chart" onClick={() => openChart(route(s.name), false)}>{s.name}</Button> },
                   { key: "description", label: "Description", render: (s) => s.description === "" ? "--" : s.description },
-                  { key: "digits", label: "Digits", numeric: true, render: (s) => String(s.digits) },
+                  { key: "digits", optional: true, label: "Digits", numeric: true, render: (s) => String(s.digits) },
                   { key: "contract", label: "Contract size", numeric: true, render: (s) => plainNumber(s.contract_size) },
                   { key: "lots", label: "Lot min / step / max", numeric: true, render: (s) => `${plainNumber(s.volume_min)} / ${plainNumber(s.volume_step)} / ${plainNumber(s.volume_max)}` },
                   { key: "swap", label: "Swap long / short", numeric: true, render: (s) => `${plainNumber(s.swap_long)} / ${plainNumber(s.swap_short)}` },
                   { key: "hours", label: "Hours today (IST)", render: (s) => hoursTodayIst(s.sessions) },
                   {
-                    key: "actions", label: "",
+                    key: "actions", pinned: true, label: "",
                     render: (s) => (
                       <span className="mt5-row-actions">
                         <Button variant="ghost" onClick={() => setTicket(s)} aria-label={`Trade ${s.name}`}>Trade</Button>

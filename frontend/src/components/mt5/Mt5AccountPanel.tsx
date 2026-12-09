@@ -104,15 +104,15 @@ export function Mt5AccountPanel({ connection, live, log, onOrder, only }: {
     { key: "side", label: "Side", render: (p) => p.side.toUpperCase() },
     { key: "volume", label: "Volume", numeric: true, render: (p) => plainNumber(p.volume) },
     { key: "open", label: "Open price", numeric: true, render: (p) => p.price_open },
-    { key: "current", label: "Price", numeric: true, render: (p) => p.price_current },
+    { key: "current", optional: true, label: "Price", numeric: true, render: (p) => p.price_current },
     { key: "sl", label: "SL", numeric: true, render: (p) => (Number(p.sl) === 0 ? "--" : p.sl) },
-    { key: "tp", label: "TP", numeric: true, render: (p) => (Number(p.tp) === 0 ? "--" : p.tp) },
-    { key: "swap", label: "Swap", numeric: true, render: (p) => amount(p.swap, 2) },
+    { key: "tp", optional: true, label: "TP", numeric: true, render: (p) => (Number(p.tp) === 0 ? "--" : p.tp) },
+    { key: "swap", optional: true, label: "Swap", numeric: true, render: (p) => amount(p.swap, 2) },
     { key: "profit", label: "Profit", numeric: true, render: (p) => amount(p.profit, 2) },
-    { key: "opened", label: "Opened", render: (p) => <When ms={p.time_msc} /> },
-    { key: "ticket", label: "Ticket", numeric: true, render: (p) => String(p.ticket) },
+    { key: "opened", optional: true, label: "Opened", render: (p) => <When ms={p.time_msc} /> },
+    { key: "ticket", optional: true, label: "Ticket", numeric: true, render: (p) => String(p.ticket) },
     {
-      key: "actions", label: "",
+      key: "actions", pinned: true, label: "",
       render: (p) => actionCell(
         <>
           <Button variant="ghost" disabled={!manage} title={manage ? undefined : why} onClick={() => setAction({ kind: "stops", position: p })} aria-label={`Change stops of position ${p.ticket}`}>Stops</Button>
@@ -128,11 +128,11 @@ export function Mt5AccountPanel({ connection, live, log, onOrder, only }: {
     { key: "price", label: "Price", numeric: true, render: (o) => o.price },
     { key: "sl", label: "SL", numeric: true, render: (o) => (Number(o.sl) === 0 ? "--" : o.sl) },
     { key: "tp", label: "TP", numeric: true, render: (o) => (Number(o.tp) === 0 ? "--" : o.tp) },
-    { key: "placed", label: "Placed", render: (o) => <When ms={o.time_setup_msc} /> },
-    { key: "expires", label: "Expires", render: (o) => <When ms={o.expiration} /> },
-    { key: "ticket", label: "Ticket", numeric: true, render: (o) => String(o.ticket) },
+    { key: "placed", optional: true, label: "Placed", render: (o) => <When ms={o.time_setup_msc} /> },
+    { key: "expires", optional: true, label: "Expires", render: (o) => <When ms={o.expiration} /> },
+    { key: "ticket", optional: true, label: "Ticket", numeric: true, render: (o) => String(o.ticket) },
     {
-      key: "actions", label: "",
+      key: "actions", pinned: true, label: "",
       render: (o) => actionCell(
         <>
           <Button variant="ghost" disabled={!manage} title={manage ? undefined : why} onClick={() => setAction({ kind: "edit", order: o })} aria-label={`Change pending order ${o.ticket}`}>Change</Button>
@@ -145,13 +145,13 @@ export function Mt5AccountPanel({ connection, live, log, onOrder, only }: {
     { key: "time", label: "Time", render: (d) => <When ms={d.time_msc} /> },
     { key: "symbol", label: "Symbol", render: (d) => (d.symbol === "" ? "--" : d.symbol) },
     { key: "type", label: "Type", render: (d) => d.type.replace(/_/g, " ").toUpperCase() },
-    { key: "entry", label: "Entry", render: (d) => d.entry.toUpperCase() },
+    { key: "entry", optional: true, label: "Entry", render: (d) => d.entry.toUpperCase() },
     { key: "volume", label: "Volume", numeric: true, render: (d) => plainNumber(d.volume) },
     { key: "price", label: "Price", numeric: true, render: (d) => d.price },
-    { key: "commission", label: "Commission", numeric: true, render: (d) => amount(d.commission, 2) },
-    { key: "swap", label: "Swap", numeric: true, render: (d) => amount(d.swap, 2) },
+    { key: "commission", optional: true, label: "Commission", numeric: true, render: (d) => amount(d.commission, 2) },
+    { key: "swap", optional: true, label: "Swap", numeric: true, render: (d) => amount(d.swap, 2) },
     { key: "profit", label: "Profit", numeric: true, render: (d) => amount(d.profit, 2) },
-    { key: "ticket", label: "Ticket", numeric: true, render: (d) => String(d.ticket) },
+    { key: "ticket", optional: true, label: "Ticket", numeric: true, render: (d) => String(d.ticket) },
   ];
 
   const floating = positions && positions.length > 0 ? sumText(positions.map((p) => p.profit)) : null;

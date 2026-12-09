@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { showColumn } from "../ui/tableTestUtils";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../api/fx";
@@ -359,6 +360,8 @@ describe("Forex backtest", () => {
     expect(costs.getByText("INR 6,832.53")).toBeTruthy();
     expect(costs.getAllByText("included in the fill prices").length).toBe(2);
     const trades = within(await result.findByRole("region", { name: "Forex trades" }));
+    showColumn("Forex trades", "Entry price");
+    showColumn("Forex trades", "Exit reason");
     expect(trades.getByText("1.91")).toBeTruthy();
     expect(trades.getByText("0.94417")).toBeTruthy();
     expect(trades.getByText("End of test")).toBeTruthy();

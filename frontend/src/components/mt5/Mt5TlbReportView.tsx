@@ -25,10 +25,10 @@ const rowColumns: TableColumn<Mt5TlbSet["rows"][number]>[] = [
   { key: "t", label: "Entry (IST)", render: (r) => <span title={istUtcTextIso(r.entry_time).utc}>{istUtcTextIso(r.entry_time).ist}</span> },
   { key: "s", label: "Side", render: (r) => r.side },
   { key: "e", label: "Fill", numeric: true, render: (r) => r.entry },
-  { key: "l", label: "Line", numeric: true, render: (r) => r.line },
-  { key: "d", label: "Diff", numeric: true, render: (r) => r.difference },
+  { key: "l", optional: true, label: "Line", numeric: true, render: (r) => r.line },
+  { key: "d", optional: true, label: "Diff", numeric: true, render: (r) => r.difference },
   { key: "x", label: "Exit", numeric: true, render: (r) => r.exit ?? "" },
-  { key: "r", label: "Why", render: (r) => r.reason },
+  { key: "r", optional: true, label: "Why", render: (r) => r.reason },
   { key: "p", label: "Points", numeric: true, render: (r) => r.points },
   { key: "m", label: "Result", numeric: true, render: (r) => r.money },
 ];

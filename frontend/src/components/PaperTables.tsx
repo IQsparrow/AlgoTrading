@@ -13,8 +13,8 @@ export function PaperPositionsTable({ rows, loading = false, emptyMessage = "No 
     { key: "quantity", label: "Qty", numeric: true, render: (row) => row.net_qty },
     { key: "average", label: "Avg price", numeric: true, render: (row) => <Money value={row.avg_price} /> },
     { key: "mark", label: "Mark", numeric: true, render: (row) => <Money value={row.mark_price} /> },
-    { key: "value", label: "Market value", numeric: true, render: (row) => <Money value={row.market_value} /> },
-    { key: "margin", label: "Blocked margin", numeric: true, render: (row) => <Money value={row.blocked_margin} /> },
+    { key: "value", optional: true, label: "Market value", numeric: true, render: (row) => <Money value={row.market_value} /> },
+    { key: "margin", optional: true, label: "Blocked margin", numeric: true, render: (row) => <Money value={row.blocked_margin} /> },
     { key: "unrealized", label: "Unrealized", numeric: true, render: (row) => <Delta value={row.unrealized_pnl} /> },
     { key: "realized", label: "Realized", numeric: true, render: (row) => <Delta value={row.realized_pnl} /> },
   ]} />;
@@ -29,7 +29,7 @@ export function PaperOrdersTable({ rows, loading = false, busy = false, onDetail
     { key: "qty", label: "Qty", numeric: true, render: (row) => row.qty },
     { key: "price", label: "Ref price", numeric: true, render: (row) => row.ref_price ? <Money value={row.ref_price} /> : "--" },
     { key: "status", label: "Status", render: (row) => enumLabel(row.status) },
-    { key: "reason", label: "Reason", render: (row) => row.reason },
-    ...(onDetails ? [{ key: "details", label: "Details", render: (row: PaperOrder) => <Button variant="ghost" disabled={busy} onClick={() => onDetails(row)}>Details</Button> }] : []),
+    { key: "reason", optional: true, label: "Reason", render: (row) => row.reason },
+    ...(onDetails ? [{ key: "details", pinned: true, label: "Details", render: (row: PaperOrder) => <Button variant="ghost" disabled={busy} onClick={() => onDetails(row)}>Details</Button> }] : []),
   ]} />;
 }
