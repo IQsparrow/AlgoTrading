@@ -2,8 +2,9 @@
 
 Status: structure proposed 2026-12-05; look and palette (section 3.6) approved by the owner
 2026-12-06. UX-1 implementation and verification are complete. UX-2 is done inside task C-1
-(one chart engine and one chart workspace for every market, 2026-12-09; section 8). The VPS
-walk for C-1 is still to do. UX-3 and later tasks are open.
+(one chart engine and one chart workspace for every market, 2026-12-09; section 8), checked in
+a browser on the Mac the same day; the VPS walk with live MT5 data is still to do. UX-3
+(messages) is done (section 9). UX-4 and later tasks are open.
 
 How this review was done: by reading the frontend code at commit `45490b2` (navigation, shell,
 every screen's layout, the stylesheet). The app was **not** opened in a browser for this review,
@@ -521,4 +522,72 @@ chart types, timeframes, indicators or drawing tools.
 - The MT5 saved layout keeps version 1; the new fields (count, active pane, panes, sync) are
   optional, so an old layout opens as one chart.
 - Hard-coded colours outside the chart files were not recounted; that remains UX-4.
+
+### C-1 browser check on the Mac (2026-12-09)
+
+Run on the Mac with the project's Docker stack (database, backend) and Vite on the Mac, signed
+in as the seed owner. No MT5 bridge and no broker session, so no live prices. Word descriptions
+and page-script numbers; screenshots were only viewed, not saved.
+
+| Check | Result |
+|---|---|
+| India chart, 1440 x 900 | Chart area 1120 x 582 px: **78% wide, 65% tall**. One banner. Rail Watch / Info, dock Positions / Orders, collapsed. No sideways scroll. |
+| MT5 chart (bridge not checked in), 1440 x 900 | Before the fix 64% / 42%; after the fix **78% / 64%**. Rail Trade / Watch / Info, dock Positions / Orders / History / Bot decisions. |
+| Forex sample chart, 1440 x 900 | After the fix **78% / 64%**, one full-width banner, rail Info only, no dock. |
+| 390 px wide (India, MT5, sample) | Page scrollWidth = clientWidth = 390. Toolbar one row of 61 to 74 px that scrolls sideways. Rail and dock open as 390 x 844 sheets. |
+| Toolbar | Indicators popover opens, Escape closes it; Replay row opens; Full screen fills 1440 x 900 and the button and Escape leave it; layout 4 gives four 524 x 253 panes. |
+| Sample chart | Horizontal line placed and saved, selected and removed with Delete while the chart had focus. F and Escape toggle full screen. Replay from 25 Nov: Right arrow on the chart steps 77 to 78 bars; Right arrow in a select does nothing. |
+| Theme | Setting `data-theme="light"` turns the chart background from (16, 16, 17) to (255, 255, 255) and back, with the same canvases (no new chart). |
+| Idle frames | 8 animation frames in 5 s on an idle chart (data refreshes), not a 60-per-second loop. |
+
+Faults found and fixed in this check:
+- The drawing tools column was 269 px wide because the tool hint sat inside it. The hint is now
+  each tool's tooltip (and stays readable to screen readers); the column is 49 px.
+- At 390 px the toolbar wrapped into eight rows (379 px) and pushed the chart off screen; the
+  instrument name was squeezed to 0 px. It is now one sideways-scrolling row.
+- The Forex chart page sat in a centred 1243 px box under a heading, a description and the
+  source switch, and did not stretch in height. Chart pages now use the full width and height;
+  the broker chart has no visible page heading.
+- The MT5 chart added a second banner when the bridge was offline; it is now a toolbar badge
+  ("Bridge offline · stored bars"). An account whose type is not known yet showed "DEMO" in the
+  toolbar and "NOT DEMO" in the source line; both now say only what is known.
+- The sample chart showed three banners (shell, offline sample, synthetic prices). The synthetic
+  warning is a toolbar badge with the sentence in the Info tab; the offline-sample line is a hint.
+- Bid / Ask / Spread / Data cards wrapped their values ("SYNT HETIC") in the 320 px rail; they
+  are compact now.
+
+Still not verified (needs the VPS): live ticks on the MT5 forming bar, Trendline Breaker on
+screen, replay and indicators on broker bars, MT5 drawings. On a phone the chart starts about
+450 to 660 px down because the shell header is about 300 px tall at 390 px; that is UX-1 shell
+work, not changed here.
+
+## 9. UX-3: messages (2026-12-09)
+
+Frontend only. The rule from section 3.3 is now enforced on every screen checked: one
+full-width banner (the shell's), and everything else is a note in its panel, a badge, a toast
+or help behind a "?".
+
+- **New pieces:** `ui/InlineNote` (a one-line note as wide as its text, at most about 80
+  characters a line, with an optional action and "?") and `ui/HelpTip` (a "?" button; help shows
+  on hover, focus or click and closes with Escape; the text stays in the page and is linked with
+  `aria-describedby`). `Badge` takes an optional `title`.
+- **Second banners turned into notes:** charges source (Tools and Settings > Charges), the index
+  warning and the "Sent." status on Signals, "not available yet" on the Forex backtest (its
+  details behind "?"), "bots switched off" / not a demo account / kill switch on Bots, the bridge
+  state on Forex Markets, and the MT5 and sample chart warnings (badges, above).
+- **Help into tips:** the intro sentence under the heading of Account, AI assistant, Option
+  chain, Journal, Daily summary, Backtests, Charges and margin, Users, Deployments and Signals
+  (twice) is behind a "?" beside the heading (beside, not inside, so the heading's name stays
+  short). Field hints stay under their fields: they are short and announced with the field.
+- **Sweep after the change** (11 screens incl. the five that broke the rule): every screen shows
+  exactly one full-width banner.
+- **Checks:** lint, `tsc -b`, build pass; Vitest 103 files / 1066 tests (new `ui/notes.test.tsx`).
+
+Not done / deviations:
+- Toasts are still hosted by each screen (12 places) rather than one shared host; they already
+  sit at the same fixed place, bottom right, so the user sees one style. A shared host is left
+  for later.
+- Safety sentences that must stay visible were left as text: the Forex simulation notice, the
+  Connections "no orders are sent" line, the option-chain IV placeholder caveat.
+- Long field hints in Settings > Risk limits (seven) and Strategy Studio were not changed.
 
