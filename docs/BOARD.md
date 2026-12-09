@@ -27,6 +27,7 @@ Only the docs-keeper (or the tool finishing a task) edits this file. History of 
 | C-1 | One chart engine and one chart workspace for India, MT5 and the Forex sample; speed fixes, theme-following chart, full screen | Claude (owner chose to build on the Mac) | Built; checked in a browser on the Mac; VPS walk pending | D122; frontend only. 102 Vitest files / 1063 tests, lint/types/build pass. Mac browser check 2026-12-09 found and fixed six layout faults (`docs/30` section 8). Still to walk on the VPS (layout share at 1440 x 900, 390 px, live MT5 forming bar, TLB, replay, drawings) is still to do, `docs/30` section 8 |
 | UX-3 | Messages: one full-width banner per screen, panel notes, help behind "?" | Claude (owner asked Claude to build UI on the Mac) | Done | D123; `docs/30` section 9. 103 Vitest files / 1066 tests, lint/types/build pass. Toasts still per screen; Risk-limits field hints unchanged |
 | UX-4 | Tokens and density: phone header, three breakpoints, type/spacing/radius scale, unused rules removed | Claude (on the Mac) | Done | D124; `docs/30` section 10. Phone header 300 -> 157 px; 30 screens clean at 1440/1024/390; 1066 tests pass |
+| UX-5 | Forms: step create flows (new bot, new deployment), slimmer order ticket, table column chooser | Claude (on the Mac) | Done | D125; `docs/30` section 11. 1071 tests pass; order ticket checked in tests only (no bridge on the Mac) |
 
 ## Weekend build (28–29 Nov) — see `docs/22_WEEKEND_TRACKS.md`
 

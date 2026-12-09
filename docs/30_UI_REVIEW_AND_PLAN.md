@@ -4,8 +4,8 @@ Status: structure proposed 2026-12-05; look and palette (section 3.6) approved b
 2026-12-06. UX-1 implementation and verification are complete. UX-2 is done inside task C-1
 (one chart engine and one chart workspace for every market, 2026-12-09; section 8), checked in
 a browser on the Mac the same day; the VPS walk with live MT5 data is still to do. UX-3
-(messages) is done (section 9). UX-4 (tokens and density) is done (section 10). UX-5 and later
-tasks are open.
+(messages) is done (section 9). UX-4 (tokens and density) is done (section 10). UX-5 (forms) is
+done (section 11). The UX plan in section 4 is complete; UX-1b (Home) is still open.
 
 How this review was done: by reading the frontend code at commit `45490b2` (navigation, shell,
 every screen's layout, the stylesheet). The app was **not** opened in a browser for this review,
@@ -623,4 +623,65 @@ Frontend only (`styles.css`, one Telegram screen), built and checked on the Mac.
 
 Not done: the light theme was not walked screen by screen after the spacing change (tokens are
 shared, so only sizes changed).
+
+## 11. UX-5: forms (2026-12-09)
+
+Frontend only, built and checked on the Mac. No change to what any form sends, to any check, or
+to the order path: the same requests with the same fields.
+
+- **Step forms (`ui/StepForm`, `StepSummary`).** A numbered step list (any step can be opened,
+  a tick marks a finished one), Back / Next, Cancel on every step, and a review step at the end
+  with a summary of every choice ("Not chosen yet" for what is missing) and the create button.
+  Hidden steps stay in the page, so nothing typed is lost.
+  - **New bot (MT5):** Strategy and symbol → Size and mode → Limits and name → Review (summary,
+    the server's checks and history needed, Create bot). The form is 211 px tall on its first step
+    instead of one 12-field grid.
+  - **New deployment (paper, including outside-signal deployments):** What to run → How it runs
+    → Review (summary, the live-paper note, Deploy strategy).
+  - **New strategy** is a single name field, so it is not split; the strategy editor is not a
+    create form and is unchanged.
+- **Order ticket (MT5):** side, order type, lots, price (limit and stop only) and the **stop
+  loss** stay in view: the stop is required by the risk settings and travels with every opening
+  order (docs/29 section 12), so it is never collapsed. Take profit and the "by price / by
+  distance" choice for both stops are under a collapsed "Take profit and stop entry", which opens
+  by itself while any of them is set; its title shows the take profit when there is one. The
+  "orders not allowed" line is an inline note instead of a banner. The review step is unchanged.
+- **Column chooser (`DataTable`).** A table with more than six data columns shows six by default
+  and a "Columns (n hidden)" control listing every column with a checkbox; the choice is kept in
+  this browser (`algo.tableColumns.v1.<table>`). The first column cannot be hidden. Control
+  columns (actions, open, details, the watch star, journal notes) are `pinned`: always shown and
+  not counted. Each screen marks which columns are `optional` (hidden first):
+
+  | Table | Hidden by default |
+  |---|---|
+  | Bots | Strategy (symbol and timeframe now share one column) |
+  | Broker symbols | Digits |
+  | Daily summary | Gross, Costs, Max drawdown |
+  | MT5 deal history | Entry, Commission, Swap, Ticket |
+  | Entry rules tested (long, short) | Signals with no bot entry |
+  | Forex backtest trades | Entry price, Exit price, Pips, Gross, Costs, Nights, Exit reason |
+  | Journal | Entry, Exit, Gross, Costs (reason and notes stay) |
+  | Paper open positions | Market value, Margin |
+  | MT5 open positions | Price, TP, Swap, Opened, Ticket (SL stays) |
+  | Paper orders | Reason (Details stays) |
+  | MT5 orders log | SL, TP |
+  | Outside signals | Bar IST |
+  | MT5 pending orders | Placed, Expires, Ticket (SL stays) |
+  | India backtest trade list | Entry, Exit, Reason, Gross, Charged, Blocked margin |
+  | MT5 bot trades | In, Out, Swap, Commission |
+  | Trendline Breaker trades | Line, Diff, Why |
+
+- **Fixed in passing:** the Bots list and bot page had no page padding (content against the
+  screen edge since UX-1); they now have 16 px like every other screen.
+- **Browser check:** the bot steps and review (Create stays disabled until the server's checks
+  pass; nothing was created) and the deployment drawer (Cancel closes it) at 1440 and 390 px: no
+  sideways scroll, nothing past the edge; the step list scrolls inside itself on a phone; the
+  column menu fits at 390 px. The 30-screen sweep at 1440 and 390 px is still clean (one banner,
+  no sideways scroll, nothing past the edge).
+- **Checks:** lint (0 warnings), `tsc -b`, build pass; Vitest 104 files / 1071 tests (new
+  `ui/forms.test.tsx`, a bot step test, a ticket layout test; tests that read a hidden column now
+  open it through the chooser with `ui/tableTestUtils.showColumn`).
+
+Not verified: the order ticket in a browser (no MT5 bridge on the Mac, so no symbol to trade);
+it is covered by the Vitest cases. The light theme was not walked.
 
