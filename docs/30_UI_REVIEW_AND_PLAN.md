@@ -5,7 +5,7 @@ Status: structure proposed 2026-12-05; look and palette (section 3.6) approved b
 (one chart engine and one chart workspace for every market, 2026-12-09; section 8), checked in
 a browser on the Mac the same day; the VPS walk with live MT5 data is still to do. UX-3
 (messages) is done (section 9). UX-4 (tokens and density) is done (section 10). UX-5 (forms) is
-done (section 11). The UX plan in section 4 is complete; UX-1b (Home) is still open.
+done (section 11). UX-1b (Home) is done (section 12). The UX plan in section 4 is complete.
 
 How this review was done: by reading the frontend code at commit `45490b2` (navigation, shell,
 every screen's layout, the stylesheet). The app was **not** opened in a browser for this review,
@@ -268,6 +268,7 @@ a new menu item.
 ## 5. How to check it worked
 
 - Each market has the same eight top-navigation pills, including Settings; there is no sidebar.
+  (Nine since UX-1b: Home is first, and each market opens on it; section 12.)
 - UX-2 acceptance (not UX-1): every chart screen uses the same layout component, with one
   toolbar, one right rail and one dock. At 1440 x 900 the chart occupies at least 70% of the
   width and 60% of the height with the default layout.
@@ -685,3 +686,44 @@ to the order path: the same requests with the same fields.
 Not verified: the order ticket in a browser (no MT5 bridge on the Mac, so no symbol to trade);
 it is covered by the Vitest cases. The light theme was not walked.
 
+## 12. UX-1b: Home (2026-12-09)
+
+Built and checked on the Mac. A read-only summary route and one screen; nothing on Home places,
+changes or cancels an order, and approvals are still decided only in the bell.
+
+- **Route `GET /api/v1/home?market=india|forex[&connection_id=][&days=2..365]`**
+  (`backend/app/home/service.py`, `app/api/home.py`). Signed-in users only; each user sees only
+  their own accounts and connections (another user's connection id is a 404).
+  - **India:** tiles (paper equity across the user's India paper accounts, closed today net of
+    costs for the IST day, open positions, running deployments), the deployments (running or
+    paused) and the curve.
+  - **Forex:** the first MT5 connection (or the one asked for): balance, equity, today (equity
+    against the UTC day's first balance), open positions and their open result, the bots, and the
+    number of approvals still waiting (expired ones do not count).
+- **How each curve is made (honest, from stored facts).**
+  - India: at the end of each IST day, the money put in (deposit rows) plus the net of the trades
+    closed by then; today's point is the live equity (open positions at the current price). The
+    cash column is not used, because a buy takes the whole notional out of cash. An account's
+    opening deposit counts from the start, since a deployment can replay bars from before the
+    account existed.
+  - MT5: walked back from the balance the bridge reports, taking away every stored deal after each
+    UTC day's end (profit, swap, commission, deposits); today's point is the reported equity. No
+    line is drawn before the first stored deal.
+  - The line is the neutral text colour on a well-coloured area; only the change since the first
+    point carries up or down colour. Each curve's "?" says how it is made.
+- **Screen (`components/HomeScreen.tsx`).** A sentence (what runs, what is stopped by an error,
+  what waits, and whether the MT5 bridge has checked in), four KPI tiles, the 30-day curve, the
+  deployments or bots (eight shown, "Open" goes to Automation), the waiting approvals with their
+  seconds left (Forex), and the watch list (India: the active list kept in this browser; Forex:
+  the server watch list with bid and ask, read every 5 seconds). It refreshes every 15 seconds.
+- **Menu:** Home is the first pill in both markets (`#/india/home`, `#/forex/home`) and each
+  market opens on it; old addresses still work.
+- **Browser check** at 1440, 1024 and 375 px on the local data (7 paper accounts, 9 deployments):
+  no sideways scroll, nothing past the edge, every size on the type scale. Tiles go to two
+  columns below 1280 px; a narrow tile keeps its amount on one line at 16 px. The Forex screen
+  was checked with a connection that has never checked in (empty values, the bridge sentence).
+- **Checks:** backend ruff, mypy and pytest (7 new tests in `tests/test_home.py`); frontend lint,
+  `tsc -b`, Vitest 106 files / 1077 tests (new `lib/home.test.ts`, `HomeScreen.test.tsx`).
+
+Not verified: Forex Home with a live bridge, balance, deals and bots (no bridge on the Mac); it is
+covered by the backend tests. The light theme was not walked.
