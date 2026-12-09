@@ -25,6 +25,8 @@ import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { DataTable } from "../ui/DataTable";
 import { Drawer } from "../ui/Drawer";
 import { FormField } from "../ui/FormField";
+import { HelpTip } from "../ui/HelpTip";
+import { InlineNote } from "../ui/InlineNote";
 import { SelectField } from "../ui/SelectField";
 import { StatusPill } from "../ui/StatusPill";
 import { Toast } from "../ui/Toast";
@@ -197,7 +199,8 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
       </div>
 
       {status !== null && !status.enabled && (
-        <Banner tone="info" text="The reader is off, so no messages arrive. The owner sets TELEGRAM_READER_ENABLED=true in .env and restarts the backend. You can still connect, link chats and test rules." />
+        <InlineNote text="The reader is off, so no messages arrive. You can still connect, link chats and test rules."
+          help={<HelpTip label="Reader off">The owner sets TELEGRAM_READER_ENABLED=true in .env and restarts the backend.</HelpTip>} />
       )}
       {problem !== null && <Banner tone={problem === OFF_BY_OWNER ? "info" : "danger"} text={problem} />}
       {error !== "" && <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => void loadLinks() }} />}
