@@ -24,7 +24,7 @@ export type ViewId =
   | "account";
 
 export type MarketId = "india" | "forex";
-export type MenuId = "markets" | "chart" | "strategies" | "backtests" | "automation" | "activity" | "tools" | "settings";
+export type MenuId = "home" | "markets" | "chart" | "strategies" | "backtests" | "automation" | "activity" | "tools" | "settings";
 
 export interface Place {
   market: MarketId;
@@ -46,8 +46,9 @@ export const MARKETS: readonly { id: MarketId; label: string }[] = [
   { id: "forex", label: "Forex" },
 ];
 
-/** The same eight pills for both markets. */
+/** The same nine pills for both markets; Home is the first screen of each (UX-1b). */
 export const MENU_ITEMS: readonly { id: MenuId; label: string }[] = [
+  { id: "home", label: "Home" },
   { id: "markets", label: "Markets" },
   { id: "chart", label: "Chart" },
   { id: "strategies", label: "Strategies" },
@@ -223,4 +224,4 @@ export function redirectPlace(search: string, market: MarketId): Place | null {
   return initialViewFor(search) === null ? null : placeOf(market, "settings", "connections", "flattrade");
 }
 
-export const DEFAULT_PLACE = (market: MarketId): Place => placeOf(market, "markets", TABS[`${market}.markets`][0].id);
+export const DEFAULT_PLACE = (market: MarketId): Place => placeOf(market, "home");

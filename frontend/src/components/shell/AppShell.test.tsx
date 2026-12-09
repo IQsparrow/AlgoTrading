@@ -21,6 +21,7 @@ vi.mock("../SignalsPage", () => ({ SignalsPage: () => <div>screen:SignalsPage</d
 vi.mock("../StrategyStudio", () => ({ StrategyStudio: () => <div>screen:StrategyStudio</div> }));
 vi.mock("../TradingScreen", () => ({ TradingScreen: () => <div>screen:TradingScreen</div> }));
 vi.mock("../OptionChain", () => ({ OptionChain: () => <div>screen:OptionChain</div> }));
+vi.mock("../HomeScreen", () => ({ HomeScreen: ({ market }: { market: string }) => <div>screen:Home {market}</div> }));
 vi.mock("../PaperPanel", () => ({ PaperPanel: () => <div>screen:PaperPanel</div> }));
 vi.mock("../DailySummary", () => ({ DailySummary: () => <div>screen:DailySummary</div> }));
 vi.mock("../fx/FxBacktestScreen", () => ({ FxBacktestScreen: () => <div>screen:FxBacktestScreen</div> }));
@@ -64,18 +65,20 @@ async function mount() {
 const pill = (name: string) => screen.getByRole("button", { name });
 
 describe("Shell menu", () => {
-  it("shows the same eight pills in order for India and for Forex", async () => {
+  it("shows the same nine pills in order for India and for Forex, Home first", async () => {
     await mount();
     const names = () => within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("button").map((b) => b.textContent);
     const india = names();
-    expect(india).toEqual(["Markets", "Chart", "Strategies", "Backtests", "Automation", "Activity", "Tools", "Settings"]);
+    expect(india).toEqual(["Home", "Markets", "Chart", "Strategies", "Backtests", "Automation", "Activity", "Tools", "Settings"]);
     fireEvent.click(screen.getByRole("button", { name: "Forex" }));
     expect(names()).toEqual(india);
   });
 
   it("opens the screens of each market behind the same pills", async () => {
     await mount();
-    expect(await screen.findByText("screen:OptionChain")).toBeTruthy();
+    expect(await screen.findByText("screen:Home india")).toBeTruthy(); // each market opens on Home
+    fireEvent.click(pill("Markets"));
+    expect(screen.getByText("screen:OptionChain")).toBeTruthy();
     fireEvent.click(pill("Chart"));
     expect(screen.getByText("screen:TradingScreen")).toBeTruthy();
     fireEvent.click(pill("Automation"));
@@ -84,6 +87,8 @@ describe("Shell menu", () => {
     expect(screen.getByText("screen:SignalsPage")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Forex" }));
     expect(screen.getByText("screen:Mt5Bots list")).toBeTruthy();
+    fireEvent.click(pill("Home"));
+    expect(screen.getByText("screen:Home forex")).toBeTruthy();
     fireEvent.click(pill("Backtests"));
     fireEvent.click(screen.getByRole("tab", { name: /Trendline|TLB/ }));
     expect(screen.getByText("screen:Mt5Bots report")).toBeTruthy();
@@ -180,6 +185,7 @@ describe("Shell places and failures", () => {
 
   it("opens the underlyings and the charges calculator in India", async () => {
     await mount();
+    fireEvent.click(pill("Markets"));
     fireEvent.click(screen.getByRole("tab", { name: "Underlyings" }));
     expect(screen.getByText("screen:Underlyings")).toBeTruthy();
     fireEvent.click(pill("Tools"));

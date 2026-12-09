@@ -24,8 +24,8 @@ function memory(initial: Record<string, string> = {}) {
 }
 
 describe("menu", () => {
-  it("has the same eight pills in the same order for both markets", () => {
-    expect(MENU_ITEMS.map((m) => m.label)).toEqual(["Markets", "Chart", "Strategies", "Backtests", "Automation", "Activity", "Tools", "Settings"]);
+  it("has the same nine pills in the same order for both markets, Home first", () => {
+    expect(MENU_ITEMS.map((m) => m.label)).toEqual(["Home", "Markets", "Chart", "Strategies", "Backtests", "Automation", "Activity", "Tools", "Settings"]);
   });
 
   it.each<[MarketId, string, string[]]>([

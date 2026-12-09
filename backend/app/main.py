@@ -27,6 +27,7 @@ from app.api import (
     fno,
     fx,
     health,
+    home,
     indicators,
     instruments,
     live,
@@ -194,6 +195,7 @@ async def validation_handler(request: Request, exc: RequestValidationError) -> R
 
 
 app.include_router(health.router)
+app.include_router(home.router, prefix="/api/v1")
 app.include_router(ai.router, prefix="/api/v1")
 app.include_router(alerts.router, prefix="/api/v1")
 app.include_router(auth.router, prefix="/api/v1")

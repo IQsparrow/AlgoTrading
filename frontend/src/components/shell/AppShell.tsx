@@ -32,6 +32,7 @@ import { Watchlist } from "../Watchlist";
 import { Mt5ActivityScreen, type ActivityTab } from "../mt5/Mt5ActivityScreen";
 import { Mt5BotsScreen, type BotDraft } from "../mt5/Mt5BotsScreen";
 import { Mt5MarketsScreen } from "../mt5/Mt5MarketsScreen";
+import { HomeScreen } from "../HomeScreen";
 import { Tabs } from "../ui/Tabs";
 import { ApprovalBell } from "./ApprovalBell";
 import { BannerStack } from "./BannerStack";
@@ -253,6 +254,13 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
           sweepDraft={drafts.sweepDraft} onSweepDraftUsed={() => setDraft({ sweepDraft: null })}
           onCreateBot={(draft) => { setDraft({ botDraft: draft }); open("mt5-bots"); }} />
       );
+    }
+    if (menu === "home") {
+      return <HomeScreen market={market} onGo={(target) => {
+        if (target === "markets") go(resolvePlace(placeOf(market, "markets", market === "india" ? "watchlist" : "symbols"), role));
+        else if (target === "connections") go(placeOf(market, "settings", "connections", market === "india" ? "flattrade" : "mt5"));
+        else go(resolvePlace(placeOf(market, target), role));
+      }} />;
     }
     if (market === "india") {
       if (menu === "markets") return tab === "underlyings" ? <UnderlyingsScreen /> : tab === "watchlist" ? <Watchlist selectedId={selectedWatch ?? ""} onSelect={(instrument) => setSelectedWatch(instrument.id)} /> : <OptionChain onUseInStrategy={(right) => { setDraft({ optionHint: right }); go(resolvePlace(placeOf("india", "strategies"), role)); }} />;
