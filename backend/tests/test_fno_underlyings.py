@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api import fno as fno_api
 from app.core.errors import ValidationError
 from app.db.models import (
     FnoMasterImport,
@@ -649,8 +650,10 @@ def test_the_list_can_show_inactive_names_and_rejects_bad_filters(
 
 
 def test_the_underlying_detail_has_lot_expiries_step_and_spot(
-    client: TestClient, auth_headers, db: Session
+    client: TestClient, auth_headers, db: Session, monkeypatch: pytest.MonkeyPatch
 ):
+    # The detail lists only expiries from today on, so pin the route's clock to the files' day.
+    monkeypatch.setattr(fno_api, "now_utc", lambda: NOW)
     load_all(db)
     r = client.get("/api/v1/fno/underlyings/NIFTY", headers=auth_headers)
     assert r.status_code == 200, r.text
@@ -661,6 +664,10 @@ def test_the_underlying_detail_has_lot_expiries_step_and_spot(
     assert body["lot_sizes"][0] == {"expiry": "2026-12-29", "lot_size": 65}
     assert body["spot_instrument"]["instrument_token"] == "26000"
     assert body["spot_instrument"]["tradable"] is True
+    # A day later than an expiry, that expiry is no longer listed.
+    monkeypatch.setattr(fno_api, "now_utc", lambda: datetime(2026, 12, 9, 4, 0, tzinfo=UTC))
+    later = client.get("/api/v1/fno/underlyings/NIFTY", headers=auth_headers).json()
+    assert later["expiries"]["options"] == ["2026-12-29"]
     hdfc = client.get("/api/v1/fno/underlyings/hdfcbank", headers=auth_headers).json()
     assert [x["lot_size"] for x in hdfc["lot_sizes"]] == [750, 650] and hdfc[
         "spot_instrument"
