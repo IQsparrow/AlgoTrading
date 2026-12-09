@@ -202,6 +202,21 @@ describe("Shell places and failures", () => {
     expect(document.body.textContent).toMatch(/rates down/);
   });
 
+  it("shows each market only its own messages, and drops one once the read works again", async () => {
+    vi.mocked(system.getGlobalKillSwitch).mockRejectedValue(new Error("kill read failed"));
+    vi.mocked(mt5.listMt5Connections).mockRejectedValueOnce(new Error("bridge list failed"));
+    await mount();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/kill read failed/));
+    expect(document.body.textContent).not.toMatch(/MT5 connections/);
+    expect(screen.queryByRole("button", { name: /^Approvals/ })).toBeNull(); // the MT5 approvals bell is Forex's
+    fireEvent.click(screen.getByRole("button", { name: "Forex" }));
+    await waitFor(() => expect(document.body.textContent).toMatch(/Could not read the MT5 connections: bridge list failed/));
+    expect(document.body.textContent).not.toMatch(/kill read failed/); // India's kill switch is not Forex's
+    expect(screen.getByRole("button", { name: /^Approvals/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "India" }));
+    expect(document.body.textContent).not.toMatch(/MT5 connections/);
+  });
+
   it("shows the failure when the rates refresh after a change fails", async () => {
     await mount();
     fireEvent.click(pill("Settings"));

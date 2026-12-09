@@ -168,3 +168,14 @@ export function killSwitchConfirm(turningOn: boolean, market: MarketId = "india"
     ? "Turn the kill switch ON? New entries are blocked on every paper account until you turn it off. Exits still run."
     : "Turn the kill switch OFF? New entries are allowed again on every paper account.";
 }
+
+export type ShellErrorKey = "account" | "rates" | "kill" | "killAction" | "mt5";
+export type ShellErrors = Partial<Record<ShellErrorKey, string>>;
+/** Which market a shell message belongs to; null shows in both. India's kill switch and rates are India's; MT5 is Forex's. */
+const ERROR_MARKET: Record<ShellErrorKey, MarketId | null> = { account: null, rates: "india", kill: "india", killAction: "india", mt5: "forex" };
+const ERROR_ORDER: ShellErrorKey[] = ["account", "kill", "killAction", "rates", "mt5"];
+
+/** The shell's error line for one market: only its own messages and the shared ones. */
+export function errorsFor(errors: ShellErrors, market: MarketId): string {
+  return ERROR_ORDER.filter((key) => errors[key] !== undefined && (ERROR_MARKET[key] === null || ERROR_MARKET[key] === market)).map((key) => errors[key]).join(" ");
+}

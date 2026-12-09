@@ -4,8 +4,16 @@ export const AUTH_EXPIRED_EVENT = "auth:expired";
 export const LEGACY_TOKEN_KEY = "algo.token";
 const SESSION_CHANNEL = "algo.session.v1";
 
-/** The session lives in memory only: nothing secret is written to browser storage. */
+/**
+ * The access token lives in memory only: nothing secret is written to browser storage. It is renewed from
+ * the server's session cookie (httpOnly, sent only to the auth routes, unreadable by page scripts; D127),
+ * so a reload or a new tab stays signed in until the session ends.
+ */
 let memoryToken: string | null = null;
+const AUTH = "/api/v1/auth";
+/** Auth calls whose 401 means "wrong details" or "no session", never "renew and try again". */
+const NO_RENEW = [`${AUTH}/login`, `${AUTH}/refresh`, `${AUTH}/logout`, `${AUTH}/password`];
+let renewing: Promise<boolean> | null = null;
 
 export function removeLegacyToken(): void {
   try {
@@ -42,6 +50,28 @@ export function setToken(token: string): void {
 export function clearToken(): void {
   memoryToken = null;
   removeLegacyToken();
+}
+
+/** A new access token from the session cookie. Calls made at the same time share one renewal. */
+export function renewSession(): Promise<boolean> {
+  if (renewing !== null) return renewing;
+  renewing = fetch(`${AUTH}/refresh`, { method: "POST", headers: { Accept: "application/json" }, credentials: "same-origin" })
+    .then(async (res) => {
+      if (!res.ok) return false;
+      const body = (await res.json().catch(() => null)) as { access_token?: unknown } | null;
+      if (typeof body?.access_token !== "string") return false;
+      setToken(body.access_token);
+      return true;
+    })
+    .catch(() => false)
+    .finally(() => { renewing = null; });
+  return renewing;
+}
+
+/** Signs this browser out: the server removes the session cookie, the page forgets its token. */
+export async function endSession(): Promise<void> {
+  clearToken();
+  await fetch(`${AUTH}/logout`, { method: "POST", credentials: "same-origin" }).catch(() => undefined);
 }
 
 type SessionMessage = { type: "request" } | { type: "offer"; token: string };
@@ -91,8 +121,8 @@ interface ErrorBody {
   error?: { code?: string; message?: string; details?: unknown };
 }
 
-/** JSON request helper. Sends the bearer token; errors are thrown as ApiError. */
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** JSON request helper. Sends the bearer token; errors are thrown as ApiError. An expired token is renewed once. */
+export async function apiRequest<T>(path: string, init: RequestInit = {}, renewed = false): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (init.body !== undefined) {
@@ -110,6 +140,10 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   }
 
   const body = payload as ErrorBody | null;
+  if (res.status === 401 && token && !renewed && !NO_RENEW.includes(path.split("?")[0])) {
+    // Another call may have renewed it meanwhile; otherwise ask the session cookie for a new one.
+    if (getToken() !== token || await renewSession()) return apiRequest<T>(path, init, true);
+  }
   if (res.status === 401 && token) {
     clearToken();
     window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));

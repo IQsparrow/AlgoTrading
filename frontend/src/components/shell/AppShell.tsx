@@ -14,7 +14,7 @@ import {
   DEFAULT_PLACE, legacyStoredPlace, loadMarket, parsePlaceHash, placeForView, placeHash, placeOf, redirectPlace, resolvePlace, saveMarket, tabsFor,
   type MarketId, type MenuId, type Place, type ViewId,
 } from "../../lib/nav";
-import { killSwitchConfirm, selectBanners, type Banner, type BridgeState } from "../../lib/shell";
+import { errorsFor, killSwitchConfirm, selectBanners, type Banner, type BridgeState, type ShellErrorKey, type ShellErrors } from "../../lib/shell";
 import { BacktestsScreen } from "../BacktestsScreen";
 import { DailySummary } from "../DailySummary";
 import { FxBacktestScreen } from "../fx/FxBacktestScreen";
@@ -90,8 +90,15 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   const [statusFailed, setStatusFailed] = useState(false);
   const [killOn, setKillOn] = useState<boolean | null>(null);
   const [killBusy, setKillBusy] = useState(false);
-  const [actionError, setActionError] = useState("");
-  const addError = useCallback((text: string) => setActionError((current) => (current.includes(text) ? current : current === "" ? text : `${current} ${text}`)), []);
+  // Each shell message belongs to one market (or both) and clears itself once the same read works again.
+  const [errors, setErrors] = useState<ShellErrors>({});
+  const setError = useCallback((key: ShellErrorKey, text: string) => setErrors((current) => (current[key] === text ? current : { ...current, [key]: text })), []);
+  const clearError = useCallback((key: ShellErrorKey) => setErrors((current) => {
+    if (current[key] === undefined) return current;
+    const next = { ...current };
+    delete next[key];
+    return next;
+  }), []);
   const [rates, setRates] = useState<RatesMeta | null>(null);
   const [ratesDismissed, setRatesDismissed] = useState(() => window.sessionStorage.getItem(RATES_DISMISSED_KEY) === "1");
   const [drafts, setDrafts] = useState<Drafts>({ backtestTarget: null, optionHint: null, sweepDraft: null, botDraft: null });
@@ -166,9 +173,9 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   const open = useCallback((view: ViewId) => go(placeForView(view, market, role)), [go, market, role]);
 
   useEffect(() => {
-    getMe().then(setUser).catch((err: unknown) => { setUser(null); addError(`Could not read your account: ${errorText(err)}`); });
-    getRates().then(setRates).catch((err: unknown) => { setRates(null); addError(`Could not read the rates status: ${errorText(err)}`); });
-  }, [addError]);
+    getMe().then((me) => { setUser(me); clearError("account"); }).catch((err: unknown) => { setUser(null); setError("account", `Could not read your account: ${errorText(err)}`); });
+    getRates().then((next) => { setRates(next); clearError("rates"); }).catch((err: unknown) => { setRates(null); setError("rates", `Could not read the rates status: ${errorText(err)}`); });
+  }, [setError, clearError]);
 
   useEffect(() => {
     let active = true;
@@ -177,13 +184,13 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
         .then((next) => { if (active) { setStatus(next); setStatusFailed(false); } })
         .catch(() => { if (active) { setStatus(null); setStatusFailed(true); } });
       getGlobalKillSwitch()
-        .then((next) => active && setKillOn(next.enabled))
-        .catch((err: unknown) => active && setActionError(`Could not read the kill switch: ${errorText(err)}`));
+        .then((next) => { if (active) { setKillOn(next.enabled); clearError("kill"); } })
+        .catch((err: unknown) => { if (active) setError("kill", `Could not read the kill switch: ${errorText(err)}`); });
     };
     load();
     const timer = window.setInterval(load, STATUS_POLL_MS);
     return () => { active = false; window.clearInterval(timer); };
-  }, []);
+  }, [setError, clearError]);
 
   const refreshExchange = useCallback(() => {
     getMarketStatus()
@@ -198,9 +205,9 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
 
   const refreshConnections = useCallback(() => {
     listMt5Connections()
-      .then((next) => setConnections(next.items))
-      .catch((err: unknown) => setActionError(`Could not read the MT5 connections: ${errorText(err)}`));
-  }, []);
+      .then((next) => { setConnections(next.items); clearError("mt5"); })
+      .catch((err: unknown) => setError("mt5", `Could not read the MT5 connections: ${errorText(err)}`));
+  }, [setError, clearError]);
   useEffect(() => {
     if (market !== "forex" || user === null) return;
     refreshConnections();
@@ -217,11 +224,11 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   async function onToggleKillSwitch() {
     if (killOn === null || !window.confirm(killSwitchConfirm(!killOn))) return;
     setKillBusy(true);
-    setActionError("");
+    clearError("killAction");
     try {
       setKillOn((await setGlobalKillSwitch(!killOn)).enabled);
     } catch (err) {
-      setActionError(errorText(err));
+      setError("killAction", errorText(err));
     } finally {
       setKillBusy(false);
     }
@@ -235,6 +242,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   }
 
   const forex = market === "forex";
+  const shellError = errorsFor(errors, market);
   const banners = selectBanners({
     market, killSwitchOn: forex ? connection?.kill_switch === true : killOn === true, status, bridge: forex ? bridgeOf(connections, connection) : null, rates, ratesDismissed,
   });
@@ -244,7 +252,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   function screen() {
     const { menu, tab } = shown;
     if (menu === "settings") {
-      return <SettingsScreen place={shown} market={market} role={role} user={user} onPlace={go} onOpen={open} onRatesChanged={() => getRates().then(setRates).catch((err: unknown) => { setRates(null); addError(`Could not read the rates status: ${errorText(err)}`); })} onCalendarSaved={refreshExchange} />;
+      return <SettingsScreen place={shown} market={market} role={role} user={user} onPlace={go} onOpen={open} onRatesChanged={() => getRates().then((next) => { setRates(next); clearError("rates"); }).catch((err: unknown) => { setRates(null); setError("rates", `Could not read the rates status: ${errorText(err)}`); })} onCalendarSaved={refreshExchange} />;
     }
     if (menu === "strategies") {
       return (
@@ -289,10 +297,10 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
         connection={connection} connectionsLoaded={connections !== null}
         killSwitchOn={forex ? connection?.kill_switch === true : killOn} killSwitchBusy={killBusy}
         onToggleKillSwitch={() => void onToggleKillSwitch()} onConnectionChanged={refreshConnections}
-        bell={<ApprovalBell enabled={user !== null} />} onOpen={open} onSignOut={onSignOut}
+        bell={forex ? <ApprovalBell enabled={user !== null} /> : null} onOpen={open} onSignOut={onSignOut}
       />
       <BannerStack banners={banners} onOpen={open} onDismiss={onDismissBanner} />
-      {actionError !== "" && <p className="shell-error" role="alert">{actionError}</p>}
+      {shellError !== "" && <p className="shell-error" role="alert">{shellError}</p>}
       <main className="shell-content">
         {tabs.length > 1 && (
           <Tabs label="Sections" items={tabs.map((t) => ({ id: t.id, label: t.label }))} value={shown.tab} onChange={(id) => go(resolvePlace(placeOf(market, shown.menu, id), role))} />

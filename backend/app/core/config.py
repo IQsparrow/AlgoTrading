@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     access_token_ttl_minutes: int = 60
+    # How long a browser stays signed in without use. The renewal lives in an httpOnly cookie that
+    # only the auth routes receive; each use renews it, a password change ends it everywhere.
+    session_ttl_days: int = 7
     # Encrypts saved broker credentials (D91). Empty in development derives a key from JWT_SECRET.
     credentials_key: SecretStr = SecretStr("")
 

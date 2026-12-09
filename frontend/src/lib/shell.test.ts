@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LiveStatus } from "../api/connections";
 import type { RatesMeta } from "../api/rates";
 import {
+  errorsFor,
   feedPill,
   formatClock,
   killSwitchConfirm,
@@ -159,5 +160,14 @@ describe("killSwitchConfirm", () => {
   it("says what will happen", () => {
     expect(killSwitchConfirm(true)).toContain("blocked on every paper account");
     expect(killSwitchConfirm(false)).toContain("allowed again");
+  });
+});
+
+describe("errorsFor", () => {
+  it("keeps each market's messages to that market and shows shared ones in both", () => {
+    const errors = { account: "A.", kill: "K.", mt5: "M.", rates: "R." };
+    expect(errorsFor(errors, "india")).toBe("A. K. R.");
+    expect(errorsFor(errors, "forex")).toBe("A. M.");
+    expect(errorsFor({}, "forex")).toBe("");
   });
 });

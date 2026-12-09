@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { AUTH_EXPIRED_EVENT, clearToken, getToken, restoreSession, serveSession } from "./api/client";
+import { AUTH_EXPIRED_EVENT, endSession, getToken, renewSession, restoreSession, serveSession } from "./api/client";
 import { SignInPage } from "./components/SignInPage";
 import { AppShell } from "./components/shell/AppShell";
 import { SESSION_ENDED_NOTICE } from "./lib/signin";
@@ -9,7 +9,7 @@ const UiPreview = lazy(() => import("./components/ui/UiPreview"));
 export default function App() {
   const [preview, setPreview] = useState(() => window.location.hash === "#/ui-preview");
   const [authed, setAuthed] = useState<boolean>(() => getToken() !== null);
-  // A tab opened from another one (a chart in a new tab) asks the open tabs for the session before showing the sign in page.
+  // Before the sign in page: ask the open tabs for the session (a chart in a new tab), then the session cookie (a reload).
   const [restoring, setRestoring] = useState<boolean>(() => getToken() === null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -24,7 +24,7 @@ export default function App() {
   useEffect(() => {
     if (!restoring) return;
     let active = true;
-    void restoreSession().then((ok) => {
+    void restoreSession().then((ok) => ok || renewSession()).then((ok) => {
       if (!active) return;
       setAuthed(ok);
       setRestoring(false);
@@ -44,7 +44,7 @@ export default function App() {
   }, []);
 
   function logout() {
-    clearToken();
+    void endSession();
     setNotice(null);
     setAuthed(false);
   }
@@ -53,7 +53,7 @@ export default function App() {
     return <Suspense fallback={<p role="status">Loading preview...</p>}><UiPreview /></Suspense>;
   }
   if (restoring) {
-    return <p className="ui-field-hint" role="status">Checking for a signed-in tab...</p>;
+    return <p className="ui-field-hint" role="status">Checking your sign-in...</p>;
   }
   if (authed) {
     return <AppShell onSignOut={logout} />;
