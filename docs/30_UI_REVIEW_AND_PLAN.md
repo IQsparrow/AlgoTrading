@@ -325,7 +325,8 @@ order-path change is part of this task.
 
 Shared Settings addresses retain the current market; an explicitly Forex legacy screen
 switches it. The market preference is per user. Credentials and session tokens are memory-only,
-not browser-storage preferences; a reload without another signed-in tab requires owner sign-in.
+not browser-storage preferences. (Since D127 a reload stays signed in: the short access token is
+still memory-only and is renewed from an httpOnly session cookie that page scripts cannot read.)
 
 ### Screenshot-free browser walk
 

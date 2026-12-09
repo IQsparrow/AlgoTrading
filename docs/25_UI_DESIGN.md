@@ -160,7 +160,7 @@ Every data view has four states: loading (skeleton rows), empty (EmptyState), er
 - **Right** (a centred column, max 380 px): "Sign in" title, one helper line, the error banner (only after a failed attempt), Email, Password with a Show/Hide button, and the primary white pill button "Sign in" (busy state "Signing in…", disabled while busy).
 - Under the form: "Forgot your password? Ask the server owner to reset it." and "New here? Accounts are created by the server owner." There is no sign-up and no reset link, because neither exists.
 - **Rules**: never prefill the email or password (remove the default `owner@local`); `autocomplete="username"` and `"current-password"`; Enter submits; focus starts on Email; a failed sign-in keeps the email, clears the password, focuses Password and shows "Could not sign in. Check the email and password." (do not say which one was wrong); a network failure shows "The server cannot be reached." with Retry; inputs are 44 px high. Credentials and session tokens must not be written to browser storage; keep the signed-in token in memory.
-- After sign-in, open the last view (or Chart). If the session expires, return here with the notice "Your session ended. Sign in again."
+- After sign-in, open the last view (or Chart). A reload or a new tab stays signed in; the page renews its short token quietly (D127). Only when the session itself ends (7 days unused, a password change, Sign out) return here with the notice "Your session ended. Sign in again."
 
 ### 6.1 Chart (Trade)
 - **Layout**: watchlist rail 280 px (left, collapsible) · chart area (fills) · right rail 320 px (collapsible) with tabs **Positions** / **Signals** / **Notes**.
