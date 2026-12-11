@@ -9,10 +9,9 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from app.core.money import price as price_quant
 from app.core.time import to_ist
 from app.data.types import RawBar
 from app.fno.expiry import monthly_expiries, weekly_expiries
@@ -101,25 +100,6 @@ def scale_bar(bar: RawBar, expiry: date, tick: Decimal = TICK) -> RawBar:
     )
 
 
-def scale_ohlc(
-    ts: datetime,
-    open_: Decimal,
-    high: Decimal,
-    low: Decimal,
-    close: Decimal,
-    volume: Decimal,
-    expiry: date,
-    tick: Decimal = TICK,
-) -> tuple[Decimal, Decimal, Decimal, Decimal]:
-    factor = basis_factor(to_ist(ts).date(), expiry)
-    return (
-        _tick(open_ * factor, tick),
-        _tick(high * factor, tick),
-        _tick(low * factor, tick),
-        _tick(close * factor, tick),
-    )
-
-
 def snapshot_digest(specs: list[ContractSpec]) -> str:
     payload = [
         {
@@ -147,8 +127,3 @@ def all_synthetic_contracts(as_of: date) -> list[ContractSpec]:
     for underlying in SAMPLE_KEYS:
         out.extend(contracts_between(underlying, start, end, series="both"))
     return out
-
-
-def label_price(value: Decimal) -> Decimal:
-    """Quantize a generated price the same way the API does, without using float."""
-    return price_quant(value)

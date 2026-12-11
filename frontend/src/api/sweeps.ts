@@ -110,6 +110,3 @@ export const getSweepLimits = (): Promise<SweepLimits> => apiRequest(`${BASE}/li
 export const createSweep = (body: SweepRequest): Promise<Sweep> =>
   apiRequest(BASE, { method: "POST", body: JSON.stringify(body) });
 
-export const listSweeps = (): Promise<SweepSummary[]> => apiRequest(BASE);
-
-export const getSweep = (id: string): Promise<Sweep> => apiRequest(`${BASE}/${encodeURIComponent(id)}`);

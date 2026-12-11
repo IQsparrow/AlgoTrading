@@ -120,19 +120,10 @@ export function isMenuId(value: unknown): value is MenuId {
   return MENU_ITEMS.some((item) => item.id === value);
 }
 
-export function menuLabel(menu: MenuId): string {
-  return MENU_ITEMS.find((item) => item.id === menu)?.label ?? "";
-}
-
 /** Tabs a menu item shows: Settings sections for Settings, otherwise the market's own tabs. */
 export function tabsFor(market: MarketId, menu: MenuId, role: string | null): TabSpec[] {
   const list = menu === "settings" ? SETTINGS_SECTIONS : TABS[`${market}.${menu}`] ?? [];
   return list.filter((tab) => tab.ownerOnly !== true || role === "owner");
-}
-
-/** Every pill is for everyone; owner-only parts are tabs and sections inside, never pills. */
-export function menuItems(): readonly { id: MenuId; label: string }[] {
-  return MENU_ITEMS;
 }
 
 /** A place with every missing or no-longer-allowed part replaced by its default. */

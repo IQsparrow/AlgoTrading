@@ -1,44 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { Bar } from "./candles";
 import {
-  changePercent,
   formatAsOf,
   formatChange,
   instrumentsUrl,
-  legendAt,
   sourceLabel,
   timeframeLabel,
 } from "./market";
-
-function bar(time: number, close: number, volume = 10): Bar {
-  return {
-    time: time as Bar["time"],
-    open: close - 1,
-    high: close + 1,
-    low: close - 2,
-    close,
-    volume,
-  };
-}
 
 describe("timeframeLabel", () => {
   it("shows 60m as 1H and 1d as 1D", () => {
     expect(timeframeLabel("60m")).toBe("1H");
     expect(timeframeLabel("1d")).toBe("1D");
     expect(timeframeLabel("5m")).toBe("5m");
-  });
-});
-
-describe("changePercent", () => {
-  it("computes percent versus the previous close", () => {
-    expect(changePercent(110, 100)).toBeCloseTo(10);
-    expect(changePercent(90, 100)).toBeCloseTo(-10);
-  });
-
-  it("returns null without a usable reference", () => {
-    expect(changePercent(110, null)).toBeNull();
-    expect(changePercent(110, undefined)).toBeNull();
-    expect(changePercent(110, 0)).toBeNull();
   });
 });
 
@@ -76,24 +49,3 @@ describe("formatAsOf", () => {
   });
 });
 
-describe("legendAt", () => {
-  const bars = [bar(100, 100), bar(200, 110), bar(300, 99)];
-
-  it("defaults to the last bar", () => {
-    const legend = legendAt(bars, null);
-    expect(legend?.time).toBe(300);
-    expect(legend?.changePct).toBeCloseTo(-10);
-  });
-
-  it("uses the bar at the given time and its previous close", () => {
-    const legend = legendAt(bars, 200);
-    expect(legend?.close).toBe(110);
-    expect(legend?.changePct).toBeCloseTo(10);
-  });
-
-  it("has no change for the first bar and no legend for unknown times", () => {
-    expect(legendAt(bars, 100)?.changePct).toBeNull();
-    expect(legendAt(bars, 999)).toBeNull();
-    expect(legendAt([], null)).toBeNull();
-  });
-});

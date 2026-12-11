@@ -9,7 +9,7 @@ import { BacktestsScreen } from "./BacktestsScreen";
 
 vi.mock("../api/client", () => ({ apiRequest: vi.fn(), errorMessage: (e: Error) => e.message }));
 vi.mock("../api/strategies", () => ({ listStrategies: vi.fn(), listVersions: vi.fn() }));
-vi.mock("../api/sweeps", () => ({ createSweep: vi.fn(), getSweepLimits: vi.fn().mockResolvedValue({ max_parameters: 3, max_values: 10, max_combinations: 100, rank_by: [] }), listSweeps: vi.fn(), getSweep: vi.fn() }));
+vi.mock("../api/sweeps", () => ({ createSweep: vi.fn(), getSweepLimits: vi.fn().mockResolvedValue({ max_parameters: 3, max_values: 10, max_combinations: 100, rank_by: [] }) }));
 vi.mock("../api/backtests", () => ({ createBacktest: vi.fn(), getBacktestReport: vi.fn(), getBacktestTrades: vi.fn() }));
 vi.mock("lightweight-charts", () => ({
   createChart: () => ({

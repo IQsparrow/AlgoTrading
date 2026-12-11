@@ -105,7 +105,3 @@ def fno_cost_model(segment: Segment) -> FnOCostModel:
         gst_rate=rate("gst"),
         rate_set=rate_set_tag(),
     )
-
-
-IN_FNO_V1_FUT = fno_cost_model("FUT")
-IN_FNO_V1_OPT = fno_cost_model("OPT")

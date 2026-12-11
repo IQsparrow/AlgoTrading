@@ -13,7 +13,7 @@ vi.mock("../api/client", async (orig) => ({ ...(await orig<typeof import("../api
 vi.mock("../api/fx", () => ({ listFxPairs: vi.fn() }));
 vi.mock("../api/strategies", () => ({ listStrategies: vi.fn(), listVersions: vi.fn() }));
 vi.mock("../api/backtests", () => ({ createBacktest: vi.fn(), getBacktestReport: vi.fn(), getBacktestTrades: vi.fn() }));
-vi.mock("../api/sweeps", () => ({ createSweep: vi.fn(), getSweepLimits: vi.fn(), listSweeps: vi.fn(), getSweep: vi.fn() }));
+vi.mock("../api/sweeps", () => ({ createSweep: vi.fn(), getSweepLimits: vi.fn() }));
 vi.mock("lightweight-charts", () => ({ createChart: () => ({ addLineSeries: () => ({ setData: vi.fn() }), timeScale: () => ({ fitContent: vi.fn() }), applyOptions: vi.fn(), remove: vi.fn() }) }));
 
 const dsl = {

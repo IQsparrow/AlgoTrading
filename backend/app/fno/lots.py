@@ -58,9 +58,3 @@ def qty_from_lots(lots: int, lot_size: int) -> int:
     if lots <= 0 or lot_size <= 0:
         return 0
     return lots * lot_size
-
-
-def lots_from_qty(qty: int, lot_size: int) -> int:
-    if qty <= 0 or lot_size <= 0:
-        return 0
-    return qty // lot_size

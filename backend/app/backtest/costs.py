@@ -106,8 +106,6 @@ IN_EQUITY_INTRADAY_V1 = CostModel(
     gst_rate=Decimal("0.18"),  # 18%
 )
 
-DEFAULT_COST_MODEL = IN_EQUITY_INTRADAY_V1
-
 
 def equity_cost_model(model_id: str) -> CostModel | None:
     """The equity model with the rates in force now (D97), or None for an unknown id."""

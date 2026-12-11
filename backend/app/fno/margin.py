@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from app.core.money import money
-from app.fno.rates import FNO_RATES, RATES_CAVEAT, RATES_STATUS, margin_pct
+from app.fno.rates import FNO_RATES, RATES_CAVEAT, RATES_STATUS
 
 ZERO = Decimal("0")
 
@@ -73,11 +73,6 @@ def margin_model_from_config() -> MarginModel:
         default_pct=Decimal(str(table["DEFAULT"])),
         pct_by_underlying={k: Decimal(str(v)) for k, v in table.items() if k != "DEFAULT"},
     )
-
-
-def placeholder_margin(notional: Decimal, underlying: str) -> Decimal:
-    """Margin from the placeholder schedule. Prefer an explicit MarginModel in tests."""
-    return money(abs(notional) * margin_pct(underlying))
 
 
 def order_margin(

@@ -1,4 +1,4 @@
-import type { SweepParameterInput, SweepRow, SweepValue } from "../api/sweeps";
+import type { SweepRow, SweepValue } from "../api/sweeps";
 import type { PremiumSource, StrategyDsl } from "../api/types";
 import { setIn, type Path } from "./strategyForm";
 
@@ -184,10 +184,6 @@ export function holdsOutOfSample(row: SweepRow): boolean {
 /** Synthetic unless the data says otherwise; an empty source counts as synthetic. */
 export function sweepIsSynthetic(source: string): boolean {
   return source === "" || source === "synthetic" || source === "fx_synthetic";
-}
-
-export function sweepRequestParameters(rows: { path: string; values: SweepValue[] }[]): SweepParameterInput[] {
-  return rows.map((r) => ({ path: r.path, values: r.values }));
 }
 
 /** The chosen row's values written into a copy of the rule document, as an unsaved draft. */

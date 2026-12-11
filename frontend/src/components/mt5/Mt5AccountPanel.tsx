@@ -11,10 +11,8 @@ import { DataTable, type TableColumn } from "../ui/DataTable";
 import { Tabs } from "../ui/Tabs";
 import { OrderStatusLine } from "./Mt5OrdersLog";
 import { Mt5ActionForm, type Action } from "./Mt5AccountActions";
-import { LIVE_POLL_MS, useMt5Live, type Live, type OrdersLog } from "./useMt5Orders";
+import { useMt5Live, type Live, type OrdersLog } from "./useMt5Orders";
 
-/** How often open positions and pending orders are read while the panel is on screen. */
-export const ACCOUNT_POLL_MS = LIVE_POLL_MS;
 const DEAL_PAGE = 50;
 
 type Tab = "positions" | "orders" | "history";

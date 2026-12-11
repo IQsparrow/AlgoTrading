@@ -1,5 +1,5 @@
 import type { Timeframe } from "../api/types";
-import { formatIst, type Bar } from "./candles";
+import { formatIst } from "./candles";
 
 /** Display label for a timeframe value (60m is shown as 1H, 1d as 1D). */
 export function timeframeLabel(tf: Timeframe): string {
@@ -10,14 +10,6 @@ export function timeframeLabel(tf: Timeframe): string {
     return "1D";
   }
   return tf;
-}
-
-/** Percent change of `close` versus `previousClose`. Null when there is no usable reference. */
-export function changePercent(close: number, previousClose: number | null | undefined): number | null {
-  if (previousClose === null || previousClose === undefined || previousClose === 0) {
-    return null;
-  }
-  return ((close - previousClose) / previousClose) * 100;
 }
 
 export function formatChange(pct: number | null): string {
@@ -72,34 +64,3 @@ export function formatAsOf(iso: string): string {
   return formatIst(Math.floor(ms / 1000), true);
 }
 
-export interface Legend {
-  time: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
-  changePct: number | null;
-}
-
-/** OHLCV summary for the bar at `time` (or the last bar when `time` is null). Change is versus the previous bar's close. */
-export function legendAt(bars: Bar[], time: number | null): Legend | null {
-  if (bars.length === 0) {
-    return null;
-  }
-  const index = time === null ? bars.length - 1 : bars.findIndex((b) => b.time === time);
-  if (index < 0) {
-    return null;
-  }
-  const bar = bars[index];
-  const previousClose = index > 0 ? bars[index - 1].close : null;
-  return {
-    time: bar.time,
-    open: bar.open,
-    high: bar.high,
-    low: bar.low,
-    close: bar.close,
-    volume: bar.volume,
-    changePct: changePercent(bar.close, previousClose),
-  };
-}

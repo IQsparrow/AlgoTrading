@@ -14,8 +14,6 @@ export function isMt5Timeframe(value: unknown): value is Mt5Timeframe {
 
 /** About this many bars are asked for when a chart first needs history. */
 export const TARGET_BARS = 1500;
-/** The server refuses a history request over this many bars (docs/29 section 10.3). */
-export const MAX_REQUEST_BARS = 200_000;
 
 /** Seconds of history that make about TARGET_BARS bars. */
 export function defaultSpanSeconds(tf: Mt5Timeframe): number {

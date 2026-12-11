@@ -76,7 +76,3 @@ class LiveStack:
     ping: Callable[[], CheckResult]  # one read-only call proving the session works
     diagnostics: Callable[[str, str, datetime], dict[str, Any]]  # raw read-only sample
     client: Any = None  # the broker's own client, for that broker's tests only
-
-
-class LiveBuilder(Protocol):
-    def build_live(self, context: LiveContext) -> LiveStack: ...

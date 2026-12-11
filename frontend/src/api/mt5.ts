@@ -406,9 +406,6 @@ export const closeAllMt5 = (id: string): Promise<{ items: Mt5OrderRecord[] }> =>
 export const listMt5OrdersLog = (id: string, q: Mt5OrdersLogQuery = {}): Promise<{ items: Mt5OrderRecord[]; total: number }> =>
   apiRequest(`${conn(id)}/orders-log${query({ ...q })}`);
 
-export const getMt5OrderRecord = (id: string, orderId: string): Promise<Mt5OrderRecord> =>
-  apiRequest(`${conn(id)}/orders/${encodeURIComponent(orderId)}`);
-
 export const getMt5Risk = (id: string): Promise<Mt5Risk> => apiRequest(`${conn(id)}/risk`);
 
 export const putMt5Risk = (id: string, change: Mt5RiskChange): Promise<Mt5Risk> =>

@@ -132,7 +132,3 @@ def market_levels(
         reach = model.risk_reward * distance
         target = ref + reach if buy else ref - reach
     return stop, _round(target, tick, rounding), distance
-
-
-def limit_distance(limit: Limit) -> Decimal:
-    return abs(limit.price - limit.stop)
