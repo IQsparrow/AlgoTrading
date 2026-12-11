@@ -7,11 +7,11 @@ Only the docs-keeper (or the tool finishing a task) edits this file. History of 
 
 | ID | Task | Agent | Status | Commit / note |
 |---|---|---|---|---|
-| LP-01 | Real login through Connect Flattrade; note redirect parameter and message | Owner | Todo | Key approved, values in `.env` |
+| LP-01 | Real login through Connect Flattrade; note redirect parameter and message | Owner | Review | I-2E: owner login confirmed on 10 and 11 Dec; Connections says connected for today, expires next day 05:00 IST. Redirect parameter deliberately not inspected; docs/20 section 15 |
 | I-1 | All F&O underlyings and all indices from the broker's public contract files (D119): real layout, daily refresh and "refresh now", `fno_underlyings` table (migration `0024`), underlying routes, one picker, import card | data-dev | Review | Walked on the real files: 228 underlyings, 146 indices; `docs/19` section 6 |
-| I-2 | F&O review fixes, live data feed, live quotes and option chains, history paging, daily login reminder | data-dev | In progress | Backend switches default off: `LIVE_FEED_ENABLED=false`, `LOGIN_REMINDER_ENABLED=false`. Live session walk blocked until the owner adds/logs in to Flattrade; the page is open on the Connections screen |
+| I-2 | F&O review fixes, live data feed, live quotes and option chains, history paging, daily login reminder | data-dev | In progress | I-2E read-only walk PARTIAL: login works, feed IDLE/stale, quote/history/diagnostics broker calls fail 502; live chain fails 422. One backend restart verified; reminder delivery unverified. Faults for I-2F, docs/20 section 15; no code changed |
 | LP-02 | Download NFO scrip master; run `inspect_fno_file`; report layout | data-dev | Done | Files are public links on the Pi docs page; layout fixed (`docs/20` section 2.5). `FLATTRADE_SCRIP_MASTER_URL_NFO` is no longer needed by the daily job |
-| LP-03 | Diagnostics call: body encoding, timestamp time zone, history depth | Owner | Todo | docs/20 §7 step 3 |
+| LP-03 | Diagnostics call: body encoding, timestamp time zone, history depth | Owner | Review | I-2E BLOCKED: Diagnostics button 422 Field required; parameterized call 502 jData is not valid json object on both days. No broker timezone/depth confirmed; cached NIFTY history has synthetic provenance. I-2F, docs/20 section 15 |
 | LP-04 | Fix `layouts.py` and `app/live/clock.py` from LP-02/LP-03 results; tests | data-dev | Doing | `layouts.py` (file part) done in I-1; `app/live/clock.py` still waits for LP-03 |
 | LP-05 | First market-hours run: NIFTY future + NIFTY ATM CE, 30 min | Owner + qa-reviewer | Todo | Blocked by LP-04 |
 | LP-00 | Enter the NSE holiday list (System → market calendar, or `PUT /market/holidays`) from the exchange's published list | Owner | Todo | Until then every weekday counts as a trading day (D102) |

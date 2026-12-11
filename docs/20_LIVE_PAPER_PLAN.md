@@ -406,3 +406,109 @@ instrument sources and are never mixed.
 subscription cap, quote-call limit, exchange feed fields, 5-minute bars and historical depth remain
 unmeasured; the market was closed (NSE status showed closed for the weekend). No browser walk,
 real login or live quote call was performed.
+
+## 15. I-2 Part E - owner's real-session read-only walk (10-11 Dec 2026)
+
+**Result: PARTIAL.** Login is observed; working live market data is not. Evidence was collected
+against code commit `0d2b29e`. The owner logged in on both days. No code, connection setting,
+order, deployment or calendar was changed. No order was placed, modified or cancelled.
+No `.env` value, session token or query string was inspected. API helpers used the owner's
+existing signed-in browser session without extracting its token.
+
+The first observation was during market hours on 10 Dec; after waiting for owner input, the
+screen showed 16:23 IST and NSE closed. The owner approved proceeding with live checks blocked
+and one backend restart at the end. On 11 Dec the owner logged in again and requested another
+check: NSE was open at 11:50 IST, but the same failures remained. No second restart was performed.
+
+### Measured results and limits (one table)
+
+These are observations, not provider guarantees. A failed request does not establish zero
+available history or a subscription limit. All dates/times below are IST unless marked UTC.
+
+| Check | Measurement | Result / boundary |
+|---|---|---|
+| Session, 10 Dec | Issued 11:09:26.368954 (05:39:26.368954 UTC); expires 11 Dec 05:00 (10 Dec 23:30 UTC) | Connections: "Flattrade connected for today", connected until next day 05:00 |
+| Initial status, 10 Dec | At 11:29:08.103: 0 subscriptions, no last message, tick age null; runner lock false, watching/subscribed 0, last run null | Feed IDLE/stale; connected is not a working feed |
+| Session, 11 Dec | Issued 11:49:32.700882 (06:19:32.700882 UTC); checked 11:50:27.535; expires 12 Dec 05:00 (11 Dec 23:30 UTC) | Connected again; feed IDLE/stale, 0 subscriptions, no last message/age; runner inactive |
+| Reported stale/quote thresholds | Feed 10 s; option maximum age 60 s; future maximum age 15 s | Status values, not measured broker limits |
+| NIFTY 50 quote | 10 Dec: 970 ms; 11 Dec: 426 ms | Both 502 BROKER_REQUEST_FAILED; no LTP, feed timestamp or tick age obtained |
+| BANKNIFTY quote | 10 Dec: 424 ms; 11 Dec: 390 ms | Both 502, same broker error |
+| Nearest real NIFTY future quote | Expiry 29 Dec 2026; 10 Dec: 254 ms; 11 Dec: 365 ms | Both 502, same broker error; not a synthetic future |
+| ATM CE | ATM selection requires a usable spot price; none obtained | Not verified; did not guess an ATM strike or subscribe arbitrary options |
+| Subscription count after the 3 quote attempts, 10 Dec | 3 local feed subscriptions; state still IDLE, last message age null; runner watching/subscribed 0 | 0 demonstrated streaming symbols; broker cap and configured effective cap not measured; no cap stress test |
+| Watchlist screen, 10 Dec | Existing saved list: 2 entries (BANKNIFTY, FINNIFTY); 0 quote-labelled elements and 0 tables | Instrument picker, no visible LTP/bid/ask/tick-age fields; list left unchanged |
+| NIFTY nearest weekly chain | 15 Dec 2026 selected; 18 listed option expiries; width control 10 strikes each side; underlying metadata step 50, future lot 65 | Live mode 422: "no live index data yet for this underlying"; 11 Dec API retry 351 ms |
+| Chain output | No chain rows rendered | Actual strike span, futures price, PCR, max pain and empty-leg count not verified; do not report them as zero |
+| Diagnostics button, 10 Dec | Click Settings > Connections > Flattrade > Diagnostics: HTTP 422 | "Field required"; required instrument parameter is not supplied by the button |
+| Parameterized diagnostics | Real current-month future on NFO; 10 Dec 818 ms; 11 Dec 298 ms | Both 502 at GetQuotes, before timestamp/series evidence; working body encoding not confirmed |
+| Broker history, real NIFTY future, 10 Dec | Intraday request 1 Dec 09:15 to 10 Dec 15:30; daily request 10 Dec 2025 09:15 to 10 Dec 2026 15:30; limit 10,000 | 1m 531 ms, 5m 409 ms, 15m 243 ms, 1h 140 ms, 1d 245 ms: all 502; no depth established |
+| Broker 1h repeat, 10 Dec | Same range twice: 140 ms then 147 ms | Both errored; duplicate-bar behaviour not verified |
+| Broker history, real NIFTY future, 11 Dec | Intraday request 1 Dec 09:15 to 11 Dec 11:45; daily request 11 Dec 2025 09:15 to 11 Dec 2026 11:45; limit 10,000 | 1m 118 ms, 5m 250 ms, 15m 311 ms, 1h 125 ms, 1d 247 ms: all 502 |
+| Broker 1h repeat, 11 Dec | Same range twice: 125 ms then 130 ms | Both errored again |
+| Cached NIFTY 1m, 10 Dec | 5,250 bars; 19 Nov 2026 09:15 to 8 Dec 15:29; 997 ms | Stored-only read, not broker depth; next_from null |
+| Cached NIFTY 5m, 10 Dec | 1,050 bars; 19 Nov 09:15 to 8 Dec 15:25; 651 ms | Stored-only read, not broker depth; next_from null |
+| Cached NIFTY 15m, 10 Dec | 350 bars; 19 Nov 09:15 to 8 Dec 15:15; 396 ms | Stored-only read, not broker depth; next_from null |
+| Cached NIFTY 1h, 10 Dec | 98 bars; 19 Nov 09:15 to 8 Dec 15:15; 350 ms | Stored-only read, not broker depth; next_from null |
+| Cached NIFTY 1d, 10 Dec | 254 bars; 18 Dec 2025 00:00 to 8 Dec 2026 00:00; 251 ms | Stored-only read, not broker depth; next_from null |
+| Cached timestamp conversion | Intraday first 19 Nov 03:45 UTC = 09:15 IST; daily first 17 Dec 2025 18:30 UTC = 18 Dec 00:00 IST | Cached conversion only; cannot establish Flattrade's raw timestamp timezone |
+| Cache provenance, read-only DB transaction | Successful synthetic ingestion: 1m 3,750, 3m 1,250, 5m 750, 15m 250, 30m 130, 60m 70, 1d 250 rows; failed synthetic jobs 0 rows in each timeframe | Current instrument says scrip_master, but these ingestion jobs are synthetic; no broker import was attempted into that spot series |
+| Cached 1h repeat | Same stored-only range ending 8 Dec 15:30: 547 ms then 154 ms; 98 rows and 98 unique timestamps on each read | No error/duplicates for cached reads only; next_from null |
+| Read before cached start | 1m/5m/15m/1h before 19 Nov 09:15; 1d before 18 Dec 2025 00:00 | 0 rows, next_from null; 565/340/326/252/73 ms respectively; API cache boundary clean, chart scrolling not exercised |
+| Telegram reminder | Owner answered "8.15" on 10 Dec | Date/timezone, count, 08:45/09:10/09:30 arrivals and content safety not confirmed; follow-up interrupted |
+| Single backend restart | Stop approved PID 15292 at 10 Dec 16:29:39.7824897 (10:59:39.7824897 UTC); health 200 at 16:30:03.1140482 | Approximately 23.332 s stop-to-health observation; replacement PID 12200, loopback 127.0.0.1:8000 |
+| Post-restart state | At 16:30:03.192: connected false, issue/expiry null, subscriptions 0, feed IDLE/stale, runner lock false and no last run | Expected in-memory session loss; owner subsequently logged in on 11 Dec |
+| Restart reminders | No Telegram delivery observation available | Duplicate reminder count not verified; no claim of zero |
+| Safety switches | Replacement process explicitly launched with LIVE_RUNNER_ENABLED=false, MT5_ORDERS_ENABLED=false, MT5_BOTS_ENABLED=false | LIVE_FEED_ENABLED and LOGIN_REMINDER_ENABLED not overridden or inspected; no order used to test switches |
+| Checks at unchanged code commit | Backend 1,514 passed, 6 skipped, 761.95 s; ruff rc 0; mypy rc 0 (203 files); frontend lint/tsc/build rc 0 | Postgres-gated tests not run; no bridge/schema change |
+| Frontend runtime check | Node 26.14.0: initial 20 failed/86 passed files, 264 failed/819 passed tests, 103.77 s; process-only --no-experimental-webstorage retry: 106 files, 1,083 tests passed, 105.73 s | No code/config edit; initial storage compatibility fault documented |
+| Build warning | Main bundle 1,032.60 kB (gzip 325.03 kB), warning threshold 500 kB | Build succeeded; no optimisation in this task |
+
+### Faults and reproduction for I-2F (not fixed here)
+
+1. **Connected but IDLE/stale.** Settings > Connections > Flattrade after owner login:
+   session connected but feed has no message; top banner "Feed halt: no message within the
+   limit. New entries are blocked." Reproduced during market hours on both days. Cause not
+   established by reading switches; feed configuration was deliberately not changed.
+2. **Quote and history request encoding failure.** In the signed-in browser, call the existing
+   read-only instrument quote helper for the three real instruments above, or history helper for
+   the real current-month future. GetQuotes, TPSeries and EODChartData each return 502 with
+   "Invalid Input : jData is not valid json object." Reproduced on both days. No alternative
+   encoding, address, credential or source was tried.
+3. **Diagnostics UI missing input.** Settings > Connections > Flattrade > Diagnostics returns
+   422 and displays only "Field required". Parameterized read-only diagnostics also fails 502,
+   so LP-03's encoding/timezone/history acceptance remains blocked.
+4. **Live option chain unavailable.** Markets > Option chain > Live > NIFTY > 15 Dec 2026,
+   width 10 each side: 422 "no live index data yet for this underlying", with Retry and no
+   chain table. Repeated polling produced further 422s; API re-check on 11 Dec also failed.
+5. **Watchlist does not display live quotes.** Markets > Watchlist renders saved/search
+   instrument buttons, not quote prices or tick ages. No list edits were made.
+6. **Spot history provenance mismatch.** Stored-history read of NIFTY 50 returns the cache
+   above while instrument metadata says scrip_master. A read-only ingestion-job check shows
+   synthetic provenance. Do not call this broker history. The spot chart and broker import
+   into this series were intentionally avoided to prevent extending/mixing synthetic data.
+7. **Other observed warnings/errors.** Connections console included hourly groups of 401s
+   at approximately 12:09, 13:09, 14:09, 15:09 and 16:09 IST on 10 Dec; the app remained signed
+   in, so no authentication failure was claimed. During the planned backend downtime the
+   Watchlist console logged transient 500s between 16:29:41 and 16:29:58; health recovered.
+   Shell warned that the holiday calendar is not entered. Test/build warnings are in the table.
+
+### Not verified
+
+- Streaming updates for all four requested instruments, a correctly selected ATM CE, tick
+  ages, subscription cap, provider rate limits and quote depth.
+- Actual chain strike span, futures price, PCR, max pain and empty-leg count.
+- Real NIFTY spot history at all five timeframes, broker maximum depth, raw IST versus UTC
+  timestamps, successful history body encoding, real-history repeat idempotency and chart
+  scroll exhaustion. Cached reads and failed future requests are not substitutes.
+- Telegram delivery at the three slots, interpretation/content of the owner's "8.15"
+  observation, secret-free message contents and duplicate reminders after restart.
+- Redirect parameter (forbidden query inspection), full checks with Postgres-gated tests,
+  bridge walk/compile (not relevant to code changes here).
+
+### Safety disclosure
+
+An existing native launcher file was inspected during restart preparation and its embedded
+database credential appeared in tool output. It is not repeated here; the owner should rotate
+that credential and remove it from the launcher. No `.env` values, Flattrade session token or
+query string appeared. Subsequent launcher reuse kept connection values internal and did not
+print them. No screenshot containing a secret was taken. No faults were fixed in this task.
