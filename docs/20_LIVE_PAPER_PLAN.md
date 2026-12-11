@@ -512,3 +512,27 @@ database credential appeared in tool output. It is not repeated here; the owner 
 that credential and remove it from the launcher. No `.env` values, Flattrade session token or
 query string appeared. Subsequent launcher reuse kept connection values internal and did not
 print them. No screenshot containing a secret was taken. No faults were fixed in this task.
+
+## 16. I-2F - fixes for the I-2 review and the Part E walk (12 Dec 2026)
+
+Built on the Mac by Claude (owner asked to fix here); not yet walked on the real session.
+
+| Fault (section 15) | Fix | Tests |
+|---|---|---|
+| 2. Every REST call 502 "jData is not valid json object" | `flattrade_api._post` sends the raw text `jData=<compact json>&jKey=<token>` with no form encoding and no content type, exactly as Flattrade's own client (`NorenRestApiPy`, `requests.post(url, data=payload_string)`). httpx had URL-encoded the JSON (`%7B`, `%22`). `FLATTRADE_BODY_ENCODING=json` stays as the other option | `test_live_client.py::test_form_body_is_raw_json_text_not_url_encoded` (fails on the old code) |
+| 1. Feed IDLE after login | IDLE is the state before the feed loop ever runs, so the process did not start it. `LIVE_FEED_ENABLED=true` must reach the backend process (check the launcher). The status now says why (`feed.running`, `feed.reason`), and a feed supervisor (`runtime.run_feed_supervisor`) also starts the feed of a runtime rebuilt after a live-connection change, which before stayed IDLE | `test_live_feed_supervisor.py` |
+| 3. Diagnostics 422 | The button sends an instrument: a picker that starts on the NIFTY current-month future | `Connections.test.tsx` |
+| 4. Live chain 422 "no live index data" | The chain subscribes the index on demand and makes one REST quote; with no price at all it answers 503 `NO_PRICE_YET` with `retry_after_seconds`, and the screen waits and retries by itself. Futures price = nearest future expiring on or after the option expiry. OI change from the previous-close OI (`poi`), null when unknown. Strikes past the subscription cap are filled by budgeted REST quotes (10 per request, 3 s, 60 per minute shared); each leg has its quote age. The screen shows future, PCR and max pain, and OI change and quote age per strike | `test_i2f_live_chain.py`, `test_live_chain.py`, `OptionChain.test.tsx` |
+| 5. Watchlist has no prices | LTP, bid/ask and tick age per saved row, polled every 2 s while visible; "—" when unknown. Change is "—" until the quote route returns a previous close | `Watchlist.quotes.test.tsx` |
+| 6. NIFTY spot history is synthetic | `/candles/history` moved to `app/data/broker_history.py`: one stored timeframe ("1h" stored as "60m"), the broker asked only for missing ranges, every load recorded as a `flattrade` ingestion job, broker bars refused (422) into a series holding synthetic bars, `source` label in the answer, paging with `next_from`/`next_to` that ends, stored bars plus `connected: false` when not logged in. Owner-only `DELETE /candles/synthetic` clears synthetic bars from a real instrument so real history can load. Daily bars via EODChartData with unix-second strings; intraday via TPSeries with `ordersource: API`; volume from `intv` | `test_broker_history.py` (18) |
+| 7. Hourly 401s | The access token lasts 60 min; polls went out with the expired token first. The client now renews 2 min before expiry and shares the new token with other tabs | `session.test.ts` |
+| Review: reminder in memory | Sent slots are stored per IST day (table `login_reminder_sends`, migration 0025). A slot sends only within 10 min after its time; a restart or late start never resends; nothing on non-trading days or when connected; "connected" once, only after a reminder; the link has no query string | `test_i2_login_reminder.py` (21) |
+| Review: subscriptions | Named holders; a key another screen holds is never dropped; at the cap the new key is refused with a message; chain and quote route share one manager | `test_i2_quote_subscriptions.py` |
+| Review: session state | Connections and the India header show connected until / expired / not logged in, with the feed reason; chain, watchlist and paper panel show a log-in note and resume after login | `HeaderBar.test.tsx`, `brokerSession.test.ts` |
+| Node 26 test runs | A vitest setup file restores a working localStorage when Node's experimental global one is broken | `src/test/storage.test.ts` |
+| Launcher password | The launcher is a VPS-only file; the rule is now in the `vps-windows` skill. The owner moves `DATABASE_URL` to `.env` and changes the database password | - |
+
+Checks on the Mac: backend 1,582 passed, 7 skipped (Postgres-only), ruff and mypy clean; frontend lint, tsc and build clean, vitest 110 files / 1,113 tests.
+
+**Not verified (needs the VPS, a login and market hours):** the real GetQuotes / TPSeries / EODChartData answers with the new body; the feed reaching CONNECTED with ticks; the real chain, future, PCR and max pain; real history depth and timestamp zone (LP-03); `poi` and daily `time` field formats; Telegram reminder delivery; Node 26 itself; the screens in a browser at 1440 and 390 px. Open: the live runner still subscribes the feed directly, outside the subscription manager.
+

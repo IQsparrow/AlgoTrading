@@ -24,3 +24,5 @@ Rules that came from real mistakes
 - A new bridge build loads only after the terminal is closed and restarted (see `mt5-bridge`).
 - `git push origin main` with prompts off; if it fails for credentials, say so and stop. Never ask for credentials.
 - Do not open firewall ports or expose the app to the internet.
+- **Launchers hold no secrets.** A start script (such as `start-native.ps1`) never contains `DATABASE_URL`, a password, a key or a token; the backend reads them from `.env`. Do not print a launcher's contents to find out; search it for the variable names only. (The I-2 walk found a database password inside the launcher, docs/20 section 15.)
+- Switches the walk needs (`LIVE_FEED_ENABLED`, `LOGIN_REMINDER_ENABLED`) may also be set by the launcher; if the Connections screen says "The live feed is not started on this server", the backend process did not get `LIVE_FEED_ENABLED=true`.
