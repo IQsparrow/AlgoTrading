@@ -121,7 +121,7 @@ function Curve({ s }: { s: HomeSummary }) {
       {shape === null ? (
         <p className="ui-field-hint">Not enough history to draw a line yet.</p>
       ) : (
-        <figure className="home-curve-figure">
+        <figure className={`home-curve-figure ${Number(last.value) >= Number(first.value) ? "is-up" : "is-down"}`}>
           <svg viewBox={`0 0 ${CURVE_W} ${CURVE_H}`} preserveAspectRatio="none" role="img"
             aria-label={`Equity from ${formatMoney(first.value)} on ${first.day} to ${formatMoney(last.value)} on ${last.day}; lowest ${formatMoney(shape.min)}, highest ${formatMoney(shape.max)}.`}>
             <path className="home-curve-area" d={shape.area} />

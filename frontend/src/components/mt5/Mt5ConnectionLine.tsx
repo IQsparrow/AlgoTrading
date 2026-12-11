@@ -5,6 +5,15 @@ import { Badge } from "../ui/Badge";
 /** Connection state, the account line and the DEMO badge, shown on the markets screen and the chart. */
 export function Mt5ConnectionLine({ connection: c }: { connection: Mt5Connection }) {
   const demo = demoText(c);
+  // Before the bridge ever checks in there is nothing to report: one quiet line, not four empty facts.
+  if (c.account == null && c.last_seen_at == null) {
+    return (
+      <div className="mt5-line" aria-label="Connection status">
+        <Badge variant={stateVariant(c.state)}>{stateLabel(c.state)}</Badge>
+        <span className="ui-field-hint">Waiting for the bridge to check in. The account appears here when it does.</span>
+      </div>
+    );
+  }
   return (
     <div className="mt5-line" aria-label="Connection status">
       <Badge variant={stateVariant(c.state)}>{stateLabel(c.state)}</Badge>

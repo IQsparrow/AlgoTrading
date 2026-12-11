@@ -80,9 +80,11 @@ describe("selectBanners", () => {
     expect(banner.text).toBe("Feed halt: no message for 14 s. New entries are blocked.");
   });
 
-  it("says so when the broker session is not connected", () => {
+  it("leaves not logged in to the header chip: no banner on every screen", () => {
     const idle = status({ connected: false, stale: true, state: "IDLE", age: null });
-    expect(selectBanners({ ...none, status: idle })[0]).toMatchObject({ id: "connection", tone: "warn" });
+    expect(selectBanners({ ...none, status: idle })).toEqual([]);
+    const expired = status({ connected: false, stale: true, state: "TOKEN_EXPIRED", age: null });
+    expect(selectBanners({ ...none, status: expired })[0]).toMatchObject({ id: "connection", tone: "danger" });
   });
 
   it("does not use a banner for the restart note", () => {
@@ -100,12 +102,12 @@ describe("selectBanners", () => {
     expect(selectBanners({ ...none, market: "forex", rates: review })).toEqual([]);
   });
 
-  it("warns about the MT5 bridge in Forex: offline, never seen or no connection", () => {
+  it("warns about an MT5 bridge gone offline; never seen and no connection are header chips", () => {
     const forex = { ...none, market: "forex" as const };
     expect(selectBanners({ ...forex, bridge: { state: "ok", label: "Demo" } })).toEqual([]);
     expect(selectBanners({ ...forex, bridge: { state: "offline", label: "Demo" } })[0]).toMatchObject({ id: "connection", tone: "danger" });
-    expect(selectBanners({ ...forex, bridge: { state: "never_seen", label: "Demo" } })[0].text).toContain("has not checked in");
-    expect(selectBanners({ ...forex, bridge: { state: "none" } })[0].text).toContain("No MT5 connection");
+    expect(selectBanners({ ...forex, bridge: { state: "never_seen", label: "Demo" } })).toEqual([]);
+    expect(selectBanners({ ...forex, bridge: { state: "none" } })).toEqual([]);
     expect(selectBanners({ ...forex, bridge: { state: "offline", label: "Demo" }, killSwitchOn: true })[0].id).toBe("kill-switch");
   });
 });

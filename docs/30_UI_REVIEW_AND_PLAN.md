@@ -728,3 +728,22 @@ changes or cancels an order, and approvals are still decided only in the bell.
 
 Not verified: Forex Home with a live bridge, balance, deals and bots (no bridge on the Mac); it is
 covered by the backend tests. The light theme was not walked.
+
+## 13. P-1: owner review polish (2026-12-12)
+
+Owner said the screens looked plain, text sat in the corners and there were too many notices. Found on a sweep of 26 screens at 1440 px:
+
+| Issue | Fix |
+|---|---|
+| `.shell-content` had no padding; most screens touched the window edge | One frame: padding 24/32/48 px, children up to 1440 px centred, 16 px on a phone; `.cw` and `.chart-page` stay full-bleed; per-page paddings removed |
+| A full-width banner on every screen for "not connected" / "bridge has not checked in" | Those are header chips only (D129); banners stay for urgent states |
+| Forex screens repeated "Account not reported yet", "Last seen Not yet", "Demo status unknown" | One waiting sentence until the bridge first checks in |
+| A hint line under every field ("IST", "HH:MM IST", "Optional") | Hints of 16 characters or fewer without sentence punctuation show beside the label, still linked by `aria-describedby` (`lib/fieldHint.ts`) |
+| "max notional 1000000.000000" in one long sentence | Risk limits as labelled, formatted values (`.limit-facts`) |
+| "Forex market sessions" open on every strategy | Folded; opens when sessions are chosen or have an error |
+| Flat cards, small uppercase corner labels on Strategies | Soft top light and hairline highlight on cards (tokens only); studio headings in sentence case |
+| Home curve grey, labels in corners | Line takes `--up`/`--down` by direction, taller chart |
+| "Checking your sign-in..." in the top-left corner | Centred |
+| Phone: section tabs clipped, KPI numbers wrapped | Frame children never shrink; KPI number 22 px on a phone |
+
+Check: no screen has text within 12 px of the left edge, and no screen scrolls sideways at 1440 or 375 px.

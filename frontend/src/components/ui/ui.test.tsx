@@ -97,6 +97,13 @@ describe("FormField", () => {
     expect(descriptions.map((id) => document.getElementById(id)?.textContent)).toEqual(["Account label", "Name is required"]);
     fireEvent.change(input, { target: { value: "Main" } }); expect(change).toHaveBeenCalledWith("Main");
   });
+  it("shows a short hint as a unit beside the label, still described, and a long hint under the field", () => {
+    render(<><FormField label="From date" hint="IST" /><FormField label="Note" hint="Shown on the report. Keep it short." /></>);
+    const date = screen.getByLabelText("From date");
+    expect(document.getElementById(date.getAttribute("aria-describedby")!)?.className).toBe("ui-field-unit");
+    const note = screen.getByLabelText("Note");
+    expect(document.getElementById(note.getAttribute("aria-describedby")!)?.className).toBe("ui-field-hint");
+  });
   it("never prefills a secret, including a runtime value, and can enter a replacement", async () => {
     const user = userEvent.setup();
     const untrusted = { secret: true, value: "must-not-render", label: "API key", saved: true } as unknown as ComponentProps<typeof FormField>;

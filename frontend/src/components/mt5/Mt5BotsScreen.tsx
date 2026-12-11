@@ -126,8 +126,8 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed, report = fals
             <Button variant="primary" onClick={() => setMode({ kind: "new" })}>New bot</Button>
             <Button onClick={() => setMode({ kind: "report" })}>Trendline Breaker report</Button>
             <span className="ui-field-hint">
-              {connection.account?.margin_mode === undefined ? "Account type not reported yet." : `Account type: ${connection.account.margin_mode}.`}{" "}
-              Up to 10 bots run at once on a connection.
+              {connection.account?.margin_mode === undefined ? "" : `Account type: ${connection.account.margin_mode}. `}
+              Up to 10 bots at once.
             </span>
           </div>
           <DataTable label="Bots" columns={columns} rows={bots.items ?? []} rowKey={(b) => b.id} loading={bots.items === null && bots.error === ""}

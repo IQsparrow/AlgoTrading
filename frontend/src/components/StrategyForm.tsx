@@ -166,8 +166,10 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
           hint="HH:MM IST, optional. Filling it sets the DSL to version 1.3."
           value={dsl.context.exit_time ?? ""} error={err("context.exit_time")}
           onValueChange={(v) => onChange(setExitTime(dsl, v))} />
+        <details className="studio-sessions-box" open={sessions.length > 0 || Boolean(err("context.market_sessions"))}>
+        <summary>Forex market sessions <span className="ui-field-unit">· Forex pairs only{sessions.length > 0 ? ` · ${sessions.length} chosen` : ""}</span></summary>
         <fieldset className="studio-sessions" id={id("context.market_sessions")}>
-          <legend>Forex market sessions</legend>
+          <legend className="sr-only">Forex market sessions</legend>
           <div className="studio-session-row">
             {MARKET_SESSIONS.map((s) => (
               <label className="rates-check" key={s.value}>
@@ -179,7 +181,8 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
           <p className="ui-field-hint">New entries are decided only while a chosen centre is in business hours. Choosing one sets the DSL to version 1.4. These rules only run on a Forex pair: an Indian instrument refuses them.</p>
           {err("context.market_sessions") && <p className="ui-field-error" role="alert">{err("context.market_sessions")}</p>}
         </fieldset>
-        <p className="ui-field-hint">DSL version <Badge variant="status">{dsl.dsl_schema_version}</Badge>{usesVersion15(dsl) && <> <Badge variant="review">Backtest only</Badge></>}</p>
+        </details>
+        <p className="ui-field-hint studio-version">DSL version <Badge variant="status">{dsl.dsl_schema_version}</Badge>{usesVersion15(dsl) && <> <Badge variant="review">Backtest only</Badge></>}</p>
       </section>
 
       <section className="studio-section" aria-label="Indicators">

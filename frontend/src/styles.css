@@ -2427,3 +2427,101 @@ button,
 @container (max-width: 180px) {
   .home-tiles .ui-kpi-value { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* ---------------------------------------------------------------------------------------------
+   P-1 polish (owner review 2026-12-12): one page frame, calmer notices, livelier surfaces.
+   Tokens only (docs/30 section 3.6); no blue.
+   --------------------------------------------------------------------------------------------- */
+
+/* One page frame for every screen: the content never touches the window edge. Chart pages stay full-bleed. */
+.shell-content { padding: 24px 32px 48px; gap: 20px; }
+.shell-content > * { width: 100%; max-width: 1440px; margin-inline: auto; }
+.shell-content:has(> .cw),
+.shell-content:has(> .chart-page) { padding: 0; gap: 0; }
+.shell-content:has(> .cw) > *,
+.shell-content:has(> .chart-page) > * { max-width: none; }
+/* Pages no longer pad themselves; the frame does it once. */
+.deployments-page,
+.fx-page:not(.chart-page),
+.mt5-page,
+.mt5-bots,
+.mt5-bot-page,
+.home-page,
+.tg-page { padding: 0; }
+.deployments-page { max-width: none; }
+@media (max-width: 767px) {
+  .shell-content { padding: 16px 16px 32px; gap: 16px; }
+}
+
+/* Page heads: a clear title with its description under it and actions on the right. */
+.deployment-page-head h2,
+.shell-content > div > h2:first-child,
+.home-page > h2 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
+.deployment-page-head p { color: var(--muted); }
+
+/* Surfaces: a soft light from the top edge and a hairline highlight, so cards read as objects, not outlines. */
+.ui-card,
+.ui-kpi,
+.deployment-card {
+  border: 1px solid var(--line);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--text) 4%, transparent) 0, transparent 72px),
+    var(--surface);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 6%, transparent), var(--shadow-card);
+}
+.ui-kpi h3 { color: var(--muted); font-size: 12.5px; font-weight: 500; letter-spacing: 0.01em; }
+.ui-kpi { transition: border-color var(--motion), transform var(--motion); }
+.ui-kpi:hover { border-color: var(--line-strong); }
+.ui-table-box { background: var(--surface); }
+
+/* Field units sit beside the label instead of a line under every field. */
+.ui-field-unit { color: var(--muted); font-weight: 500; }
+
+/* Hints are quieter and never crowd the field under them. */
+.ui-field-hint { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+
+/* Home equity curve: the line takes the meaning colour of its direction, with a soft fill under it. */
+.home-curve-figure svg { height: 220px; }
+.home-curve-figure .home-curve-line { stroke-width: 2; }
+.home-curve-figure.is-up .home-curve-line { stroke: var(--up); }
+.home-curve-figure.is-up .home-curve-area { fill: var(--up-tint); }
+.home-curve-figure.is-down .home-curve-line { stroke: var(--down); }
+.home-curve-figure.is-down .home-curve-area { fill: var(--down-tint); }
+
+/* Risk limits in use: labelled values, not one long sentence of raw numbers. */
+.limit-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0; }
+.limit-facts > div { padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-well); background: var(--well); }
+.limit-facts dt { color: var(--muted); font-size: 12px; }
+.limit-facts dd { margin: 4px 0 0; font-size: 15px; font-weight: 600; }
+.deployment-limits { display: grid; gap: 10px; justify-items: start; }
+.deployment-limits > .limit-facts { justify-self: stretch; }
+
+/* The sign-in check waits in the middle of the window, not in its corner. */
+.app-loading { display: grid; place-items: center; min-height: 100vh; }
+
+/* Strategy form: the Forex-only session filter folds away until it is used. */
+.studio-sessions-box { border: 1px solid var(--line); border-radius: var(--radius-well); background: var(--well); }
+.studio-sessions-box > summary { padding: 10px 14px; cursor: pointer; font-weight: 500; }
+.studio-sessions-box > .studio-sessions { margin: 0; padding: 0 14px 12px; border: 0; }
+.studio-version { margin-top: 4px; }
+
+/* Strategy studio: two cards with readable headings instead of small uppercase labels in their corners. */
+.studio { padding: 0; gap: 20px; }
+.studio .panel { gap: 12px; padding: 20px; border-color: var(--line); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card); }
+.studio h2, .studio h3 { margin: 0; color: var(--text); font-size: 15px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.studio-side > h3 { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+.studio-main .studio-head h2 { font-size: 24px; letter-spacing: -0.02em; }
+.studio-list { gap: 2px; }
+.studio-list-item { min-height: 40px; padding: 8px 12px; border: 1px solid transparent; border-radius: 12px; background: transparent; font-weight: 500; }
+.studio-list-item:hover { background: var(--well); }
+.studio-list-item[aria-pressed="true"] { border-color: var(--line-strong); background: var(--raised); }
+.studio-section { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-well); background: var(--chart); }
+.ui-field-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ui-field-label-row .ui-field-unit { font-size: 12px; }
+
+/* The frame never squeezes a child (section tabs were clipped on a phone). */
+.shell-content > * { flex-shrink: 0; }
+@media (max-width: 767px) {
+  .ui-card, .ui-kpi { padding: 16px; }
+  .ui-kpi-value { font-size: 22px; overflow-wrap: normal; white-space: nowrap; }
+}

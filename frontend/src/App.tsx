@@ -53,7 +53,7 @@ export default function App() {
     return <Suspense fallback={<p role="status">Loading preview...</p>}><UiPreview /></Suspense>;
   }
   if (restoring) {
-    return <p className="ui-field-hint" role="status">Checking your sign-in...</p>;
+    return <div className="app-loading"><p className="ui-field-hint" role="status">Checking your sign-in...</p></div>;
   }
   if (authed) {
     return <AppShell onSignOut={logout} />;

@@ -28,14 +28,10 @@ export interface BannerInput {
 function connectionBanner(input: BannerInput): Banner | null {
   if (input.market === "forex") {
     const { bridge } = input;
-    if (bridge === null || bridge.state === "ok") return null;
+    // No connection yet, or a bridge that never checked in, is an everyday state: the header chip says it and
+    // links to Connections. Only a bridge that was working and went offline is a banner.
+    if (bridge === null || bridge.state === "ok" || bridge.state === "none" || bridge.state === "never_seen") return null;
     const action = { label: "Open Connections", view: "mt5" as ViewId };
-    if (bridge.state === "none") {
-      return { id: "connection", tone: "warn", text: "No MT5 connection yet. Create one in Settings to see broker data.", action, dismissible: false };
-    }
-    if (bridge.state === "never_seen") {
-      return { id: "connection", tone: "warn", text: `The MT5 bridge for ${bridge.label} has not checked in yet. Prices and orders wait for it.`, action, dismissible: false };
-    }
     return { id: "connection", tone: "danger", text: `The MT5 bridge for ${bridge.label} is offline. Prices are not live and new orders are refused.`, action, dismissible: false };
   }
   const { status } = input;
@@ -44,9 +40,9 @@ function connectionBanner(input: BannerInput): Banner | null {
   if (status.feed.state === "TOKEN_EXPIRED") {
     return { id: "connection", tone: "danger", text: "Token expired: log in to the broker again. New entries are blocked.", action, dismissible: false };
   }
-  if (!status.session.connected) {
-    return { id: "connection", tone: "warn", text: "Not connected to the broker. Log in to get live prices; paper trading on stored data still works.", action, dismissible: false };
-  }
+  // Not logged in yet is an everyday state: the header chip ("Not logged in today") says it and links to
+  // Connections, and the screens that need live prices say so in place. No banner on every screen.
+  if (!status.session.connected) return null;
   if (status.feed.stale) {
     const age = status.feed.last_message_age_seconds;
     const since = age === null ? "within the limit" : `for ${Math.round(age)} s`;
@@ -57,7 +53,8 @@ function connectionBanner(input: BannerInput): Banner | null {
 
 /**
  * The one full-width banner of the shell, highest priority first: the current market's kill switch is on,
- * then not connected or bridge offline, then rates to review. Everything else is a chip or sits in its own panel.
+ * then a token that expired, a feed halt or a bridge gone offline, then rates to review. Not logged in yet and a
+ * bridge that never checked in are header chips, not banners. Everything else is a chip or sits in its own panel.
  */
 export function selectBanners(input: BannerInput): Banner[] {
   if (input.killSwitchOn) {

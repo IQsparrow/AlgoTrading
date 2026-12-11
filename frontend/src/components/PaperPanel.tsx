@@ -13,6 +13,7 @@ import type { Instrument, PaperAccount, PaperAccountView, PaperDeployment, Paper
   PaperOrderDetail, PaperRiskEvent, PaperStepResult, ReconcileReport } from "../api/types";
 import { LIVE_MODE, LIVE_POLL_MS, canManuallyStep, feedLag } from "../lib/live";
 import { formatAsOf, instrumentsUrl } from "../lib/market";
+import { formatMoney } from "../lib/format";
 import { describeInstrument, reconcileLabel, stepSummary, validateCapital } from "../lib/paper";
 import { DUPLICATE_DEPLOYMENT_TEXT, dayRealized, deploymentPayload, duplicateDeploymentId, istDay, signalSourceLabel } from "../lib/deployments";
 import { InstrumentPicker } from "./InstrumentPicker";
@@ -203,10 +204,19 @@ export function PaperPanel({ role = null, feed = null, rates = null, onOpenRisk 
       {data.view.kill_switch && <Banner tone="danger" text="Account kill switch is on. New entries are blocked; exits still run." />}
       <section className="deployment-limits" aria-label="Risk limits in use">
         <h3>Risk limits in use</h3>
-        <p className="ui-field-hint">
-          Max order qty <span className="ui-number">{data.view.risk_profile.max_order_qty}</span> · max notional <span className="ui-number">{data.view.risk_profile.max_notional}</span> · max open positions <span className="ui-number">{data.view.risk_profile.max_open_positions}</span> · max loss per trade <span className="ui-number">{data.view.risk_profile.max_trade_loss ?? "no limit"}</span> · max daily loss <span className="ui-number">{data.view.risk_profile.max_daily_loss ?? "no limit"}</span> · account kill switch {data.view.kill_switch ? "ON" : "off"}.
-          {onOpenRisk && <> <Button variant="ghost" onClick={onOpenRisk}>Change in Settings &gt; Risk limits</Button></>}
-        </p>
+        <dl className="limit-facts">
+          {([
+            ["Max order qty", formatMoney(String(data.view.risk_profile.max_order_qty), 0)],
+            ["Max notional", formatMoney(String(data.view.risk_profile.max_notional), 0)],
+            ["Max open positions", String(data.view.risk_profile.max_open_positions)],
+            ["Max loss per trade", data.view.risk_profile.max_trade_loss == null ? "No limit" : formatMoney(String(data.view.risk_profile.max_trade_loss), 0)],
+            ["Max daily loss", data.view.risk_profile.max_daily_loss == null ? "No limit" : formatMoney(String(data.view.risk_profile.max_daily_loss), 0)],
+            ["Account kill switch", data.view.kill_switch ? "ON" : "Off"],
+          ] as const).map(([label, value]) => (
+            <div key={label}><dt>{label}</dt><dd className="ui-number">{value}</dd></div>
+          ))}
+        </dl>
+        {onOpenRisk && <Button variant="ghost" onClick={onOpenRisk}>Change in Settings &gt; Risk limits</Button>}
       </section>
       <details className="deployment-disclosure"><summary>{reconcileLabel(data.recon).text}</summary>
         <ul>{data.recon.checks.map((check) => <li key={check.name}>{check.ok ? "OK" : "Mismatch"}: {check.name} — {check.detail}</li>)}</ul>
