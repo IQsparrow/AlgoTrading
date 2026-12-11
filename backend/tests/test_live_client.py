@@ -137,6 +137,23 @@ def test_market_data_call_uses_form_encoding_and_the_session_token():
     assert "jData=" in seen["body"]
 
 
+def test_form_body_is_raw_json_text_not_url_encoded():
+    """Flattrade parses jData as raw JSON text; a URL-encoded body is refused (docs/20 s15)."""
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = request.content
+        seen["type"] = request.headers.get("content-type")
+        return httpx.Response(200, json={"stat": "Ok", "lp": "1"})
+
+    client, store = _client(handler)
+    store.store(token="TOK-A", client="UCC1")
+    client.call("GetQuotes", {"exch": "NSE", "token": "26000"})
+    assert seen["body"] == b'jData={"uid":"UCC1","exch":"NSE","token":"26000"}&jKey=TOK-A'
+    assert b"%7B" not in seen["body"] and b"%22" not in seen["body"]
+    assert seen["type"] is None  # as the official client: no form content type is declared
+
+
 def test_json_encoding_is_available_for_the_real_check():
     seen: dict = {}
 

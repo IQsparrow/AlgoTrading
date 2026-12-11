@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.deps import get_current_user, require_owner
 from app.core.config import get_settings
-from app.core.errors import NotFoundError, ValidationError
+from app.core.errors import AppError, NotFoundError, ValidationError
 from app.core.sessions import is_trading_day
 from app.core.time import as_utc, now_utc, to_ist
 from app.db.base import get_db
@@ -33,11 +33,39 @@ from app.fno.underlyings import (
 )
 from app.live.quotes import rules_from_settings
 from app.options.chain import build_chain, chain_meta
-from app.options.live_chain import build_live_chain, live_expiries
+from app.options.live_chain import LiveQuotes, build_live_chain, live_expiries
 from app.options.run import spot_on_or_before
 from app.options.selection import atm_strike
 
 router = APIRouter(prefix="/fno", tags=["fno"])
+
+NO_PRICE_RETRY_SECONDS = 5
+
+
+class NoPriceYet(AppError):
+    """The live chain has no spot price yet: not subscribed long enough, REST not answering, or
+    no session. Temporary, so the screen retries (I-2F item 1)."""
+
+    code = "NO_PRICE_YET"
+    http_status = 503
+
+
+def _chain_live_quotes() -> LiveQuotes | None:
+    """The live book, stream subscriptions and REST quote of the running stack, or None when no
+    live stack can be built (the chain then reads stored data only)."""
+    from app.live.quote_subscriptions import get_quote_subscription_manager
+    from app.live.runtime import get_runtime, live_stack
+
+    try:
+        runtime = get_runtime()
+        stack = live_stack()
+    except AppError:
+        return None
+    manager = get_quote_subscription_manager(runtime.settings.live_max_subscriptions, runtime.feed)
+    pull = stack.pull_quote if stack.sessions.current() is not None else None
+    return LiveQuotes(
+        quotes=runtime.quotes, exchange_of=stack.exchange_of, pull=pull, subscriptions=manager
+    )
 
 
 def _underlying_or_400(db: Session, symbol: str) -> str:
@@ -280,10 +308,12 @@ def live_option_chain(
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """The chain from stored real quotes. Nothing is estimated; a contract with no usable quote
-    shows its stored bid, ask and last price and no IV or Greeks."""
+    """The chain from real quotes (live, REST-filled or stored). Nothing is estimated; a contract
+    with no usable quote shows its bid, ask and last price and no IV or Greeks, and a contract
+    with no quote shows nothing. No spot price yet: 503 NO_PRICE_YET, retry in a few seconds."""
     name = _underlying_or_400(db, underlying)
     now = now_utc()
+    live = _chain_live_quotes()
     chain = build_live_chain(
         db,
         name,
@@ -291,10 +321,21 @@ def live_option_chain(
         now,
         rules_from_settings(get_settings()),
         strikes_each_side=strikes_each_side,
+        live=live,
     )
     if chain is None:
-        raise ValidationError(
-            "no live index data yet for this underlying", details={"underlying": name}
+        reason = "no quote received yet"
+        if live is not None and live.pull is None:
+            reason = "not logged in to the broker"
+        elif live is not None and live.rest_error:
+            reason = live.rest_error
+        raise NoPriceYet(
+            f"No {name} price yet; retry in a few seconds.",
+            details={
+                "underlying": name,
+                "retry_after_seconds": NO_PRICE_RETRY_SECONDS,
+                "reason": reason,
+            },
         )
     return {
         "underlying": name,
@@ -308,12 +349,17 @@ def live_option_chain(
         "rates_as_of": str(FNO_RATES["rates_as_of"]),
         "rates_status": str(FNO_RATES["status"]),
         "caveat": str(FNO_RATES["caveat"]),
-        "put_call_ratio": None
-        if chain.put_call_ratio is None
-        else str(chain.put_call_ratio),
+        "put_call_ratio": None if chain.put_call_ratio is None else str(chain.put_call_ratio),
         "max_pain": None if chain.max_pain is None else str(chain.max_pain),
-        "futures_price": None
-        if chain.futures_price is None
-        else str(chain.futures_price),
+        "futures_price": None if chain.futures_price is None else str(chain.futures_price),
+        "futures_symbol": chain.futures_symbol,
+        "futures_expiry": None
+        if chain.futures_expiry is None
+        else chain.futures_expiry.isoformat(),
+        "spot_source": chain.spot_source,
+        "quotes_subscribed": chain.subscribed,
+        "quotes_refused": chain.refused,
+        "rest_quotes": chain.rest_calls,
+        "rest_error": chain.rest_error,
         "rows": [row.to_json() for row in chain.rows],
     }

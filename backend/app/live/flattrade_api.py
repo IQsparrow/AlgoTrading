@@ -163,9 +163,11 @@ class FlattradeClient:
     def _post(self, url: str, body: dict[str, Any], token: str) -> httpx.Response:
         encoding = self._credentials().body_encoding or "form"
         if encoding == "form":
-            return self._http.post(
-                url, data={"jData": json.dumps(body, separators=(",", ":")), "jKey": token}
-            )
+            # Raw text exactly as Flattrade's own client sends it: the JSON is NOT URL-encoded.
+            # Letting httpx form-encode it turns `{` and `"` into %7B and %22, which the server
+            # refuses with "jData is not valid json object" (I-2 Part E walk, docs/20 s15).
+            raw = "jData=" + json.dumps(body, separators=(",", ":")) + "&jKey=" + token
+            return self._http.post(url, content=raw.encode("utf-8"))
         if encoding == "json":
             return self._http.post(url, json={"jData": body, "jKey": token})
         raise ValidationError("FLATTRADE_BODY_ENCODING must be form or json")

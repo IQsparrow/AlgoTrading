@@ -7,6 +7,7 @@ memory, so a second backend process cannot use it.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 
@@ -41,6 +42,8 @@ _runtime: LiveRuntime | None = None
 _live_broker: str | None = None
 _live_credentials: BrokerCredentials | None = None
 restart_needed = False  # the live broker changed while the runner was running (D92)
+feed_supervised = False  # True while run_feed_supervisor keeps a feed loop running
+FEED_RECHECK_SECONDS = 2.0
 
 
 def _env_credentials() -> BrokerCredentials:
@@ -159,3 +162,45 @@ def live_stack() -> LiveStack:
             quotes=runtime.quotes,
         )
     return runtime.stack
+
+
+def feed_reason(state: str, stale: bool) -> str:
+    """Why the feed is in this state, in words the Connections screen can show."""
+    if not feed_supervised:
+        return (
+            "The live feed is not started on this server: set LIVE_FEED_ENABLED=true in .env "
+            "and restart the backend."
+        )
+    return {
+        "IDLE": "The feed is starting.",
+        "NO_TOKEN": "Waiting for the Flattrade login.",
+        "CONNECTING": "Connecting to the Flattrade feed.",
+        "BACKOFF": "The feed connection dropped; reconnecting.",
+        "TOKEN_EXPIRED": "The Flattrade session expired; log in again.",
+        "STOPPED": "The feed stopped.",
+    }.get(state, "Receiving ticks." if not stale else "Connected, but no ticks recently.")
+
+
+async def run_feed_supervisor(stop: asyncio.Event) -> None:
+    """Keep the feed of the *current* runtime running until `stop`.
+
+    The runtime is rebuilt when the live broker connection changes (`set_live`); a feed started
+    once at startup would then belong to a discarded runtime and the new one would sit IDLE.
+    This loop notices the swap, stops the old feed and starts the new one.
+    """
+    global feed_supervised
+    feed_supervised = True
+    try:
+        while not stop.is_set():
+            runtime = get_runtime()
+            inner = asyncio.Event()
+            task = asyncio.create_task(runtime.feed.run(inner))
+            while not stop.is_set() and _runtime is runtime and not task.done():
+                try:
+                    await asyncio.wait_for(stop.wait(), timeout=FEED_RECHECK_SECONDS)
+                except TimeoutError:
+                    pass
+            inner.set()
+            await asyncio.gather(task, return_exceptions=True)
+    finally:
+        feed_supervised = False

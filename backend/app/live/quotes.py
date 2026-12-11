@@ -43,6 +43,7 @@ class Quote:
     ask_qty: Decimal | None = None
     volume: Decimal | None = None
     open_interest: Decimal | None = None
+    prev_open_interest: Decimal | None = None  # Flattrade "poi": OI at the previous close
     exchange_ts: datetime | None = None
 
 
@@ -67,6 +68,8 @@ class QuoteBook:
                 setattr(quote, attr, _number(data[field_name]))
         if "oi" in data:
             quote.open_interest = _number(data["oi"])
+        if "poi" in data:
+            quote.prev_open_interest = _number(data["poi"])
         if "ft" in data:
             try:
                 quote.exchange_ts = flattrade_to_utc(data["ft"])

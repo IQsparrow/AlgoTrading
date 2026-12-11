@@ -97,7 +97,7 @@ def stack_from(
     def pull_quote(exchange: str, token: str, now: datetime) -> Quote | None:
         data: dict[str, Any] = client.call("GetQuotes", {"exch": exchange, "token": token})
         quotes.apply(Frame(kind="tf", exchange=exchange, token=token, data=data), now)
-        return quotes.get(exchange, token)
+        return quotes.get(exchange, token)  # QuoteBook.apply keeps "poi" (previous close OI)
 
     def ping() -> CheckResult:
         if sessions.current() is None:

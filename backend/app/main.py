@@ -69,23 +69,22 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if settings.live_runner_enabled:
         from app.brokers import service as broker_connections
         from app.db.base import SessionLocal as LiveSession
-        from app.live.runtime import get_runtime
+        from app.live.runtime import get_runtime, run_feed_supervisor
 
         with LiveSession() as live_db:
             broker_connections.refresh_live(live_db)  # the saved live connection, else .env (D90)
         runtime = get_runtime()
-        tasks.append(asyncio.create_task(runtime.feed.run(stop)))
+        tasks.append(asyncio.create_task(run_feed_supervisor(stop)))
         tasks.append(asyncio.create_task(runtime.runner.run_forever(stop)))
         release.append(runtime.runner.release_lock)
     elif settings.live_feed_enabled:
         from app.brokers import service as broker_connections
         from app.db.base import SessionLocal as LiveSession
-        from app.live.runtime import get_runtime
+        from app.live.runtime import run_feed_supervisor
 
         with LiveSession() as live_db:
             broker_connections.refresh_live(live_db)
-        runtime = get_runtime()
-        tasks.append(asyncio.create_task(runtime.feed.run(stop)))
+        tasks.append(asyncio.create_task(run_feed_supervisor(stop)))
     if settings.fno_master_refresh_enabled:  # D119: public contract files, no broker login
         from app.db.base import SessionLocal as MasterSession
         from app.fno import master_files

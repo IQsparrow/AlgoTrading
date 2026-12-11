@@ -703,8 +703,8 @@ def test_the_chain_expiry_and_contract_routes_accept_any_active_underlying(
     chain = client.get(
         "/api/v1/fno/chain/live?underlying=MIDCPNIFTY&expiry=2026-12-29", headers=auth_headers
     )
-    assert chain.status_code == 422
-    assert "no live index data" in chain.json()["error"]["message"]
+    assert chain.status_code == 503
+    assert chain.json()["error"]["code"] == "NO_PRICE_YET"
     # The synthetic as-of chain exists for the offline sample only.
     synth = client.get(
         "/api/v1/fno/chain?underlying=MIDCPNIFTY&expiry=2026-12-29&as_of=2026-12-01",

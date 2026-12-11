@@ -97,6 +97,8 @@ def status(user: User = Depends(get_current_user)) -> dict[str, Any]:
             "stale": feed.is_stale(now),
             "subscriptions": feed.subscription_count(),
             "last_error": feed.last_error,
+            "running": live_runtime.feed_supervised,
+            "reason": live_runtime.feed_reason(feed.state, feed.is_stale(now)),
         },
         "runner": runtime.runner.status(),
         "feed_limits": {

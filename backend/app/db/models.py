@@ -1011,3 +1011,19 @@ class Mt5BotEvent(UUIDMixin, Base):
     kind: Mapped[str] = mapped_column(String(24))
     text: Mapped[str] = mapped_column(String(200), default="")
     order_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class LoginReminderSend(UUIDMixin, Base):
+    """One Flattrade login reminder (or the day's "connected" message) sent, per IST trading day
+    and slot, so a restart never sends it again (I-2)."""
+
+    __tablename__ = "login_reminder_sends"
+    __table_args__ = (
+        UniqueConstraint("day", "slot", name="uq_login_reminder_sends_day_slot"),
+        CheckConstraint(
+            "slot = 'connected' OR slot LIKE '__:__'", name="ck_login_reminder_sends_slot"
+        ),
+    )
+    day: Mapped[date] = mapped_column(Date)  # IST trading day
+    slot: Mapped[str] = mapped_column(String(16))  # "HH:MM" (IST) or "connected"
+    sent_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))

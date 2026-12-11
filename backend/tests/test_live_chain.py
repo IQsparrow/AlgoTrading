@@ -207,13 +207,16 @@ def test_the_live_chain_route_reports_real_data_and_market_iv(
 
 
 def test_the_live_chain_route_says_so_when_there_is_no_live_data(client: TestClient, auth_headers):
+    # Rewritten (I-2F item 1): was a bare 422 "no live index data"; now a retryable NO_PRICE_YET.
     r = client.get(
         "/api/v1/fno/chain/live",
         params={"underlying": "NIFTY", "expiry": EXPIRY.isoformat()},
         headers=auth_headers,
     )
-    assert r.status_code == 422
-    assert "no live index data" in r.json()["error"]["message"]
+    assert r.status_code == 503
+    error = r.json()["error"]
+    assert error["code"] == "NO_PRICE_YET" and "retry in a few seconds" in error["message"]
+    assert error["details"]["retry_after_seconds"] == 5
 
 
 def test_the_synthetic_chain_names_the_atm_strike_and_has_no_bid_ask_oi(

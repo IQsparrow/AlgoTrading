@@ -10,7 +10,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.core.errors import AppError, NotFoundError, ValidationError
+from app.core.errors import NotFoundError, ValidationError
 from app.core.time import now_utc
 from app.db.base import get_db
 from app.db.models import Instrument, User
@@ -112,11 +112,19 @@ def get_instrument_quote(
         raise ValidationError("the live market-data stack is not available")
     exchange = stack.exchange_of(instrument)
     manager = get_quote_subscription_manager(runtime.settings.live_max_subscriptions, runtime.feed)
-    dropped = manager.acquire(exchange, instrument.instrument_token)
+    holder = f"instrument-quote:{instrument.id}"
+    token = instrument.instrument_token
+    subscription_note: str | None = None
     try:
-        stack.pull_quote(exchange, instrument.instrument_token, now_utc())
-    except AppError:
-        raise
+        dropped = manager.acquire(exchange, token, holder)
+    except ValidationError as exc:
+        # Every stream slot is held by an open screen: answer from one REST quote instead.
+        dropped, subscription_note = [], exc.message
+    try:
+        stack.pull_quote(exchange, token, now_utc())
+    finally:
+        # One answer, no lasting hold: the key stays streamed until its slot is needed (I-2F).
+        manager.release(exchange, token, holder)
     now = now_utc()
     quote = runtime.quotes.get(exchange, instrument.instrument_token)
     age = runtime.quotes.age_seconds(exchange, instrument.instrument_token, now)
@@ -141,4 +149,6 @@ def get_instrument_quote(
         "stale": stale,
         "dropped": dropped_notice,
         "dropped_keys": [{"exchange": ex, "token": tok} for ex, tok in dropped],
+        "subscribed": subscription_note is None,
+        "subscription_note": subscription_note,
     }
