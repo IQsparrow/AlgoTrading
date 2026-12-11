@@ -15,7 +15,6 @@ import {
   problemLines,
   restartBanner,
   secretsLine,
-  sessionLine,
   validateForm,
 } from "./connections";
 
@@ -193,13 +192,6 @@ describe("live actions", () => {
     expect(restartBanner(status)).toBe("Restart the backend to switch broker.");
     expect(restartBanner({ ...status, restart_needed: false })).toBeNull();
     expect(restartBanner(null)).toBeNull();
-  });
-
-  it("summarises the session", () => {
-    expect(sessionLine(status)).toContain("connected until");
-    expect(sessionLine({ ...status, session: { ...status.session, connected: false } })).toBe(
-      "not connected",
-    );
   });
 });
 

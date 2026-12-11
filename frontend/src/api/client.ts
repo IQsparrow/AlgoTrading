@@ -14,6 +14,14 @@ const AUTH = "/api/v1/auth";
 /** Auth calls whose 401 means "wrong details" or "no session", never "renew and try again". */
 const NO_RENEW = [`${AUTH}/login`, `${AUTH}/refresh`, `${AUTH}/logout`, `${AUTH}/password`];
 let renewing: Promise<boolean> | null = null;
+/**
+ * Renew this long before the access token's own expiry (the server gives it 60 minutes), so the status polls never
+ * go out with an expired token and come back 401 every hour (docs/20 section 15, fault 7).
+ */
+export const RENEW_AHEAD_MS = 2 * 60 * 1000;
+/** After an early renewal that failed, wait this long before trying early again; the 401 path still covers it. */
+const EARLY_RETRY_MS = 30 * 1000;
+let lastEarlyRenewal = 0;
 
 export function removeLegacyToken(): void {
   try {
@@ -52,6 +60,33 @@ export function clearToken(): void {
   removeLegacyToken();
 }
 
+/** When the access token stops working, in ms since the epoch, read from its own `exp` claim; null if it has none. */
+export function tokenExpiresAt(token: string): number | null {
+  const part = token.split(".")[1];
+  if (part === undefined) return null;
+  try {
+    const padded = part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=");
+    const exp = (JSON.parse(atob(padded)) as { exp?: unknown } | null)?.exp;
+    return typeof exp === "number" && Number.isFinite(exp) ? exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The token to send: renewed first when it expires within RENEW_AHEAD_MS. Calls made together share the renewal. */
+async function currentToken(path: string, now = Date.now()): Promise<string | null> {
+  const token = getToken();
+  if (token === null || NO_RENEW.includes(path.split("?")[0])) return token;
+  const expiresAt = tokenExpiresAt(token);
+  if (expiresAt === null || expiresAt - now > RENEW_AHEAD_MS) return token;
+  if (renewing === null) {
+    if (now - lastEarlyRenewal < EARLY_RETRY_MS) return token;
+    lastEarlyRenewal = now;
+  }
+  await renewSession();
+  return getToken();
+}
+
 /** A new access token from the session cookie. Calls made at the same time share one renewal. */
 export function renewSession(): Promise<boolean> {
   if (renewing !== null) return renewing;
@@ -61,6 +96,7 @@ export function renewSession(): Promise<boolean> {
       const body = (await res.json().catch(() => null)) as { access_token?: unknown } | null;
       if (typeof body?.access_token !== "string") return false;
       setToken(body.access_token);
+      announceToken(body.access_token);
       return true;
     })
     .catch(() => false)
@@ -89,8 +125,26 @@ export function serveSession(): () => void {
   if (channel === null) return () => undefined;
   channel.onmessage = (event: MessageEvent<SessionMessage>) => {
     if (event.data?.type === "request" && memoryToken !== null) channel.postMessage({ type: "offer", token: memoryToken } satisfies SessionMessage);
+    // A tab that renewed shares the new token, so a tab that was given the older one does not poll with it until it expires.
+    if (event.data?.type === "offer" && typeof event.data.token === "string" && memoryToken !== null && laterToken(event.data.token, memoryToken)) {
+      memoryToken = event.data.token;
+    }
   };
   return () => channel.close();
+}
+
+function laterToken(offered: string, held: string): boolean {
+  const offeredAt = tokenExpiresAt(offered);
+  const heldAt = tokenExpiresAt(held);
+  return offered !== held && offeredAt !== null && (heldAt === null || offeredAt > heldAt);
+}
+
+/** Tells the other open tabs about a renewed token (memory to memory, never storage). */
+function announceToken(token: string): void {
+  const channel = openChannel();
+  if (channel === null) return;
+  channel.postMessage({ type: "offer", token } satisfies SessionMessage);
+  channel.close();
 }
 
 /** Ask the other open tabs for the session. Resolves true when one answered within the wait. */
@@ -128,7 +182,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, renewe
   if (init.body !== undefined) {
     headers.set("Content-Type", "application/json");
   }
-  const token = getToken();
+  const token = renewed ? getToken() : await currentToken(path);
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }

@@ -271,7 +271,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
       }} />;
     }
     if (market === "india") {
-      if (menu === "markets") return tab === "underlyings" ? <UnderlyingsScreen /> : tab === "watchlist" ? <Watchlist selectedId={selectedWatch ?? ""} onSelect={(instrument) => setSelectedWatch(instrument.id)} /> : <OptionChain onUseInStrategy={(right) => { setDraft({ optionHint: right }); go(resolvePlace(placeOf("india", "strategies"), role)); }} />;
+      if (menu === "markets") return tab === "underlyings" ? <UnderlyingsScreen /> : tab === "watchlist" ? <Watchlist selectedId={selectedWatch ?? ""} onSelect={(instrument) => setSelectedWatch(instrument.id)} liveQuotes session={status} /> : <OptionChain session={status} onUseInStrategy={(right) => { setDraft({ optionHint: right }); go(resolvePlace(placeOf("india", "strategies"), role)); }} />;
       if (menu === "chart") return <TradingScreen role={role} />;
       if (menu === "backtests") {
         return <BacktestsScreen target={drafts.backtestTarget} onDeploy={() => open("deployments")} onOpenAiSettings={() => open("ai")}

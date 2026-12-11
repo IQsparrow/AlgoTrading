@@ -8,6 +8,9 @@ export interface FlattradeStatus {
     stale: boolean;
     subscriptions: number;
     last_error: string;
+    /** Newer servers (I-2F): whether the feed supervisor runs, and why the feed is in its state, in words. */
+    running?: boolean;
+    reason?: string;
   };
   runner: {
     owns_lock: boolean;

@@ -1817,6 +1817,13 @@ body {
 .watch-item-actions { display: flex; gap: 2px; }
 .watch-item .ui-button { min-height: 32px; padding: 2px 8px; }
 .cw .watch-item .ui-button { min-height: 36px; }
+/* Markets > Watchlist: live numbers under each saved row (I-2F) */
+.watch-saved-live { max-height: none; gap: 8px; }
+.watch-saved-live .watch-item { flex-wrap: wrap; }
+.watch-quote { display: flex; flex-basis: 100%; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 0 12px 4px; font-size: 13px; }
+.watch-quote-cell { display: inline-flex; align-items: baseline; gap: 4px; }
+.watch-quote-label { color: var(--muted); font-size: 12px; }
+.watch-quote-note { color: var(--wait); font-size: 12px; }
 
 .cw .watchlist { overflow-y: auto; }
 

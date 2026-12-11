@@ -3,9 +3,22 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api/connections";
 import type { BrokerConnection, BrokerInfo, LiveStatus } from "../api/connections";
+import { listInstruments } from "../api/market";
+import type { Instrument } from "../api/types";
 import { Connections } from "./Connections";
 
 vi.mock("./ContractFilesCard", () => ({ ContractFilesCard: () => null }));
+vi.mock("../api/market", () => ({ listInstruments: vi.fn() }));
+// The real picker searches the server; this stand-in shows the selection and offers one other instrument.
+vi.mock("./InstrumentPicker", () => ({
+  InstrumentPicker: ({ label, selected, onSelect }: { label: string; selected: Instrument | null; onSelect: (i: Instrument) => void }) => (
+    <div aria-label={label}>
+      <span>Selected: {selected?.symbol ?? "none"}</span>
+      <button type="button" onClick={() => onSelect({ id: "s1", symbol: "SENSEX26DECFUT", exchange: "BSE", segment: "FUT", name: "", lot_size: 20,
+        tick_size: "0.05", active: true, expiry_date: "2026-12-24", instrument_token: "1122" })}>Pick SENSEX future</button>
+    </div>
+  ),
+}));
 vi.mock("../api/connections", () => ({
   checkConnection: vi.fn(), createConnection: vi.fn(), deleteConnection: vi.fn(), getLiveDiagnostics: vi.fn(),
   getLiveLoginUrl: vi.fn(), getLiveStatus: vi.fn(), listBrokers: vi.fn(), listConnections: vi.fn(), logoutLive: vi.fn(),
@@ -21,6 +34,11 @@ const connection: BrokerConnection = {
   id: "c1", broker_id: "flattrade", broker_name: "Flattrade", label: "Main", config: {}, secrets_set: ["api_key"], secrets_readable: true,
   is_live: true, live_since: null, last_check_at: null, last_check_ok: null, last_check_message: null, created_at: "",
 };
+/** Today is 12 Dec 2026 in these tests' data: the December future is the current month, November has expired. */
+const future = (id: string, expiry: string, token: string | null): Instrument => ({
+  id, symbol: `NIFTY${expiry}FUT`, exchange: "NSE", segment: "FUT", name: "NIFTY", lot_size: 65, tick_size: "0.1", active: true,
+  underlying_symbol: "NIFTY", expiry_date: expiry, data_source: token === null ? "synthetic" : "scrip_master", instrument_token: token,
+});
 const status = { broker_id: "flattrade", restart_needed: false, session: { connected: true, expires_at: null }, feed: { state: "up", stale: false } } as unknown as LiveStatus;
 
 function button(name: string): HTMLButtonElement {
@@ -31,6 +49,7 @@ beforeEach(() => {
   vi.mocked(api.listBrokers).mockResolvedValue({ items: [broker] });
   vi.mocked(api.listConnections).mockResolvedValue({ items: [connection] });
   vi.mocked(api.getLiveStatus).mockResolvedValue(status);
+  vi.mocked(listInstruments).mockResolvedValue([future("f0", "2026-11-25", "111"), future("f2", "2027-01-26", "333"), future("f1", "2099-12-30", null), future("fc", "2026-12-29", "222")]);
 });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
@@ -52,11 +71,49 @@ describe("Connections", () => {
     render(<Connections role="owner" />);
     await screen.findByText("Main");
     expect(button("Stop live").disabled).toBe(false);
-    expect(button("Diagnostics").disabled).toBe(false);
+    await waitFor(() => expect(button("Diagnostics").disabled).toBe(false));
     expect(screen.queryByText("Owner only")).toBeNull();
     expect(api.setConnectionLive).not.toHaveBeenCalled();
     fireEvent.click(button("Stop live"));
     await waitFor(() => expect(api.setConnectionLive).toHaveBeenCalledWith("c1", false));
+  });
+
+  it("Diagnostics sends the NIFTY current-month future's token and exchange, and a picked instrument's (fault 3)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-12T05:00:00Z"));
+    vi.mocked(api.getLiveDiagnostics).mockResolvedValue({ quotes: { stat: "Ok" }, series_rows: 0 });
+    render(<Connections role="owner" />);
+    expect(await screen.findByText("Selected: NIFTY2026-12-29FUT")).toBeTruthy();
+    expect(listInstruments).toHaveBeenCalledWith({ segment: "FUT", underlying: "NIFTY", limit: 50 });
+    expect(screen.getByText("Checks NIFTY2026-12-29FUT on NFO.")).toBeTruthy();
+    fireEvent.click(button("Diagnostics"));
+    await waitFor(() => expect(api.getLiveDiagnostics).toHaveBeenCalledWith("222", "NFO"));
+    expect(await screen.findByText(/series_rows/)).toBeTruthy();
+    fireEvent.click(button("Pick SENSEX future"));
+    fireEvent.click(button("Diagnostics"));
+    await waitFor(() => expect(api.getLiveDiagnostics).toHaveBeenLastCalledWith("1122", "BFO"));
+    vi.useRealTimers();
+  });
+
+  it("keeps Diagnostics off with a reason when no NIFTY future with a broker token is listed", async () => {
+    vi.mocked(listInstruments).mockResolvedValue([future("f1", "2099-12-30", null)]);
+    render(<Connections role="owner" />);
+    expect(await screen.findByText(/No NIFTY future with a broker token is listed/)).toBeTruthy();
+    expect(button("Diagnostics").disabled).toBe(true);
+    expect(api.getLiveDiagnostics).not.toHaveBeenCalled();
+  });
+
+  it("shows the session until an IST time and why the feed is in its state", async () => {
+    vi.mocked(api.getLiveStatus).mockResolvedValue({
+      ...status, session: { connected: true, issued_at: "2026-12-12T03:00:00Z", expires_at: "2026-12-12T18:00:00Z" },
+      feed: { state: "IDLE", stale: true, last_message_age_seconds: null, last_message_at: null, subscriptions: 0, last_error: "" },
+    } as unknown as LiveStatus);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-12T05:00:00Z"));
+    render(<Connections role="owner" />);
+    expect(await screen.findByText("connected until 23:30 IST")).toBeTruthy();
+    expect(screen.getByText(/Live feed not started on the server \(LIVE_FEED_ENABLED is off or the server needs a restart\)/)).toBeTruthy();
+    vi.useRealTimers();
   });
 
   it("waits for the role before enabling owner controls", async () => {

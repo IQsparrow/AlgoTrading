@@ -19,6 +19,8 @@ export interface Instrument {
   data_source?: string;
   /** False for India VIX and test indices: shown in charts and lists, never traded. Absent on older servers. */
   tradable?: boolean;
+  /** The broker's own token for live quotes; null when the instrument has none (synthetic). Absent in older saved watchlists. */
+  instrument_token?: string | null;
 }
 
 /** [ts_utc_iso, open, high, low, close, volume, open_interest|null, quality_flags] */
@@ -513,6 +515,12 @@ export interface ChainRow {
   /** Live rows only: the quote passed the fill rules, so IV and Greeks come from it. */
   usable?: boolean;
   quote_at?: string | null;
+  /** Live rows only: open interest change since the previous close; null when the quote does not say. */
+  oi_change?: string | null;
+  /** Live rows only: seconds since this leg's quote; null with no quote. */
+  quote_age_seconds?: number | null;
+  /** Live rows only: "live" (stream or a timed quote call), "stored", or null. */
+  quote_source?: string | null;
 }
 
 export interface OptionChain {
@@ -528,6 +536,16 @@ export interface OptionChain {
   iv_source: string;
   rates_status: string;
   caveat: string;
+  /** Live chain only. Null when not enough open interest is known. */
+  put_call_ratio?: string | null;
+  max_pain?: string | null;
+  /** Live chain only: the nearest future expiring on or after the option expiry. */
+  futures_price?: string | null;
+  futures_symbol?: string | null;
+  futures_expiry?: string | null;
+  spot_source?: string | null;
+  quotes_refused?: number;
+  rest_error?: string | null;
   rows: ChainRow[];
 }
 

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as fno from "../api/fno";
 import type { ChainRow, OptionChain as ChainData } from "../api/types";
 import type { Underlying } from "../api/fno";
+import { ApiError } from "../api/client";
 import { OptionChain } from "./OptionChain";
 
 vi.mock("../api/fno", () => ({ getLiveChain: vi.fn(), getSyntheticChain: vi.fn(), listLiveExpiries: vi.fn(), listSyntheticExpiries: vi.fn(), listUnderlyings: vi.fn() }));
@@ -94,6 +95,40 @@ describe("Option chain", () => {
     expect(fno.getSyntheticChain).toHaveBeenCalledTimes(1);
   });
 
+  it("waits with a note on NO_PRICE_YET, then shows future, PCR, max pain, OI change and quote age", async () => {
+    const finnifty: Underlying = { key: "FINNIFTY", display_name: "Nifty Financial Services", kind: "index", exchange: "NSE", segment: "NFO", active: true, sample: false,
+      source: "scrip_master", aliases: [], strike_step: "50", lot_size: 65, spot_instrument_id: null, spot_symbol: null, first_seen: null, last_seen: null };
+    vi.mocked(fno.listUnderlyings).mockResolvedValue({ items: [finnifty], total: 1, limit: 50, offset: 0 });
+    vi.mocked(fno.listLiveExpiries).mockResolvedValue({ underlying: "FINNIFTY", expiries: ["2026-12-29"] });
+    const live: ChainData = {
+      ...chain, underlying: "FINNIFTY", expiry: "2026-12-29", data_source: "flattrade_live", iv_source: "market",
+      futures_price: "24100.5", futures_symbol: "FINNIFTY-FUT", futures_expiry: "2026-12-29", put_call_ratio: "0.87", max_pain: "24000", rest_error: null,
+      rows: chain.rows.map((r) => ({ ...r, oi_change: r.strike === "24000" ? "500" : null, quote_age_seconds: 2.4 })),
+    };
+    vi.mocked(fno.getLiveChain)
+      .mockRejectedValueOnce(new ApiError(503, "NO_PRICE_YET", "No FINNIFTY price yet; retry in a few seconds."))
+      .mockResolvedValue(live);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<OptionChain />);
+      await screen.findByLabelText("Chain labels");
+      fireEvent.focus(screen.getByRole("combobox", { name: "Underlying" }));
+      fireEvent.click(await screen.findByRole("option", { name: /FINNIFTY/ }));
+      expect(await screen.findByText(/No FINNIFTY price yet.*Retrying by itself/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(await screen.findByText("PCR")).toBeTruthy();
+      expect(screen.queryByText(/Retrying by itself/)).toBeNull();
+      expect(screen.getByText(/Max pain/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Strike 24,000 details" }));
+      const ce = await screen.findByRole("region", { name: "CE detail" }).catch(() => screen.getByLabelText("CE detail"));
+      expect(within(ce).getByText("OI change")).toBeTruthy();
+      expect(within(ce).getByText("2 s")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the as-of snapshot for a sample underlying", async () => {
     vi.mocked(fno.listUnderlyings).mockResolvedValue({ items: [{ key: "TCS", display_name: "TCS", kind: "stock", exchange: "NSE", segment: "NFO", active: true, sample: true,
       source: "synthetic_sample", aliases: [], strike_step: null, lot_size: 175, spot_instrument_id: null, spot_symbol: null, first_seen: null, last_seen: null }], total: 1, limit: 50, offset: 0 });
@@ -117,5 +152,28 @@ describe("Option chain", () => {
     expect(screen.getByText("IV market")).toBeTruthy();
     expect(spy).toHaveBeenCalledWith(expect.any(Function), 3000);
     spy.mockRestore();
+  });
+
+  it("live mode with no broker session shows the log-in note, asks for no chain, and starts by itself after login", async () => {
+    const status = (connected: boolean) => ({
+      broker_id: "flattrade", restart_needed: false,
+      session: { connected, issued_at: null, expires_at: connected ? "2099-12-12T18:00:00Z" : null },
+      feed: { state: connected ? "CONNECTED" : "NO_TOKEN", last_message_at: null, last_message_age_seconds: null, stale: false, subscriptions: 0, last_error: "" },
+      runner: { owns_lock: false, last_run_at: null, watching: 0, last_error: "", last_summary: {} },
+      feed_limits: { stale_seconds: 10, quote_max_age_option_seconds: 10, quote_max_age_future_seconds: 10 },
+    });
+    vi.mocked(fno.listLiveExpiries).mockResolvedValue({ underlying: "NIFTY", expiries: ["2099-12-03"] });
+    vi.mocked(fno.getLiveChain).mockResolvedValue({ ...chain, data_source: "flattrade_live", iv_source: "market" });
+    const { rerender } = render(<OptionChain session={status(false)} />);
+    await screen.findByLabelText("Chain labels");
+    fireEvent.click(screen.getByRole("tab", { name: /Live/ }));
+    expect(await screen.findByText(/Not connected, log in \(Flattrade session not logged in today\)/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Connections" })).toBeTruthy();
+    expect(screen.queryByText(/Loading option chain/)).toBeNull();
+    expect(fno.getLiveChain).not.toHaveBeenCalled();
+    rerender(<OptionChain session={status(true)} />);
+    await waitFor(() => expect(fno.getLiveChain).toHaveBeenCalledWith("NIFTY", "2099-12-03", 10));
+    expect(await screen.findByText("REAL")).toBeTruthy();
+    expect(screen.queryByText(/Not connected, log in/)).toBeNull();
   });
 });

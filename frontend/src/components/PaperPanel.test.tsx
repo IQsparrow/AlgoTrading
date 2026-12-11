@@ -126,8 +126,10 @@ describe("Deployments workspace", () => {
   });
   it("disables live-paper Step, shows feed halts, and gates live creation for members", async () => {
     vi.mocked(paper.listDeployments).mockResolvedValue([{ ...deployment, mode: "paper-live" }]);
-    const feed = { feed: { stale: true, state: "TOKEN_EXPIRED", last_message_age_seconds: 14 } } as unknown as NonNullable<Parameters<typeof PaperPanel>[0]["feed"]>;
+    const feed = { session: { connected: false, issued_at: null, expires_at: null }, feed: { stale: true, state: "TOKEN_EXPIRED", last_message_age_seconds: 14 } } as unknown as NonNullable<Parameters<typeof PaperPanel>[0]["feed"]>;
     render(<PaperPanel role="member" feed={feed} />); await loaded();
+    expect(screen.getByText(/Not connected, log in \(Flattrade session expired, log in again\)/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Connections" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Step" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("Token expired. New entries are blocked.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "New deployment" }));

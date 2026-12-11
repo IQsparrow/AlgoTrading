@@ -121,6 +121,8 @@ export function logoutLive(): Promise<unknown> {
   return apiRequest(`${BASE}/broker/live/logout`, { method: "POST" });
 }
 
-export function getLiveDiagnostics(): Promise<Record<string, unknown>> {
-  return apiRequest(`${BASE}/broker/live/diagnostics`);
+/** Owner only. Two read-only market-data calls for one instrument: the broker token and its wire exchange (NFO, NSE...). */
+export function getLiveDiagnostics(instrumentToken: string, exch: string): Promise<Record<string, unknown>> {
+  const query = new URLSearchParams({ instrument_token: instrumentToken, exch });
+  return apiRequest(`${BASE}/broker/live/diagnostics?${query.toString()}`);
 }

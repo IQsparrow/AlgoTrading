@@ -17,6 +17,7 @@ import { describeInstrument, reconcileLabel, stepSummary, validateCapital } from
 import { DUPLICATE_DEPLOYMENT_TEXT, dayRealized, deploymentPayload, duplicateDeploymentId, istDay, signalSourceLabel } from "../lib/deployments";
 import { InstrumentPicker } from "./InstrumentPicker";
 import { DeploymentDetails } from "./DeploymentDetails";
+import { SessionNotice } from "./SessionNotice";
 import { Badge } from "./ui/Badge";
 import { Banner } from "./ui/Banner";
 import { Button } from "./ui/Button";
@@ -211,6 +212,9 @@ export function PaperPanel({ role = null, feed = null, rates = null, onOpenRisk 
         <ul>{data.recon.checks.map((check) => <li key={check.name}>{check.ok ? "OK" : "Mismatch"}: {check.name} — {check.detail}</li>)}</ul>
         <p className="ui-field-hint">Cash in ledger <Money value={data.recon.cash.ledger} />; expected from executions <Money value={data.recon.cash.expected} />.</p>
       </details>
+      {data.deployments.some((deployment) => deployment.mode === LIVE_MODE) && (
+        <SessionNotice status={feed} detail="Live-paper deployments wait for live bars and resume by themselves after login." />
+      )}
       <div className="deployment-card-list">
         {data.deployments.length === 0 && <EmptyState message="No deployments yet." action={{ label: "New deployment", onClick: () => openDrawer("deployment") }} />}
         {data.deployments.map((deployment) => {

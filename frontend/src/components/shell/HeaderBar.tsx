@@ -4,6 +4,7 @@ import type { AuthUser } from "../../api/auth";
 import type { LiveStatus } from "../../api/connections";
 import type { Mt5Connection } from "../../api/mt5";
 import type { MarketStatus } from "../../api/market";
+import { feedReason, sessionState } from "../../lib/brokerSession";
 import { fxMarketText } from "../../lib/fx";
 import { marketText, modeBadgeFor } from "../../lib/marketStatus";
 import { MARKETS, MENU_ITEMS, type MarketId, type MenuId, type ViewId } from "../../lib/nav";
@@ -95,6 +96,7 @@ export function HeaderBar(props: Props) {
   }, [menuOpen]);
 
   const feed = feedPill(india.status, india.statusFailed);
+  const session = sessionState(india.status, india.statusFailed, now);
   const exchange = marketText(india.market, india.marketFailed);
   const fxText = fxMarketText(fx, fxFailed);
   const mode = modeBadgeFor(india.market?.live_paper_active ?? null);
@@ -129,9 +131,19 @@ export function HeaderBar(props: Props) {
               <StatusPill tone={mt5.tone}>{mt5.text}</StatusPill>
             </button>
           ) : (
-            <button type="button" className="chip-button" onClick={() => props.onOpen("connections")} title="Open the broker connection">
-              <StatusPill tone={feed.tone}>{feed.text}</StatusPill>
-            </button>
+            <>
+              {session.kind !== "unknown" && (
+                <button type="button" className="chip-button" onClick={() => props.onOpen("connections")} title={`Flattrade session ${session.text}. Open the broker connection.`}>
+                  <StatusPill tone={session.tone}>{session.chip}</StatusPill>
+                </button>
+              )}
+              {(session.kind === "connected" || session.kind === "unknown") && (
+                <button type="button" className="chip-button" onClick={() => props.onOpen("connections")}
+                  title={india.status === null ? "Open the broker connection" : `Live feed: ${feedReason(india.status)}. Open the broker connection.`}>
+                  <StatusPill tone={feed.tone}>{feed.text}</StatusPill>
+                </button>
+              )}
+            </>
           )}
           <span className="market-status">
             <StatusPill tone={marketChip.tone}>{marketChip.text}</StatusPill>

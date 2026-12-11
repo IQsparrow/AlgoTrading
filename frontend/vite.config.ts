@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -13,5 +14,9 @@ export default defineConfig({
       "/api": { target: api, changeOrigin: true },
       "/health": { target: api, changeOrigin: true },
     },
+  },
+  test: {
+    // Node 25+ ships a global localStorage that shadows jsdom's; this puts a working one back.
+    setupFiles: ["./src/test/setupStorage.ts"],
   },
 });

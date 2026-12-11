@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from "lucide-react";
 import { apiRequest, errorMessage } from "../api/client";
+import type { LiveStatus } from "../api/connections";
 import type { Instrument } from "../api/types";
+import { EMPTY, priceText, quoteNote, sessionMissing, tickAge, type QuoteCell } from "../lib/brokerSession";
+import { formatAsOf } from "../lib/market";
 import { instrumentsUrl } from "../lib/market";
 import {
   activeList, addItem, createList, deleteList, loadWatchlists, moveItem, nameProblem, removeItem, renameList, saveWatchlists, seedState, setActive,
@@ -14,6 +17,8 @@ import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { EmptyState } from "./ui/EmptyState";
 import { FormField } from "./ui/FormField";
 import { SelectField } from "./ui/SelectField";
+import { SessionNotice } from "./SessionNotice";
+import { useInstrumentQuotes } from "./useInstrumentQuotes";
 
 const SEGMENTS = ["ALL", "IDX", "EQ", "FUT", "OPT"] as const;
 type SegmentFilter = (typeof SEGMENTS)[number];
@@ -25,9 +30,15 @@ interface Props {
   onSelect: (instrument: Instrument) => void;
   /** Bumped by the toolbar search button: focus the search box. */
   focusSearchSignal?: number;
+  /**
+   * Markets > Watchlist: show live prices for the saved rows, polled every 2 s while visible. `session` is the
+   * shell's broker status (null until known); with no session the rows wait and resume after login by themselves.
+   */
+  liveQuotes?: boolean;
+  session?: LiveStatus | null;
 }
 
-export function Watchlist({ selectedId, onSelect, focusSearchSignal = 0 }: Props) {
+export function Watchlist({ selectedId, onSelect, focusSearchSignal = 0, liveQuotes = false, session = null }: Props) {
   const [query, setQuery] = useState("");
   const [segment, setSegment] = useState<SegmentFilter>("ALL");
   const [items, setItems] = useState<Instrument[]>([]);
@@ -42,6 +53,9 @@ export function Watchlist({ selectedId, onSelect, focusSearchSignal = 0 }: Props
   const [confirmDelete, setConfirmDelete] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const list = activeList(store);
+  const sessionGone = liveQuotes && sessionMissing(session);
+  // Every saved row is asked: a stored copy may predate the contract import that gave it a broker token.
+  const quotes = useInstrumentQuotes(list.items.map((i) => i.id), liveQuotes && !sessionGone);
 
   const commit = useCallback((next: WatchlistState) => {
     setStore(next);
@@ -173,10 +187,11 @@ export function Watchlist({ selectedId, onSelect, focusSearchSignal = 0 }: Props
         </form>
       )}
       {notice && <Banner tone="info" text={notice} />}
+      {liveQuotes && list.items.length > 0 && <SessionNotice status={session} detail="Prices resume by themselves after login." />}
       {list.items.length === 0 ? (
         <EmptyState message="This list is empty. Search below and press Add to put instruments here." />
       ) : (
-        <ul className="watch-saved" aria-label={`${list.name} instruments`}>
+        <ul className={`watch-saved${liveQuotes ? " watch-saved-live" : ""}`} aria-label={`${list.name} instruments`}>
           {list.items.map((i, index) => (
             <li key={i.id} className="watch-item">
               <Button type="button" className={`instrument-row${i.id === selectedId ? " selected" : ""}`} onClick={() => onSelect(i)}>
@@ -186,6 +201,7 @@ export function Watchlist({ selectedId, onSelect, focusSearchSignal = 0 }: Props
                 {i.tradable === false && <span className="not-tradable-tag">not tradable</span>}
                 <span className="name">{i.name}</span>
               </Button>
+              {liveQuotes && <QuoteLine symbol={i.symbol} cell={quotes[i.id]} sessionGone={sessionGone} />}
               <span className="watch-item-actions">
                 <Button aria-label={`Move ${i.symbol} up`} title="Move up" disabled={index === 0} onClick={() => commit(moveItem(store, list.id, i.id, -1))}><ArrowUp size={14} aria-hidden="true" /></Button>
                 <Button aria-label={`Move ${i.symbol} down`} title="Move down" disabled={index === list.items.length - 1} onClick={() => commit(moveItem(store, list.id, i.id, 1))}><ArrowDown size={14} aria-hidden="true" /></Button>
@@ -251,5 +267,27 @@ export function Watchlist({ selectedId, onSelect, focusSearchSignal = 0 }: Props
         consequence={store.lists.length === 1 ? "This is your only list, so an empty one takes its place. The instruments themselves are not affected." : "The list is removed from this browser. The instruments themselves are not affected."}
         onClose={() => setConfirmDelete(false)} onConfirm={() => { commit(deleteList(store, list.id)); setConfirmDelete(false); setNotice(""); }} />
     </aside>
+  );
+}
+
+/** One saved row's live numbers: LTP, change, bid/ask and tick age; a dash for anything not sent. */
+function QuoteLine({ symbol, cell, sessionGone }: { symbol: string; cell: QuoteCell | undefined; sessionGone: boolean }) {
+  const quote = sessionGone ? null : (cell?.quote ?? null);
+  const note = quoteNote(cell, sessionGone);
+  const tickAt = quote?.feed_time ?? quote?.received_at ?? null;
+  return (
+    <span className="watch-quote" role="group" aria-label={`${symbol} quote`}>
+      <span className="watch-quote-cell"><span className="watch-quote-label">LTP</span><span className="ui-number">{priceText(quote?.ltp)}</span></span>
+      <span className="watch-quote-cell" title="The quote route sends no previous close yet, so the change is not shown.">
+        <span className="watch-quote-label">Chg</span><span className="ui-number">{EMPTY}</span>
+      </span>
+      <span className="watch-quote-cell"><span className="watch-quote-label">Bid / Ask</span>
+        <span className="ui-number">{priceText(quote?.bid)} / {priceText(quote?.ask)}</span></span>
+      <span className="watch-quote-cell" title={tickAt === null ? undefined : `Last tick ${formatAsOf(tickAt)}`}>
+        <span className="watch-quote-label">Age</span><span className="ui-number">{tickAge(quote?.age_seconds)}</span>
+      </span>
+      {note !== null && <span className="watch-quote-note" title={note.title}>{note.text}</span>}
+      {cell === undefined && !sessionGone && <span className="watch-quote-note">loading</span>}
+    </span>
   );
 }

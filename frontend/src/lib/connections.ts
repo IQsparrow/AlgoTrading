@@ -185,12 +185,3 @@ export function canConnect(connection: BrokerConnection, broker: BrokerInfo | un
 export function restartBanner(status: LiveStatus | null): string | null {
   return status?.restart_needed ? "Restart the backend to switch broker." : null;
 }
-
-/** Session and feed in one line each; nothing here is secret. */
-export function sessionLine(status: LiveStatus): string {
-  if (!status.session.connected) {
-    return "not connected";
-  }
-  const until = status.session.expires_at ? formatAsOf(status.session.expires_at) : "unknown";
-  return `connected until ${until}`;
-}

@@ -17,6 +17,10 @@ import {
   type LiveStatus,
   type UpdateConnectionBody,
 } from "../api/connections";
+import { listInstruments } from "../api/market";
+import type { Instrument } from "../api/types";
+import { feedReason, pickCurrentFuture, sessionState, wireExchange } from "../lib/brokerSession";
+import { DEFAULT_UNDERLYING, todayIst } from "../lib/chain";
 import { callbackNotice, STATUS_POLL_MS } from "../lib/live";
 import {
   canConnect,
@@ -26,13 +30,13 @@ import {
   lastCheckLine,
   restartBanner,
   secretsLine,
-  sessionLine,
   type Tone,
 } from "../lib/connections";
 import { formatAsOf } from "../lib/market";
 import { ownerGate } from "../lib/shell";
 import { ConnectionForm } from "./ConnectionForm";
 import { ContractFilesCard } from "./ContractFilesCard";
+import { InstrumentPicker } from "./InstrumentPicker";
 import { Badge } from "./ui/Badge";
 import { Banner } from "./ui/Banner";
 import { Button } from "./ui/Button";
@@ -55,6 +59,9 @@ export function Connections({ role = null }: { role?: string | null }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, { tone: Tone; text: string }>>({});
   const [diagnostics, setDiagnostics] = useState<string | null>(null);
+  // Diagnostics needs one instrument with a broker token; it starts on the NIFTY current-month future.
+  const [diagInstrument, setDiagInstrument] = useState<Instrument | null>(null);
+  const [diagDefault, setDiagDefault] = useState<"loading" | "found" | "none" | "failed">("loading");
   const [notice] = useState<string | null>(() => callbackNotice(window.location.search));
 
   useEffect(() => {
@@ -75,6 +82,21 @@ export function Connections({ role = null }: { role?: string | null }) {
       setError(errorText(err));
     });
   }, [reload]);
+
+  useEffect(() => {
+    let active = true;
+    listInstruments({ segment: "FUT", underlying: DEFAULT_UNDERLYING, limit: 50 })
+      .then((list) => {
+        if (!active) return;
+        const pick = pickCurrentFuture(list, todayIst());
+        setDiagInstrument((current) => current ?? pick);
+        setDiagDefault(pick === null ? "none" : "found");
+      })
+      .catch(() => active && setDiagDefault("failed"));
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -149,10 +171,21 @@ export function Connections({ role = null }: { role?: string | null }) {
       setStatus(await getLiveStatus());
     });
 
+  const diagToken = diagInstrument?.instrument_token ?? null;
   const onDiagnostics = () =>
     act("diagnostics", async () => {
-      setDiagnostics(JSON.stringify(await getLiveDiagnostics(), null, 2));
+      if (diagInstrument === null || !diagToken) return;
+      setDiagnostics(JSON.stringify(await getLiveDiagnostics(diagToken, wireExchange(diagInstrument)), null, 2));
     });
+  const diagHint =
+    diagInstrument === null
+      ? diagDefault === "loading"
+        ? "Finding the NIFTY current-month future..."
+        : `${diagDefault === "failed" ? "Could not look up the NIFTY future." : "No NIFTY future with a broker token is listed (import the contract files)."} Pick an instrument.`
+      : !diagToken
+        ? `${diagInstrument.symbol} has no broker token; pick a real instrument.`
+        : `Checks ${diagInstrument.symbol} on ${wireExchange(diagInstrument)}.`;
+  const session = status === null ? null : sessionState(status);
 
   const banner = restartBanner(status);
   const editingConnection =
@@ -188,7 +221,7 @@ export function Connections({ role = null }: { role?: string | null }) {
               <Button onClick={() => void onDisconnect()} disabled={gate.disabled || !status.session.connected || busyId === "session"} title={gate.hint ?? undefined}>
                 Disconnect
               </Button>
-              <Button onClick={() => void onDiagnostics()} disabled={gate.disabled} busy={busyId === "diagnostics"} title={gate.hint ?? undefined}>
+              <Button onClick={() => void onDiagnostics()} disabled={gate.disabled || !diagToken} busy={busyId === "diagnostics"} title={gate.hint ?? diagHint}>
                 Diagnostics
               </Button>
               {gate.hint !== null && <span className="ui-field-hint">{gate.hint}</span>}
@@ -196,13 +229,18 @@ export function Connections({ role = null }: { role?: string | null }) {
           </div>
           <dl className="live-status">
             <dt>Session</dt>
-            <dd>{sessionLine(status)}</dd>
+            <dd>{session?.text}</dd>
             <dt>Feed</dt>
             <dd>
               {enumLabel(status.feed.state)}
-              {status.feed.stale ? " (stale)" : ""}
+              {status.feed.stale ? " (stale)" : ""}: {feedReason(status)}
+              {status.feed.last_error !== "" ? ` · last error: ${status.feed.last_error}` : ""}
             </dd>
           </dl>
+          <div className="conn-diagnostics-pick">
+            <InstrumentPicker label="Diagnostics instrument" selected={diagInstrument} onSelect={setDiagInstrument} disabled={gate.disabled} />
+            <p className="ui-field-hint">{diagHint}</p>
+          </div>
           {diagnostics !== null && <pre className="conn-diagnostics">{diagnostics}</pre>}
         </section>
       )}
