@@ -2525,3 +2525,15 @@ button,
   .ui-card, .ui-kpi { padding: 16px; }
   .ui-kpi-value { font-size: 22px; overflow-wrap: normal; white-space: nowrap; }
 }
+
+/* P-1b (owner: "all start and end at the edge"): the header, the menu and the banners share the page frame,
+   so the logo, the owner chip, every banner and the content start and end on the same two lines. */
+:root { --frame-gutter: clamp(20px, 4vw, 64px); --frame-max: 1440px; --frame-inline: max(var(--frame-gutter), calc((100% - var(--frame-max)) / 2)); }
+.hdr .hdr-row { padding-inline: var(--frame-inline); }
+.banner-stack { gap: 8px; padding: 12px var(--frame-inline) 0; }
+.banner-stack:empty { display: none; }
+.banner-stack > .banner { border: 1px solid var(--line); border-radius: var(--radius-well); padding: 10px 16px; }
+.shell-content { padding-inline: var(--frame-gutter); }
+@media (max-width: 767px) {
+  :root { --frame-gutter: 16px; }
+}

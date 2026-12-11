@@ -747,3 +747,5 @@ Owner said the screens looked plain, text sat in the corners and there were too 
 | Phone: section tabs clipped, KPI numbers wrapped | Frame children never shrink; KPI number 22 px on a phone |
 
 Check: no screen has text within 12 px of the left edge, and no screen scrolls sideways at 1440 or 375 px.
+
+P-1b (same day, owner: "all start and end at the edge"): the header rows, the menu and the banners now share the page frame, so the logo, the owner chip, every banner and the content start and end on the same two lines. The margin grows with the window (`--frame-gutter: clamp(20px, 4vw, 64px)`, about 58 px at 1440 px, 16 px on a phone); content stays at most 1440 px wide, centred. Banners are rounded cards inside the frame instead of full-width strips.
