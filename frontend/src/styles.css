@@ -2546,3 +2546,24 @@ button,
   .hdr-nav .pill-row { gap: 2px; }
   .hdr-nav .pill { padding: 8px 12px; }
 }
+
+/* Instrument picker: one field over two form columns. Left, one search box with the segment filter inside it;
+   right, the matching instruments. Both at the height of every other field. */
+.instrument-picker { grid-column: span 2; }
+.instrument-picker-controls { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+.instrument-picker-search {
+  display: flex; align-items: stretch; min-width: 0; min-height: 44px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: var(--radius-well); background: var(--surface-2);
+}
+.instrument-picker-search:focus-within { border-color: var(--line-strong); }
+.instrument-picker-search select {
+  flex: none; width: auto; min-height: 0; margin: 4px; padding: 0 28px 0 12px;
+  border: 0; border-radius: calc(var(--radius-well) - 4px); background-color: var(--raised); font-size: 13px;
+}
+.instrument-picker-search input { flex: 1; min-width: 0; min-height: 0; border: 0; border-radius: 0; background: transparent; }
+.instrument-picker-search input:focus { outline: none; }
+.instrument-picker-controls > select { width: 100%; min-width: 0; min-height: 44px; }
+@media (max-width: 767px) {
+  .instrument-picker { grid-column: auto; }
+  .instrument-picker-controls { grid-template-columns: 1fr; row-gap: 8px; }
+}

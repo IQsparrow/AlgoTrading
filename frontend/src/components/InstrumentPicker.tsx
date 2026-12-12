@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { apiRequest, errorMessage } from "../api/client";
 import type { Instrument } from "../api/types";
 import { instrumentsUrl } from "../lib/market";
@@ -58,44 +58,50 @@ export function InstrumentPicker({ label = "Instrument", selected, onSelect, dis
     };
   }, [query, segment]);
 
+  const resultId = useId();
   const options = selected && !items.some((i) => i.id === selected.id) ? [selected, ...items] : items;
 
   return (
-    <label>
-      {label}
-      <select aria-label={`${label} segment`} disabled={disabled} value={segment} onChange={(e) => setSegment(e.target.value)}>
-        {SEGMENTS.map((s) => (
-          <option key={s.value} value={s.value}>{s.label}</option>
-        ))}
-      </select>
-      <input
-        type="search"
-        aria-label={`${label} search`}
-        disabled={disabled}
-        placeholder="Search symbol"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      <select
-        aria-label={label}
-        disabled={disabled}
-        value={selected?.id ?? ""}
-        onChange={(e) => {
-          const found = options.find((i) => i.id === e.target.value);
-          if (found) {
-            onSelect(found);
-          }
-        }}
-      >
-        {options.length === 0 && <option value="">(no matches)</option>}
-        {options.length > 0 && placeholder && !selected && <option value="" disabled>{placeholder}</option>}
-        {options.map((i) => (
-          <option key={i.id} value={i.id}>
-            {optionLabel(i)}
-          </option>
-        ))}
-      </select>
+    <div className="ui-field instrument-picker">
+      <label htmlFor={resultId}>{label}</label>
+      <div className="instrument-picker-controls">
+        <div className="instrument-picker-search">
+          <select aria-label={`${label} segment`} disabled={disabled} value={segment} onChange={(e) => setSegment(e.target.value)}>
+            {SEGMENTS.map((s) => (
+              <option key={s.value} value={s.value}>{s.label}</option>
+            ))}
+          </select>
+          <input
+            type="search"
+            aria-label={`${label} search`}
+            disabled={disabled}
+            placeholder="Search symbol"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        <select
+          id={resultId}
+          aria-label={label}
+          disabled={disabled}
+          value={selected?.id ?? ""}
+          onChange={(e) => {
+            const found = options.find((i) => i.id === e.target.value);
+            if (found) {
+              onSelect(found);
+            }
+          }}
+        >
+          {options.length === 0 && <option value="">(no matches)</option>}
+          {options.length > 0 && placeholder && !selected && <option value="" disabled>{placeholder}</option>}
+          {options.map((i) => (
+            <option key={i.id} value={i.id}>
+              {optionLabel(i)}
+            </option>
+          ))}
+        </select>
+      </div>
       {error && <span className="bt-error">{error}</span>}
-    </label>
+    </div>
   );
 }
