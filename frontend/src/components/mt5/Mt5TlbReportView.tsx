@@ -59,7 +59,7 @@ function SetColumn({ id, set, currency }: { id: keyof typeof SET_TITLES; set: Mt
  * Trendline Breaker over stored broker bars, three ways side by side. The server runs the model and the
  * simulations; this screen sends the choices and shows the answer.
  */
-export function Mt5TlbReportView({ connection, initialSymbol = "", onBack }: { connection: Mt5Connection; initialSymbol?: string; onBack: () => void }) {
+export function Mt5TlbReportView({ connection, initialSymbol = "", onBack }: { connection: Mt5Connection; initialSymbol?: string; onBack?: () => void }) {
   const [symbol, setSymbol] = useState(initialSymbol);
   const [timeframe, setTimeframe] = useState<Mt5Timeframe>("M1");
   const [from, setFrom] = useState(() => isoDay(Date.now() - 30 * DAY_MS));
@@ -120,17 +120,19 @@ export function Mt5TlbReportView({ connection, initialSymbol = "", onBack }: { c
 
   return (
     <section className="mt5-tlb-report" aria-label="Trendline Breaker report">
-      <div className="mt5-bot-head">
-        <Button onClick={onBack}>Back to bots</Button>
-        <h3>Trendline Breaker report</h3>
-      </div>
+      {onBack && (
+        <div className="mt5-bot-head">
+          <Button onClick={onBack}>Back to bots</Button>
+          <h3>Trendline Breaker report</h3>
+        </div>
+      )}
       <p className="ui-field-hint">
         Runs the model over bars already stored from the broker (bid prices) and shows the trades three ways. Nothing is sent to the broker.
       </p>
       <form className="mt5-tlb-form" onSubmit={(e) => { e.preventDefault(); void run(); }}>
-        <div className="ui-field">
-          <span>Symbol: <strong>{symbol || "none chosen"}</strong></span>
+        <div className="ui-field mt5-tlb-symbol">
           <SymbolSearch connectionId={connection.id} current={symbol} onPick={setSymbol} />
+          <span className="ui-field-hint">Symbol: <strong>{symbol || "none chosen"}</strong></span>
         </div>
         <SelectField label="Timeframe" value={timeframe} onValueChange={(v) => setTimeframe(v as Mt5Timeframe)} options={MT5_TIMEFRAMES.map((t) => ({ value: t, label: t }))} />
         <label>From (UTC date)<input type="date" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
@@ -142,7 +144,7 @@ export function Mt5TlbReportView({ connection, initialSymbol = "", onBack }: { c
         <label>Risk : reward<input inputMode="decimal" aria-label="Risk reward" value={value("rr", "2")} onChange={(e) => setText({ ...text, rr: e.target.value })} /></label>
         <label>Max bars in trade<input inputMode="numeric" aria-label="Max bars" value={value("maxbars", "0")} onChange={(e) => setText({ ...text, maxbars: e.target.value })} /></label>
         <SelectField label="Target measured from" value={basis} onValueChange={setBasis} options={[{ value: "fill", label: "The fill price" }, { value: "line", label: "The indicator's target price" }]} />
-        <label>Max chase (x stop distance, blank = off)<input inputMode="decimal" aria-label="Max chase" value={value("chase", "")} onChange={(e) => setText({ ...text, chase: e.target.value })} /></label>
+        <label title="Times the stop distance; leave blank for no limit">Max chase (× stop)<input inputMode="decimal" aria-label="Max chase" value={value("chase", "")} onChange={(e) => setText({ ...text, chase: e.target.value })} /></label>
         <label>Lots<input inputMode="decimal" aria-label="Lots" value={value("lots", "0.01")} onChange={(e) => setText({ ...text, lots: e.target.value })} /></label>
         <label>Commission per lot<input inputMode="decimal" aria-label="Commission per lot" value={value("fee", "0")} onChange={(e) => setText({ ...text, fee: e.target.value })} /></label>
         <div className="mt5-tlb-buttons">

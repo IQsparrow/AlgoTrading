@@ -107,13 +107,13 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed, report = fals
   return (
     <section className="mt5-bots" aria-label="Strategy bots">
       <div className="mt5-markets-head">
-        <h2>Bots (MT5)</h2>
+        <h2>{report ? "Trendline Breaker report" : "Bots (MT5)"}</h2>
         <SelectField label="Connection" value={connection.id} onValueChange={pick}
           options={connections.map((c) => ({ value: c.id, label: c.label }))} />
       </div>
       <Mt5ConnectionLine connection={connection} />
       {loadError !== "" && <Banner tone="danger" text={loadError} />}
-      {bots.botsEnabled === false && bots.items !== null && (
+      {!report && bots.botsEnabled === false && bots.items !== null && (
         <InlineNote text="Bots are switched off on the server: you can make and edit bots, but none can start or send an order."
           help={<HelpTip label="Bots switched off">The server setting MT5_BOTS_ENABLED is not true. The owner turns it on in the server settings.</HelpTip>} />
       )}
@@ -144,7 +144,7 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed, report = fals
           onCreated={(bot) => { onDraftUsed?.(); void bots.reload(); setMode({ kind: "bot", id: bot.id }); }}
           onCancel={() => { onDraftUsed?.(); setMode({ kind: "list" }); }} />
       )}
-      {mode.kind === "report" && <Mt5TlbReportView connection={connection} onBack={() => setMode({ kind: "list" })} />}
+      {mode.kind === "report" && <Mt5TlbReportView connection={connection} onBack={report ? undefined : () => setMode({ kind: "list" })} />}
       {mode.kind === "bot" && (
         <Mt5BotPage connection={connection} deploymentId={mode.id} onBack={() => setMode({ kind: "list" })} onChanged={() => void bots.reload()} />
       )}

@@ -2567,3 +2567,73 @@ button,
   .instrument-picker { grid-column: auto; }
   .instrument-picker-controls { grid-template-columns: 1fr; row-gap: 8px; }
 }
+
+/* Trendline Breaker report form: the same fields as everywhere else, on one even grid; buttons on their own row. */
+.mt5-tlb-form { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px 16px; align-items: start; }
+.mt5-tlb-form label { gap: 4px; font-size: 12.5px; color: var(--muted); }
+.mt5-tlb-form input, .mt5-tlb-form select { min-height: 44px; }
+.mt5-tlb-form .mt5-tlb-symbol { grid-column: span 2; }
+.mt5-tlb-form .mt5-search { min-width: 0; }
+.mt5-tlb-form .mt5-search input { width: 100%; }
+.mt5-tlb-buttons { grid-column: 1 / -1; }
+@media (max-width: 767px) { .mt5-tlb-form .mt5-tlb-symbol { grid-column: auto; } }
+
+/* Instrument rows read left to right (they were centred like buttons): symbol, segment, expiry, name. */
+.instrument-row.ui-button,
+.instrument-row {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start;
+  gap: 2px 8px; text-align: left; min-height: 0; border-radius: 12px;
+}
+.instrument-row .name { flex-basis: 100%; }
+.instrument-row:hover { background: var(--well); }
+/* Section labels in sentence case, like every other heading (no small uppercase labels). */
+.panel-title { font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--text); }
+/* A note's action stays on one line. */
+.ui-note .ui-button { white-space: nowrap; flex: none; }
+
+/* Markets › Watchlist: the side list shown as a full page, inside a card. */
+.shell-content > .watchlist {
+  width: 100%; padding: 24px; gap: 12px;
+  border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card);
+}
+.shell-content > .watchlist > .panel-title { font-size: 15px; }
+.shell-content > .watchlist .instrument-row { padding: 10px 14px; }
+.shell-content > .watchlist .instrument-row .name { flex-basis: auto; }
+.shell-content > .watchlist .instrument-list { overflow: visible; }
+.watchlist .search { min-height: 40px; padding: 0 14px; border-radius: var(--radius-well); }
+
+/* Home: an equity card with no line yet takes one row, not two. */
+.home-grid > .home-curve.is-empty { grid-row: auto; }
+
+/* Charges calculator: a form card at a readable width; the result table beside it on a wide screen. */
+.charges {
+  display: grid; gap: 16px; padding: 24px;
+  border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); box-shadow: var(--shadow-card);
+}
+.charges-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
+.charges-form > button { grid-column: 1 / -1; justify-self: start; }
+@media (max-width: 1023px) { .charges-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 767px) { .charges-form { grid-template-columns: 1fr; } }
+
+/* MT5 symbol search: a normal-height field, at most as wide as a form field pair. */
+.mt5-search input { width: 100%; min-height: 44px; padding: 0 14px; border-radius: var(--radius-well); }
+.mt5-search { max-width: 520px; }
+.mt5-tlb-form .mt5-search { max-width: none; }
+
+/* Settings › Market calendar: fields at the normal height, on one row with the Add button. */
+.calendar-add { display: grid; grid-template-columns: minmax(160px, 220px) minmax(200px, 1fr) auto; gap: 12px 16px; align-items: end; }
+.calendar-add label, .calendar-paste { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.calendar-add input { min-height: 44px; padding: 0 14px; border-radius: var(--radius-well); }
+.calendar-add .ui-button { min-height: 44px; }
+.calendar-paste textarea { padding: 12px 14px; border-radius: var(--radius-well); color: var(--text); }
+@media (max-width: 767px) { .calendar-add { grid-template-columns: 1fr; } }
+
+/* Phone: tab rows wrap so every tab shows whole; the header's scrolling rows fade at the edge to show there is more. */
+@media (max-width: 767px) {
+  .ui-tabs { flex-wrap: wrap; overflow-x: visible; row-gap: 4px; }
+  .hdr-chips, .hdr-nav { -webkit-mask-image: linear-gradient(to right, black 88%, transparent); mask-image: linear-gradient(to right, black 88%, transparent); }
+}
+.ui-help-text { transform: translateX(calc(-50% + var(--help-shift, 0px))); }
+/* The "?" stays a small circle beside a heading (it was stretched to the heading's height). */
+.ui-help { align-items: center; align-self: center; }
+.ui-help-button { flex: none; width: 20px; height: 20px; min-height: 0; min-width: 0; }

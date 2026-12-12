@@ -183,11 +183,11 @@ export function MarketCalendar({ role, onSaved }: Props) {
           Name
           <input value={name} onChange={(e) => setName(e.target.value)} disabled={gate.disabled || busy} />
         </label>
-        <button type="button" onClick={addRow} disabled={gate.disabled || busy}>
+        <button type="button" className="ui-button" onClick={addRow} disabled={gate.disabled || busy}>
           Add
         </button>
       </div>
-      <label>
+      <label className="calendar-paste">
         Paste holidays, one per line: YYYY-MM-DD name
         <textarea
           rows={4}
@@ -198,7 +198,7 @@ export function MarketCalendar({ role, onSaved }: Props) {
         />
       </label>
       <div className="paper-actions">
-        <button type="button" onClick={addFromPaste} disabled={gate.disabled || busy || paste.trim() === ""}>
+        <button type="button" className="ui-button" onClick={addFromPaste} disabled={gate.disabled || busy || paste.trim() === ""}>
           Add from paste
         </button>
       </div>

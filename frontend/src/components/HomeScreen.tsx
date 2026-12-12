@@ -113,7 +113,7 @@ function Curve({ s }: { s: HomeSummary }) {
   const first = s.curve.points[0];
   const last = s.curve.points[s.curve.points.length - 1];
   return (
-    <section className="ui-card home-card home-curve" aria-label="Equity curve">
+    <section className={`ui-card home-card home-curve${shape === null ? " is-empty" : ""}`} aria-label="Equity curve">
       <div className="home-card-head">
         <div className="ui-heading-row"><h3>Equity, last 30 days</h3><HelpTip label="How the curve is made">{CURVE_NOTE[s.curve.basis]}</HelpTip></div>
         {shape && <Delta value={curveChange(shape.first, shape.last)} />}

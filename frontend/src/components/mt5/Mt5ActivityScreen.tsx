@@ -43,9 +43,12 @@ function Deals({ id }: { id: string }) {
     load();
   }, [load]);
   return (
-    <DataTable label="Deals" columns={DEAL_COLUMNS} rows={items ?? []} rowKey={(d) => String(d.ticket)} dense
-      loading={items === null && error === ""} error={error !== "" && items === null ? error : undefined} onRetry={load}
-      emptyMessage="No deals yet on this account." />
+    <section className="ui-card mt5-orders-log" aria-label="Deals">
+      <h3>Deals</h3>
+      <DataTable label="Deals" columns={DEAL_COLUMNS} rows={items ?? []} rowKey={(d) => String(d.ticket)} dense
+        loading={items === null && error === ""} error={error !== "" && items === null ? error : undefined} onRetry={load}
+        emptyMessage="No deals yet on this account." />
+    </section>
   );
 }
 
@@ -57,12 +60,13 @@ function Results({ id, currency }: { id: string; currency: string }) {
     { key: "today", label: `Today (${currency})`, numeric: true, render: (b) => <span className={`ui-value-${moneyTone(b.today)}`}>{signedMoney(b.today, "")}</span> },
   ];
   return (
-    <>
+    <section className="ui-card mt5-orders-log" aria-label="Bot results">
+      <h3>Bot results</h3>
       <DataTable label="Bot results" columns={columns} rows={bots.items ?? []} rowKey={(b) => b.id} dense
         loading={bots.items === null && bots.error === ""} error={bots.error !== "" && bots.items === null ? bots.error : undefined}
         onRetry={() => void bots.reload()} emptyMessage="No bots yet. Create one in Automation." />
       <p className="ui-field-hint">Open a bot in Automation for its decisions, orders and every trade.</p>
-    </>
+    </section>
   );
 }
 
