@@ -21,6 +21,9 @@ docker compose -f infra/docker-compose.yml up --build
 - App: http://127.0.0.1:5173 · API health: http://127.0.0.1:8000/health
 - First user: `docker compose -f infra/docker-compose.yml exec backend python -m scripts.create_owner`
 
+## Use it
+Step-by-step guide (screens, strategies, F&O backtests, paper trading, Forex): [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md).
+
 ## Check
 ```bash
 make check

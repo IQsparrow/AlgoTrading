@@ -1,0 +1,405 @@
+# Ragent — User Guide
+
+How to use the app, from first start to an F&O backtest and a paper deployment.
+
+> **Paper only.** Ragent never places a real order on the Indian side. Forex orders go only to an MT5 **demo** account, and only when you switch them on. A good backtest does not prove a strategy will make money.
+
+---
+
+## Contents
+
+1. [Start the app](#1-start-the-app)
+2. [The screen layout](#2-the-screen-layout)
+3. [Data: what is real and what is sample](#3-data-what-is-real-and-what-is-sample)
+4. [Markets: watchlist, option chain, underlyings](#4-markets-watchlist-option-chain-underlyings)
+5. [Chart](#5-chart)
+6. [Strategies: build a rule set](#6-strategies-build-a-rule-set)
+7. [Backtest F&O step by step](#7-backtest-fo-step-by-step)
+8. [Read the backtest result](#8-read-the-backtest-result)
+9. [Sweep and Compare](#9-sweep-and-compare)
+10. [Paper trading (Automation)](#10-paper-trading-automation)
+11. [Activity: journal and daily summary](#11-activity-journal-and-daily-summary)
+12. [Forex and MT5](#12-forex-and-mt5)
+13. [Settings](#13-settings)
+14. [Rules the app always follows](#14-rules-the-app-always-follows)
+15. [Common problems](#15-common-problems)
+
+---
+
+## 1. Start the app
+
+On a fresh machine:
+
+```bash
+cp .env.example .env
+```
+
+```bash
+docker compose -f infra/docker-compose.yml up --build
+```
+
+Create the first (owner) user once:
+
+```bash
+docker compose -f infra/docker-compose.yml exec backend python -m scripts.create_owner
+```
+
+Open **http://127.0.0.1:5173** and sign in. The API health check is at http://127.0.0.1:8000/health.
+
+Keys (broker, Telegram, AI) are never typed into `.env` by hand from this guide: enter them under **Settings › Connections**, where they are stored encrypted.
+
+---
+
+## 2. The screen layout
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ (R)  India | Forex     Kill switch   🔔   OWNER               │  header
+│ status chips: broker, feed, market open/closed               │
+│ Home  Markets  Chart  Strategies  Backtests  Automation ...  │  menu
+├──────────────────────────────────────────────────────────────┤
+│                       page content                           │
+└──────────────────────────────────────────────────────────────┘
+```
+
+- **India / Forex** switches the whole app between the two markets. Each has its own menu.
+- **Kill switch** stops every new paper order at once. It is checked before every order.
+- Banners appear only when something needs you now (session expired, kill switch on, feed down).
+- A **?** next to a title opens a short explanation of that screen.
+- Every address can be bookmarked, for example `#/india/backtests/runs` or `#/settings/risk`.
+
+| Menu (India) | What it is for |
+|---|---|
+| Home | Account at a glance: equity, today's P&L, running deployments |
+| Markets | Watchlist, option chain, list of F&O underlyings |
+| Chart | Candles, indicators, drawings, bar replay |
+| Strategies | Build, check and version rule sets |
+| Backtests | Run, Sweep, Compare |
+| Automation | Paper deployments, Telegram signals |
+| Activity | Journal, daily summary |
+| Tools | Charges calculator |
+| Settings | Connections, risk limits, charges, alerts, users, account |
+
+---
+
+## 3. Data: what is real and what is sample
+
+Every chart, chain and backtest result carries a label: **REAL** or **SYNTHETIC**. The two are never mixed in one series.
+
+| Data | Where it comes from |
+|---|---|
+| Contract list (all F&O underlyings, expiries, strikes, lot sizes) | Flattrade's public contract files, imported daily at 08:30 IST. **Settings › Connections › Flattrade › Contract files › Refresh now** imports them on demand. |
+| Live prices | The Flattrade feed, after you log in to Flattrade that day. Ticks become 1-minute bars marked REAL. |
+| Older history | Fetched from the broker when you are logged in. *Status: the broker's history calls failed in the 10–11 Dec 2026 checks, so history depth is not confirmed yet (docs/20 §15).* |
+| Your own files | **Chart › Import CSV bars for this series** (owner only). |
+| Sample names | NIFTY, BANKNIFTY and three stocks have a labelled **SYNTHETIC** sample so you can try every feature offline. |
+
+**What this means for F&O backtests today:** a backtest on REAL data needs real bars stored for the range you pick (from the live feed or a CSV import). Without them, use a sample name; the result is labelled SYNTHETIC.
+
+---
+
+## 4. Markets: watchlist, option chain, underlyings
+
+**Watchlist** (`Markets › Watchlist`): your instruments with live quotes. First use adds NIFTY 50, NIFTY BANK, NIFTY FIN SERVICE, NIFTY MID SELECT, SENSEX and INDIA VIX. Search to add more; the segment filter narrows to All segments, Indices, Equity, Futures or Options.
+
+**Option chain** (`Markets › Option chain`): read only.
+
+1. Pick an underlying (search by name; Indices or Stocks; NSE or BSE).
+2. Pick a mode:
+   - **Live (stored real quotes, every 3 s)**: needs a Flattrade login.
+   - **As-of snapshot (synthetic)**: sample names only. Pick an **As of** date.
+3. Pick an **Expiry** tab and **Strikes each side** (1–40).
+4. Click a strike to see its Greeks (delta, gamma, theta per day, vega, IV). Put/call ratio, max pain and the futures price show when the live quote has them.
+
+**Underlyings** (`Markets › Underlyings`): every F&O name from the contract files, with today's lot size, lot size per expiry, expiries and strike step. "Not tradable" marks names such as INDIA VIX.
+
+---
+
+## 5. Chart
+
+1. Pick an instrument and a timeframe (1m, 5m, 15m, 1h, 1d).
+2. Add indicators from the indicator bar (EMA, SMA, RSI, ATR, MACD, VWAP).
+3. Draw lines with the drawing toolbar.
+4. **Bar replay**: step through history bar by bar to see how a setup unfolds, without seeing the future.
+5. **Import CSV bars for this series** (owner): adds your own bars to the selected series.
+
+---
+
+## 6. Strategies: build a rule set
+
+A strategy is a set of rules saved as **versions**. A saved version never changes; editing and saving makes v2, v3, … Backtests and deployments always point to one exact version, so a result can be repeated.
+
+### 6.1 Create
+
+1. Open **Strategies**.
+2. Type a name and click **Create strategy**, or start from a **template**, or **Import** one (see docs/26).
+3. Edit in **Form** (easiest), **JSON** or **Graph**.
+4. Click **Validate**. Fix anything listed under **Validation issues** (each issue names the field).
+5. Click **Save version**.
+
+### 6.2 The form, section by section
+
+| Section | Fields |
+|---|---|
+| **Basics** | Name · Timeframe · Entry session start / end (HH:MM IST) · Exit all positions at (optional, e.g. 15:15) |
+| **Indicators** | Add EMA, SMA, RSI, ATR, MACD, VWAP with their periods. Each gets an id (e.g. `ema9`) used in rules. |
+| **Entry rules (long)** | Match ALL or ANY of the rows. Each row: Left · Rule (compare or crossover) · Operator · Right (an indicator, a price or a number). |
+| **Exit rules (long)** | Same form. |
+| **Short entry / Short exit rules** | For futures and options, and intraday equity only. |
+| **Option selector / Option legs** | Which option to trade (see 7.3). |
+| **Risk** | Position sizing · Stop loss · Target · Trailing stop · Partial exits · Max risk per trade · Max daily loss |
+
+**Position sizing**
+
+| Method | Sizing value means |
+|---|---|
+| `fixed_qty` | A fixed quantity. For F&O it must be a whole number of lots (e.g. 75 for one lot of 75). |
+| `percent_capital` | Percent of cash put into each trade. |
+| `risk_per_trade` | Amount you accept to lose if the stop is hit; quantity is worked out from the stop distance. |
+
+The **Lots** field on the backtest form overrides sizing with a fixed number of lots.
+
+**Stop loss / Target methods:** `percent`, `points`, `atr` (needs an ATR indicator), and for target also `rr` (multiples of the stop distance).
+
+**Partial exits** (backtest only): 1–3 steps, each closing a percent of the original quantity at a level, with an option to move the stop to entry after the first step. Details: docs/28 §2.
+
+### 6.3 Example: EMA cross on NIFTY futures
+
+- Timeframe 15m · session 09:15–15:00 · exit all at 15:15.
+- Indicators: `ema9` = EMA 9, `ema21` = EMA 21, `rsi14` = RSI 14.
+- Entry (long), ALL: `ema9` crosses above `ema21`; `rsi14` > 50.
+- Exit (long), ANY: `ema9` crosses below `ema21`.
+- Short entry, ALL: `ema9` crosses below `ema21`; `rsi14` < 50. Short exit: `ema9` crosses above `ema21`.
+- Risk: sizing `fixed_qty` one lot · stop `percent` 0.5 · target `rr` 2.
+
+---
+
+## 7. Backtest F&O step by step
+
+### 7.1 The backtest form (`Backtests`, **Run** tab)
+
+| Field | What to enter |
+|---|---|
+| **Strategy** (top) and **Strategy version** | The strategy and the saved version to test. |
+| **Instrument** | Segment filter (All segments, Indices, Equity, Futures, Options) + search. Pick a future, an option, or an index (for an option strategy). |
+| **Contract mode** | `specific`: trade exactly the contract you picked. `continuous`: a rolling futures series (see 7.2). |
+| **Lots** | Optional. Fixed number of lots for every trade; overrides the strategy's sizing. |
+| **From date / To date** | IST dates of the range. |
+| **Initial capital** | Starting cash in ₹. |
+| **Slippage bps** | Extra cost per fill in basis points (1 bp = 0.01 %). 2–5 is a fair start for liquid index F&O. |
+
+Click **Run backtest**. The cost model is chosen for you: `in_fno_v1` for futures, options and continuous runs; `in_equity_intraday_v1` for equity.
+
+### 7.2 Futures
+
+**One contract (`specific`)**
+
+1. Instrument: Futures filter → search `NIFTY` → pick a contract (e.g. the December future).
+2. Contract mode: `specific`.
+3. Dates inside that contract's life. The run force-exits on expiry day's last bar (reason `EXPIRY`).
+
+**A rolling series (`continuous`)**
+
+1. Instrument: the NIFTY future (any month).
+2. Contract mode: `continuous`.
+3. Pick a range across several expiries.
+
+What happens:
+- The app rolls **2 trading days before expiry** at the 09:15 IST open: the old contract is closed and the next opened, both legs costed, shown as a `ROLLOVER` row. The number of lots is kept; the new contract's lot size is used.
+- Indicators are worked out on a back-adjusted series so a roll does not create a fake jump. **Fills are always at the real contract's price.**
+- No new entries the day before expiry.
+- Partial exits and multi-leg options are refused in continuous mode.
+
+**Shorts:** add Short entry / Short exit rules. Stops and targets are mirrored for shorts. If a bar touches both stop and target, the stop wins.
+
+**Margin:** a future blocks margin at entry (model `in_fno_margin_v1`: notional × a percent per underlying) and releases it at exit. If free cash is below the margin, the entry is skipped (`MARGIN`) and listed under skipped signals. This margin is an approximation, not the broker's SPAN number.
+
+### 7.3 Options, one leg
+
+In the strategy, **Trade options (add selector)**:
+
+| Field | Values |
+|---|---|
+| Right | `CE` or `PE` |
+| Moneyness | `ATM`, `ATM+1`, `ATM-2`, … (steps of the underlying's strike step) |
+| Expiry | `CURRENT_WEEK`, `NEXT_WEEK`, `CURRENT_MONTH` |
+
+Then on the backtest form pick the **index** (e.g. NIFTY 50) as the Instrument and contract mode `specific`. Your rules run on the index; the trade is in the option.
+
+- ATM is picked from the index close of the **signal bar** (no look-ahead). The fill is at the next bar's open.
+- Option stops and targets: `percent` or `rr` of the premium.
+- Expiry: in-the-money settles at intrinsic value, out-of-the-money at 0.
+- A long option blocks only its premium; a short option blocks premium + a percent of the underlying value.
+
+**Premium source.** The result says which was used:
+- **REAL**: stored real option candles cover the range.
+- **Model**: Black-Scholes prices from the index, with the reason shown. Implied volatility and rates are model inputs, so treat these results as rough.
+
+### 7.4 Multi-leg options (spreads)
+
+In the strategy, **Spreads (backtest only, DSL 1.5)**: pick a preset or build 2–4 legs.
+
+| Preset | Legs |
+|---|---|
+| Vertical spread | BUY CE ATM, SELL CE ATM+2 |
+| Straddle | BUY CE ATM, BUY PE ATM |
+| Strangle | CE ATM+n, PE ATM-n |
+| Iron condor | SELL CE ATM+1, BUY CE ATM+3, SELL PE ATM-1, BUY PE ATM-3 |
+
+Each leg has Action (BUY/SELL), Right, Moneyness, Expiry and Ratio (1–10). All legs must share one expiry.
+
+Rules to know:
+- Run on the index, contract mode `specific`, an intraday timeframe.
+- Stop and target must be `percent` or `points` of the **net premium** (debit paid or credit received). A percent stop can go above 100 on a credit.
+- All legs enter together at the next open and exit together. No legging, no adjustments, no trailing stop, no partial exits.
+- **Margin is conservative**: each short leg blocks full short-option margin with no hedge benefit, so a spread needs far more cash in the backtest than at a real broker. The result says so.
+- Multi-leg strategies are backtest only; they cannot be deployed to paper.
+
+Worked examples with exact numbers: docs/28 §3.6.
+
+### 7.5 Checklist before you trust a result
+
+- [ ] The data label is what you expected (REAL or SYNTHETIC).
+- [ ] Premium source is REAL, or you accept the model's rough prices.
+- [ ] Lot size matches the contract's (shown in Markets › Underlyings).
+- [ ] Cost model rates: badge shows **reviewed** or **rates to review** (Settings › Charges and margin).
+- [ ] Skipped signals make sense (margin, expiry window, missing candles).
+- [ ] **Re-run and compare** gives **identical result hash**.
+- [ ] Tested on a second period you did not tune on (use Sweep's checking part, §9).
+
+---
+
+## 8. Read the backtest result
+
+**Labels row:** data source (REAL/SYNTHETIC), cost model and rate set, premium source, multi-leg notes.
+
+| Card | Meaning |
+|---|---|
+| Net P&L | Realised profit after all costs |
+| Final equity | Cash + open positions at the last price |
+| Win rate | Winning trade rows ÷ all trade rows |
+| Max drawdown | Largest fall from a peak of equity |
+| Trades | Trade rows (partial exits count as rows), plus signals skipped |
+| Costs | All charges, both sides, all trades |
+
+Below the cards:
+- **Equity curve.**
+- **Itemized costs**: brokerage, STT, exchange charges, SEBI fee, stamp duty, GST.
+- **Exits by reason**: target, stop, trailing stop, time exit, `EXPIRY`, `ROLLOVER`, partial exit 1–3.
+- **Skipped steps**: every signal not taken and why.
+- **Trade list**: side, qty, entry/exit time and price, reason, gross, costs, net, margin. Multi-leg rows list each leg.
+
+Buttons:
+- **Re-run and compare**: same inputs must give the same result hash.
+- **Deploy to paper**: opens a new paper deployment with this version and instrument.
+
+Formulas for every metric: docs/18.
+
+---
+
+## 9. Sweep and Compare
+
+**Sweep** (`Backtests`, **Sweep** tab) runs the same strategy many times with different values.
+
+1. Market: Indian instrument (or Forex pair).
+2. Strategy version, Instrument, Contract mode, Lots, dates, capital, slippage as in §7.
+3. **Values to sweep**: choose a value (e.g. `ema9` period, stop %), then **Try these values** (`5, 9, 13`) or **From / To / Step**.
+4. **Checking part**: tick **Hold out for checking** and set **Hold out the last N %** (or **Checking part starts**), then **Rank by** a metric. Combinations are ranked on the first part only and then shown on the held-out part. A value that only works on the first part is probably over-fitted.
+
+**Compare** (`Backtests`, **Compare** tab) puts saved runs side by side: metrics, equity curves, costs.
+
+---
+
+## 10. Paper trading (Automation)
+
+`Automation › Deployments`
+
+1. **Create account**: name and capital (paper money).
+2. **New deployment**:
+   - *What to run*: Account · Strategy version (backtest-only versions are greyed) · Instrument · **Signals come from**: Strategy rules or Outside signals (Telegram).
+   - *How it runs*: **Deployment mode** Paper or Live paper (owner only) · Contract mode · Lots · Start date (09:15 IST) · Slippage.
+   - Check the summary, then create.
+3. The page shows Cash, Equity, Day P&L, Open positions, the risk limits in use, and each deployment's orders, executions and events.
+
+| Mode | Prices |
+|---|---|
+| Paper | Replays stored bars from the start date |
+| Live paper | Live Flattrade prices; fills are simulated, **no order reaches the broker** |
+
+Risk checks before every paper order: kill switch, lot multiple, margin, entry window before expiry, max risk per trade, max daily loss, account limits (Settings › Risk limits). The risk engine always wins.
+
+**Telegram signals** (`Automation › Signals`): read trade calls from a Telegram channel and run them as paper trades. Messages are treated as untrusted text. See docs/27.
+
+---
+
+## 11. Activity: journal and daily summary
+
+- **Journal**: every paper trade, with notes you can add.
+- **Daily summary**: the day's P&L, trades, costs and risk events, in IST.
+- **Tools › Charges**: work out brokerage, STT, exchange fees, SEBI fee, stamp duty and GST for any trade before you place it.
+
+---
+
+## 12. Forex and MT5
+
+Switch the header to **Forex**.
+
+| Menu | What it is for |
+|---|---|
+| Home | MT5 demo balance, equity, open positions, bots |
+| Markets | Broker symbols from the MT5 terminal |
+| Chart | Forex candles |
+| Strategies | Same studio; Forex sessions can be set |
+| Backtests | **Forex** (simulated bid/ask spread, pip and lot math, leverage) and **Trendline Breaker** report |
+| Automation | Bots that run on the MT5 demo account |
+| Activity | Orders log, Deals, Bot results |
+| Tools | Pip, lot and margin calculators |
+
+The MT5 link is an Expert Advisor in your MT5 terminal that talks to the app. Setup steps: docs/29 and **Settings › Connections › MT5**. Only **demo** accounts are accepted; orders and bots stay switched off until you turn them on.
+
+---
+
+## 13. Settings
+
+| Page | What it holds |
+|---|---|
+| Connections › Flattrade | Broker keys (encrypted), daily login, live feed, contract files |
+| Connections › MT5 | Bridge pairing and status |
+| Connections › Telegram | Bot token and channels for signals and alerts |
+| Connections › AI | AI provider key for drafting strategies (AI never bypasses risk) |
+| Risk limits | Max order qty, Max notional, Max open positions, Max loss per trade (at the stop), Max daily loss |
+| Charges and margin | Cost and margin rates in use and their review status |
+| Alerts and reminders | Alert rules, login reminder and the market calendar |
+| Users | Users and roles (owner only) |
+| Account | Profile and change password |
+
+---
+
+## 14. Rules the app always follows
+
+- Money is exact (no rounding drift); times are stored in UTC and shown in IST.
+- A saved strategy version never changes.
+- No look-ahead: a decision uses only bars up to the signal bar; fills come at the next bar's open.
+- The risk engine decides; nothing (AI included) can skip it.
+- Paper and live data are never mixed; REAL and SYNTHETIC data are never mixed.
+- The same inputs always give the same result hash.
+
+---
+
+## 15. Common problems
+
+| You see | Why | Do this |
+|---|---|---|
+| "Save a strategy version first" | No saved version | Strategies › Validate › Save version |
+| Run shows SYNTHETIC | No real bars stored for that range | Pick a range with stored real bars, or import a CSV |
+| Many skipped signals with `MARGIN` | Capital too small for the contract's margin | Raise Initial capital or lower Lots |
+| Quantity rejected (`LOT_SIZE`) | Sizing is not a whole number of lots | Use a multiple of the lot size or the Lots field |
+| No entries near expiry | Entries are blocked the day before expiry | Expected |
+| Option run says premium source "model" | No stored real option candles for the range | Accept rough prices, or capture real data first |
+| Multi-leg refused | Continuous mode, daily timeframe, or mixed expiries | Use `specific`, an intraday timeframe, one expiry |
+| Live chain / live paper empty | Not logged in to Flattrade today, or market closed | Settings › Connections › Flattrade › log in |
+| Deployment refused "backtest only" | Version uses partial exits or multi-leg | Deploy a version without them |
+
+---
+
+More detail: F&O rules docs/19 · partial exits and spreads docs/28 · backtest and paper engine docs/07 · live paper docs/20 · metrics docs/18 · Forex docs/17 and docs/29.

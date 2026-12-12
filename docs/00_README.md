@@ -42,6 +42,7 @@ Read documents in order.
 | 28 | `28_MULTILEG_AND_PARTIAL_EXITS.md` | Partial exits and multi-leg option strategies (rule document 1.5, backtest only): rules, worked examples, refusals |
 | 29 | `29_MT5_BRIDGE.md` | Forex through a broker: the MT5 bridge, steps, safety rules, owner setup |
 | 30 | `30_UI_REVIEW_AND_PLAN.md` | UI review after MT5, bots and F&O were added: what drifted, the target structure, tasks UX-0 to UX-5 |
+| – | `USER_GUIDE.md` | **How to use the app:** screens, strategies, F&O backtests, paper trading, Forex |
 | – | `00_VISION.md` | **Owner's vision and requirements** (outranks other docs) |
 | – | `BOARD.md` | Current tasks and status |
 | – | `HISTORY.md` | Round-by-round build history |
