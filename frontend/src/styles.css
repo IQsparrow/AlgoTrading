@@ -2537,3 +2537,12 @@ button,
 @media (max-width: 767px) {
   :root { --frame-gutter: 16px; }
 }
+
+/* The menu stays on one line at every width: tighter pills on a narrow window, sideways scroll as a last resort. */
+.hdr-nav { overflow-x: auto; scrollbar-width: none; }
+.hdr-nav .pill-row { flex-wrap: nowrap; justify-content: safe center; }
+.hdr-nav .pill { white-space: nowrap; }
+@media (max-width: 1100px) {
+  .hdr-nav .pill-row { gap: 2px; }
+  .hdr-nav .pill { padding: 8px 12px; }
+}
