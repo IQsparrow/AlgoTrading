@@ -132,45 +132,45 @@ A strategy is a set of rules saved as **versions**. A saved version never change
 ### 6.1 Create
 
 1. Open **Strategies**.
-2. Type a name and click **Create strategy**, or start from a **template**, or **Import** one (see docs/26).
-3. Edit in **Form** (easiest), **JSON** or **Graph**.
-4. Click **Validate**. Fix anything listed under **Validation issues** (each issue names the field).
+2. Type a name and click **Create strategy**. The editor starts **blank**: no indicators, one entry rule and one exit rule to fill in. You can also pick **Blank strategy** or a template under *New from template*, or **Import** one (docs/26).
+3. Clicking a strategy in the list opens its latest saved version.
+4. Edit in **Form** (easiest), **JSON** or **Graph**. Problems show next to the field and in the **Validation** list.
 5. Click **Save version**.
 
 ### 6.2 The form, section by section
 
-| Section | Fields |
+| Section | What you do |
 |---|---|
-| **Basics** | Name · Timeframe · Entry session start / end (HH:MM IST) · Exit all positions at (optional, e.g. 15:15) |
-| **Indicators** | Add EMA, SMA, RSI, ATR, MACD, VWAP with their periods. Each gets an id (e.g. `ema9`) used in rules. |
-| **Entry rules (long)** | Match ALL or ANY of the rows. Each row: Left · Rule (compare or crossover) · Operator · Right (an indicator, a price or a number). |
-| **Exit rules (long)** | Same form. |
-| **Short entry / Short exit rules** | For futures and options, and intraday equity only. |
-| **Option selector / Option legs** | Which option to trade (see 7.3). |
-| **Risk** | Position sizing · Stop loss · Target · Trailing stop · Partial exits · Max risk per trade · Max daily loss |
+| **Basics** | Name · Timeframe · Entry session start / end (HH:MM IST) · Exit all positions at (optional, e.g. 15:15). Forex sessions are folded away; Forex pairs only. |
+| **Indicators** | Empty at first. Click **+ EMA**, **+ SMA**, **+ RSI**, **+ ATR**, **+ MACD** or **+ VWAP** only when a rule needs it, then set its period. **Remove** is greyed while a rule (or an ATR stop) uses it, and says which one. |
+| **Entry rules (long)** | Match **All of these** or **Any of these**. Each rule reads like a sentence: **When** [price or indicator] **Condition** [is above, is below, crosses above, crosses below, …] **Compared to** [price, indicator or *A number...*]. Nothing is typed by hand except numbers. |
+| **Exit rules (long)** | Same. |
+| **Also trade short** | One switch (futures, options, intraday equity). Short rules start as the mirror of the long rules (above becomes below); edit them after. |
+| **Trade options** | Folded away. Open it for a single option (CE/PE, ATM±n, expiry) or a spread preset. |
+| **Risk** | Position sizing · Stop loss · Profit target. **More risk settings** (folded): trailing stop, partial exits, max risk per trade, max daily loss. |
 
 **Position sizing**
 
 | Method | Sizing value means |
 |---|---|
-| `fixed_qty` | A fixed quantity. For F&O it must be a whole number of lots (e.g. 75 for one lot of 75). |
-| `percent_capital` | Percent of cash put into each trade. |
-| `risk_per_trade` | Amount you accept to lose if the stop is hit; quantity is worked out from the stop distance. |
+| Fixed quantity | A fixed quantity. For F&O it must be a whole number of lots (e.g. 75 for one lot of 75). |
+| % of capital | Percent of cash put into each trade. |
+| Amount at risk per trade | Amount you accept to lose if the stop is hit; quantity is worked out from the stop distance. |
 
 The **Lots** field on the backtest form overrides sizing with a fixed number of lots.
 
-**Stop loss / Target methods:** `percent`, `points`, `atr` (needs an ATR indicator), and for target also `rr` (multiples of the stop distance).
+**Stop loss / Target methods:** Percent, Points, ATR multiple (greyed until you add an ATR indicator), and for target also *Multiple of the stop (R)*.
 
 **Partial exits** (backtest only): 1–3 steps, each closing a percent of the original quantity at a level, with an option to move the stop to entry after the first step. Details: docs/28 §2.
 
 ### 6.3 Example: EMA cross on NIFTY futures
 
 - Timeframe 15m · session 09:15–15:00 · exit all at 15:15.
-- Indicators: `ema9` = EMA 9, `ema21` = EMA 21, `rsi14` = RSI 14.
-- Entry (long), ALL: `ema9` crosses above `ema21`; `rsi14` > 50.
-- Exit (long), ANY: `ema9` crosses below `ema21`.
-- Short entry, ALL: `ema9` crosses below `ema21`; `rsi14` < 50. Short exit: `ema9` crosses above `ema21`.
-- Risk: sizing `fixed_qty` one lot · stop `percent` 0.5 · target `rr` 2.
+- Indicators: click + EMA twice and set the periods to 9 and 21; click + RSI (14).
+- Entry rules, All of these: When EMA 9 · crosses above · EMA 21; When RSI 14 · is above · A number 50.
+- Exit rules, Any of these: When EMA 9 · crosses below · EMA 21.
+- Tick **Also trade short**: the short rules fill in as the mirror (crosses below, RSI below 50).
+- Risk: Fixed quantity one lot · stop Percent 0.5 · target Multiple of the stop 2.
 
 ---
 

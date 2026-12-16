@@ -8,6 +8,7 @@ import type { StrategyDsl, StrategySummary, StrategyTemplate, StrategyVersion, V
 import { dslToGraph, parseDsl } from "../lib/strategyDsl";
 import type { StrategyGraph } from "../lib/strategyDsl";
 import { addOptionSelector, focusTarget, setIn } from "../lib/strategyForm";
+import { blankDsl } from "../lib/strategyBuilder";
 import { formatIstDate, formatIstTime } from "../lib/format";
 import { AiDraftPanel } from "./AiDraftPanel";
 import { Mt5StudioTarget } from "./mt5/Mt5StudioTarget";
@@ -81,7 +82,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
       .then(([ts, list]) => {
         setTemplates(ts);
         setStrategies(list);
-        setDslText((current) => current || (ts[0] ? toText(ts[0].dsl_json) : ""));
+        setDslText((current) => current || toText(blankDsl()));
       })
       .catch((err: unknown) => setLoadError(errorMessage(err)))
       .finally(() => setListLoading(false));
@@ -154,6 +155,25 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
     setNotice(`Loaded template: ${t.name}`);
   };
 
+  const startBlank = (name?: string) => {
+    setDslText(toText(blankDsl(name)));
+    setAiDraft(false);
+    setImported(false);
+    setSweepLabel("");
+    setOpenedId("");
+  };
+
+  /** Picking a strategy opens its latest version, so the editor shows what was saved. */
+  const selectStrategy = (id: string) => {
+    setStrategyId(id);
+    listVersions(id)
+      .then((list) => {
+        const latest = list[list.length - 1];
+        if (latest) openVersion(latest);
+      })
+      .catch((err: unknown) => setNotice(errorMessage(err)));
+  };
+
   const openVersion = (v: StrategyVersion) => {
     setDslText(toText(v.dsl_json));
     setAiDraft(false);
@@ -199,6 +219,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
       setStrategies(await listStrategies());
       setStrategyId(created.id);
       setNewName("");
+      startBlank(created.name);
       setNotice(`Created strategy: ${created.name}`);
     } catch (err) {
       setNotice(errorMessage(err));
@@ -242,7 +263,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
         <ul className="studio-list">
           {strategies.map((s) => (
             <li key={s.id}>
-              <Button className="studio-list-item" aria-pressed={s.id === strategyId} onClick={() => setStrategyId(s.id)}>
+              <Button className="studio-list-item" aria-pressed={s.id === strategyId} onClick={() => selectStrategy(s.id)}>
                 {s.name}
               </Button>
             </li>
@@ -253,6 +274,12 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
         <Button onClick={() => setImportOpen(true)} disabled={busy}>Import</Button>
         <h3>New from template</h3>
         <ul className="studio-list">
+          <li>
+            <Button className="studio-list-item" onClick={() => { startBlank(); setNotice("Blank strategy: add only the indicators your rules need."); }}
+              title="No indicators; one entry and one exit rule to fill in">
+              Blank strategy
+            </Button>
+          </li>
           {templates.map((t) => (
             <li key={t.id}>
               <Button className="studio-list-item" onClick={() => loadTemplate(t)} title={t.description}>

@@ -3,7 +3,6 @@ import type { StrategyDsl, ValidationIssue } from "../api/types";
 import { TIMEFRAMES } from "../api/types";
 import {
   addOptionSelector,
-  addRule,
   atrTrailingAvailable,
   fieldId,
   issuesFor,
@@ -11,14 +10,12 @@ import {
   removeOptionSelector,
   removeRule,
   rulesView,
+  operandText,
   MARKET_SESSIONS,
   marketSessionsOf,
   setExitTime,
   setIn,
   setMarketSessions,
-  setPeriod,
-  setRule,
-  setRuleKind,
   setTrailing,
   trailingOf,
   type Section,
@@ -27,6 +24,10 @@ import {
   LEG_PRESETS, MAX_LEGS, MAX_STEPS, NO_PAPER_NOTE, addLeg, addPartialStep, applyPreset, legsOf, partialMethods, partialOf, remainderText,
   removeLeg, removePartialStep, setLeg, setLegs, setMoveStopToEntry, setPartialEnabled, setPartialStep, usesVersion15,
 } from "../lib/legs";
+import {
+  CONDITIONS, INDICATOR_KINDS, addIndicator, addRuleRow, canAddIndicator, hasShortRules as shortRulesOn, indicatorLabel, indicatorUses,
+  kindOf, operandChoices, removeIndicator, setCondition, setIndicatorParam, setOperand, setShortRules, type OperandChoice,
+} from "../lib/strategyBuilder";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { FormField } from "./ui/FormField";
@@ -45,11 +46,43 @@ const SECTION_TITLES: Record<Section, string> = {
   short_exit: "Short exit rules",
 };
 
-const COMPARE_OPS = [">", ">=", "<", "<=", "=="].map((value) => ({ value }));
-const CROSS_OPS = [
-  { value: "above", label: "crosses above" },
-  { value: "below", label: "crosses below" },
+const NUMBER = "__number__";
+
+const SIZING = [
+  { value: "fixed_qty", label: "Fixed quantity" },
+  { value: "percent_capital", label: "% of capital" },
+  { value: "risk_per_trade", label: "Amount at risk per trade" },
 ];
+const SIZING_HINT: Record<string, string> = {
+  fixed_qty: "Units per trade; for F&O a whole number of lots (e.g. 75 = one lot of 75).",
+  percent_capital: "Percent of cash put into each trade.",
+  risk_per_trade: "Rupees you accept to lose if the stop is hit; quantity follows from the stop.",
+};
+const LEVELS = [{ value: "percent", label: "Percent" }, { value: "points", label: "Points" }, { value: "atr", label: "ATR multiple" }];
+
+/** A rule side: a price or an indicator from the list, or a number typed in. */
+function OperandPicker({ id, label, value, choices, allowNumber, error, onChange }: {
+  id?: string; label: string; value: string | { const: string }; choices: OperandChoice[]; allowNumber: boolean; error?: string;
+  onChange: (next: string | { const: string }) => void;
+}) {
+  const isNumber = typeof value !== "string";
+  const known = typeof value === "string" && choices.some((c) => c.value === value);
+  const options = [
+    ...choices.map((c) => ({ value: c.value, label: c.group === "Price" ? c.label : `${c.label}` })),
+    ...(typeof value === "string" && !known ? [{ value, label: value === "" ? "Choose..." : `${value} (not defined)` }] : []),
+    ...(allowNumber || isNumber ? [{ value: NUMBER, label: "A number..." }] : []),
+  ];
+  return (
+    <div className="studio-operand">
+      <SelectField id={isNumber ? undefined : id} label={label} value={isNumber ? NUMBER : value} options={options} error={isNumber ? undefined : error}
+        onValueChange={(v) => onChange(v === NUMBER ? { const: isNumber ? value.const : "" } : v)} />
+      {isNumber && (
+        <FormField id={id} label={`${label} number`} value={value.const} inputMode="decimal" error={error}
+          placeholder="e.g. 50" onValueChange={(v) => onChange({ const: v.trim() })} />
+      )}
+    </div>
+  );
+}
 
 function text(value: unknown): string {
   return value === undefined || value === null ? "" : String(value);
@@ -97,41 +130,41 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
   const hasShortRules = dsl.short_entry != null || dsl.short_exit != null;
   const levelMethods = legs ? [{ value: "percent", label: "percent of net premium" }, { value: "points", label: "points of net premium" }] : null;
 
+  const choices = operandChoices(dsl);
   const rules = (section: Section) => {
     const view = rulesView(dsl, section);
-    if (view === null) {
+    const group = dsl[section];
+    if (view === null || !group) {
       return null;
     }
     return (
       <section className="studio-section" key={section} aria-label={SECTION_TITLES[section]}>
-        <h3>{SECTION_TITLES[section]}</h3>
-        <SelectField
-          id={id(pathOf(section, "op"))}
-          label="Match"
-          value={view.op}
-          options={[{ value: "AND", label: "All rules (AND)" }, { value: "OR", label: "Any rule (OR)" }]}
-          onValueChange={(v) => onChange(setIn(dsl, [section, "op"], v))}
-          error={err(pathOf(section, "op"))}
-        />
+        <div className="studio-section-head">
+          <h3>{SECTION_TITLES[section]}</h3>
+          <SelectField
+            id={id(pathOf(section, "op"))}
+            label="Match"
+            value={view.op}
+            options={[{ value: "AND", label: "All of these" }, { value: "OR", label: "Any of these" }]}
+            onValueChange={(v) => onChange(setIn(dsl, [section, "op"], v))}
+            error={err(pathOf(section, "op"))}
+          />
+        </div>
         {view.rows.map((row) => {
           const base = pathOf(section, "conditions", row.index);
+          const condition = group.conditions[row.index];
+          if (condition.type === "group") return null;
+          const opPath = `${base}.${condition.type === "compare" ? "op" : "direction"}`;
           return (
-            <div className="studio-rule" key={row.index}>
-              <FormField id={id(`${base}.left`)} label="Left" value={row.left} error={err(`${base}.left`)}
-                onValueChange={(v) => onChange(setRule(dsl, section, row.index, { left: v }))} />
-              <SelectField
-                label="Rule"
-                value={row.type === "compare" ? "compare" : "crossover"}
-                options={[{ value: "compare", label: "compare" }, { value: "crossover", label: "crossover" }]}
-                onValueChange={(v) => onChange(setRuleKind(dsl, section, row.index, v as "compare" | "crossover"))}
-              />
-              <SelectField id={id(`${base}.op`)} label="Operator" value={row.op}
-                options={row.type === "compare" ? COMPARE_OPS : CROSS_OPS}
-                error={err(`${base}.${row.type === "compare" ? "op" : "direction"}`)}
-                onValueChange={(v) => onChange(setRule(dsl, section, row.index, { op: v }))} />
-              <FormField id={id(`${base}.right`)} label="Right" value={row.right} error={err(`${base}.right`)}
-                hint="A number or an indicator id"
-                onValueChange={(v) => onChange(setRule(dsl, section, row.index, { right: v }))} />
+            <div className="studio-rule" key={row.index} role="group" aria-label={`${SECTION_TITLES[section]} rule ${row.index + 1}`}>
+              <OperandPicker id={id(`${base}.left`)} label="When" value={condition.left} choices={choices} allowNumber={false}
+                error={err(`${base}.left`)} onChange={(v) => onChange(setOperand(dsl, section, row.index, "left", v))} />
+              <SelectField id={id(opPath)} label="Condition" value={row.type === "crossover" ? `cross_${row.op}` : row.op}
+                options={CONDITIONS} error={err(opPath)}
+                onValueChange={(v) => onChange(setCondition(dsl, section, row.index, v))} />
+              <OperandPicker id={id(`${base}.right`)} label="Compared to" value={condition.right} choices={choices} allowNumber
+                error={err(`${base}.right`) ?? (typeof condition.right !== "string" && operandText(condition.right) === "" ? "Type a number." : undefined)}
+                onChange={(v) => onChange(setOperand(dsl, section, row.index, "right", v))} />
               <Button variant="ghost" aria-label={`Remove ${SECTION_TITLES[section]} rule ${row.index + 1}`}
                 disabled={view.rows.length + view.groups <= 1} onClick={() => onChange(removeRule(dsl, section, row.index))}>
                 Remove
@@ -139,8 +172,9 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
             </div>
           );
         })}
+        {own(pathOf(section, "conditions", 0)) && <p className="ui-field-error" role="alert">{own(pathOf(section, "conditions", 0))}</p>}
         {view.groups > 0 && <p className="ui-field-hint">{view.groups} nested group(s): edit them in the JSON tab.</p>}
-        <Button onClick={() => onChange(addRule(dsl, section))}>Add rule</Button>
+        <div className="studio-leg-actions"><Button onClick={() => onChange(addRuleRow(dsl, section))}>Add rule</Button></div>
       </section>
     );
   };
@@ -187,28 +221,50 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
 
       <section className="studio-section" aria-label="Indicators">
         <h3>Indicators</h3>
-        {dsl.indicators.length === 0 && <p className="ui-field-hint">No indicators.</p>}
-        {dsl.indicators.map((ind, index) => (
-          <div className="studio-pair" key={`${ind.id}-${index}`}>
-            <p><strong>{ind.id}</strong> <span className="ui-field-hint">{ind.type}</span></p>
-            {"period" in ind.params ? (
-              <PeriodField id={id(pathOf("indicators", index, "params", "period"))} label={`${ind.id} period`}
-                value={ind.params.period} error={err(pathOf("indicators", index, "params", "period"))}
-                onCommit={(n) => onChange(setPeriod(dsl, index, n))} />
-            ) : (
-              <p className="ui-field-hint">{Object.entries(ind.params).map(([k, v]) => `${k} ${v}`).join(", ") || "no parameters"}</p>
-            )}
-          </div>
-        ))}
+        {dsl.indicators.length === 0 && <p className="ui-field-hint">None yet. Add one only when a rule needs it; rules can also use the price alone.</p>}
+        {dsl.indicators.map((ind, index) => {
+          const kind = kindOf(ind.type);
+          const uses = indicatorUses(dsl, index);
+          return (
+            <div className="studio-indicator" key={`${ind.id}-${index}`} role="group" aria-label={`Indicator ${indicatorLabel(ind)}`}>
+              <div className="studio-indicator-name">
+                <strong>{indicatorLabel(ind)}</strong>
+                <span className="ui-field-hint">{kind?.help ?? ind.type}</span>
+              </div>
+              <div className="studio-indicator-params">
+                {(kind?.params ?? []).map((p) => (
+                  <PeriodField key={p.key} id={id(pathOf("indicators", index, "params", p.key))} label={p.label}
+                    value={ind.params[p.key]} error={err(pathOf("indicators", index, "params", p.key)) ?? err(pathOf("indicators", index, "params"))}
+                    onCommit={(n) => onChange(setIndicatorParam(dsl, index, p.key, n))} />
+                ))}
+              </div>
+              <Button variant="ghost" aria-label={`Remove ${indicatorLabel(ind)}`} disabled={uses.length > 0}
+                title={uses.length > 0 ? `Used by ${uses.join(", ")}` : undefined}
+                onClick={() => onChange(removeIndicator(dsl, index))}>Remove</Button>
+              {uses.length > 0 && <p className="ui-field-hint studio-indicator-uses">Used by {uses.join(", ")}.</p>}
+            </div>
+          );
+        })}
+        <div className="studio-add-indicator" role="group" aria-label="Add indicator">
+          {INDICATOR_KINDS.map((k) => (
+            <Button key={k.type} title={k.help} disabled={!canAddIndicator(dsl)} onClick={() => onChange(addIndicator(dsl, k.type))}>+ {k.label}</Button>
+          ))}
+        </div>
       </section>
 
       {rules("entry")}
       {rules("exit")}
+      <label className="studio-switch">
+        <input type="checkbox" checked={shortRulesOn(dsl)} disabled={legs !== null}
+          onChange={(e) => onChange(setShortRules(dsl, e.target.checked))} />
+        Also trade short <span className="ui-field-hint">futures, options and intraday equity; starts as the mirror of the long rules</span>
+      </label>
       {rules("short_entry")}
       {rules("short_exit")}
 
-      <section className="studio-section" aria-label="Option selector">
-        <h3>{legs ? "Option legs" : "Option selector"}</h3>
+      <details className="studio-section studio-more" open={legs !== null || dsl.option != null || Boolean(own("options"))}>
+      <summary><h3>{legs ? "Option legs" : "Trade options"}</h3> <span className="ui-field-hint">optional · rules run on the index, the trade is in the option</span></summary>
+      <section aria-label="Option selector">
         {legs ? (
           <>
             <p className="ui-field-hint">Backtest only. Each leg says BUY or SELL itself; all legs share one expiry and enter and exit together. Stop and target are measured on the net premium; no trailing stop, short rules or partial exits.</p>
@@ -236,7 +292,7 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
               <Button onClick={() => onChange(addLeg(dsl))} disabled={legs.length >= MAX_LEGS}>Add leg</Button>
               <Button variant="ghost" onClick={() => onChange(setLegs(dsl, null))}>Remove option legs</Button>
             </div>
-            {hasShortRules && <p className="ui-field-error" role="alert">Short rules are not allowed with option legs. Remove short entry and short exit in the JSON tab.</p>}
+            {hasShortRules && <p className="ui-field-error" role="alert">Short rules are not allowed with option legs. Turn off "Also trade short" above.</p>}
           </>
         ) : dsl.option == null ? (
           <Button onClick={() => onChange(addOptionSelector(dsl))}>Trade options (add selector)</Button>
@@ -260,19 +316,20 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
         )}
         {own("options") && !legs && <p className="ui-field-error" role="alert">{own("options")}</p>}
       </section>
+      </details>
 
       <section className="studio-section" aria-label="Risk">
         <h3>Risk</h3>
         <div className="studio-pair">
           <SelectField id={id("risk.position_sizing.method")} label="Position sizing" value={dsl.risk.position_sizing.method}
-            options={[{ value: "fixed_qty" }, { value: "percent_capital" }, { value: "risk_per_trade" }]}
+            options={SIZING} hint={SIZING_HINT[dsl.risk.position_sizing.method]}
             error={err("risk.position_sizing.method")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "position_sizing", "method"], v))} />
           <FormField id={id("risk.position_sizing.value")} label="Sizing value" value={dsl.risk.position_sizing.value}
             error={err("risk.position_sizing.value")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "position_sizing", "value"], v))} />
         </div>
         <div className="studio-pair">
           <SelectField id={id("risk.stop_loss.method")} label="Stop loss" value={dsl.risk.stop_loss.method}
-            options={levelMethods ?? [{ value: "percent" }, { value: "atr" }, { value: "points" }]} error={err("risk.stop_loss.method")}
+            options={levelMethods ?? LEVELS.map((l) => ({ ...l, disabled: l.value === "atr" && !dsl.indicators.some((i) => i.type === "ATR") && dsl.risk.stop_loss.method !== "atr" }))} error={err("risk.stop_loss.method")}
             hint={legs ? "Of the net premium (a percent stop may go up to 1000)." : undefined}
             onValueChange={(v) => onChange(setIn(dsl, ["risk", "stop_loss", "method"], v))} />
           <FormField id={id("risk.stop_loss.value")} label="Stop value" value={dsl.risk.stop_loss.value}
@@ -286,12 +343,14 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
         {target != null && (
           <div className="studio-pair">
             <SelectField id={id("risk.target.method")} label="Target" value={target.method}
-              options={levelMethods ?? [{ value: "percent" }, { value: "atr" }, { value: "points" }, { value: "rr", label: "rr (risk multiple)" }]}
+              options={levelMethods ?? [...LEVELS.map((l) => ({ ...l, disabled: l.value === "atr" && !dsl.indicators.some((i) => i.type === "ATR") && target.method !== "atr" })), { value: "rr", label: "Multiple of the stop (R)" }]}
               hint={legs ? "Of the net premium." : undefined} error={err("risk.target.method")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "target", "method"], v))} />
             <FormField id={id("risk.target.value")} label="Target value" value={target.value}
               error={err("risk.target.value")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "target", "value"], v))} />
           </div>
         )}
+        <details className="studio-more" open={trailing.enabled || partial !== null || Boolean(dsl.risk.max_risk_per_trade) || Boolean(dsl.risk.max_daily_loss)}>
+        <summary>More risk settings <span className="ui-field-hint">trailing stop, partial exits, loss caps</span></summary>
         <label className="studio-switch">
           <input id={id("risk.trailing_stop.enabled")} type="checkbox" checked={trailing.enabled} disabled={legs !== null}
             onChange={(e) => onChange(setTrailing(dsl, { enabled: e.target.checked }))} />
@@ -349,6 +408,7 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
           <FormField id={id("risk.max_daily_loss")} label="Max daily loss" hint="Optional amount" value={dsl.risk.max_daily_loss ?? ""}
             error={err("risk.max_daily_loss")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "max_daily_loss"], v === "" ? undefined : v))} />
         </div>
+        </details>
       </section>
     </div>
   );

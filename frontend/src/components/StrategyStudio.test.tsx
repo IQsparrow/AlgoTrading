@@ -100,7 +100,7 @@ describe("Strategies editor", () => {
     fireEvent.change(screen.getByLabelText("Paste the source"), { target: { value: "{}" } });
     fireEvent.click(screen.getByRole("button", { name: "Run import" }));
     await screen.findByRole("region", { name: "Import result" });
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("EMA test"); // nothing loaded yet
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("New strategy"); // nothing loaded yet
     fireEvent.click(screen.getByRole("button", { name: "Load into editor" }));
     await waitFor(() => expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("From import"));
     expect(screen.getByText("Imported draft — review before saving")).toBeTruthy();
@@ -167,6 +167,7 @@ describe("Strategies editor", () => {
     vi.mocked(api.saveVersion).mockResolvedValue({ id: "v1", strategy_id: "s1", version_int: 1, dsl_schema_version: "1.2", validated: true, created_at: "2026-11-27T04:00:00Z", dsl_json: dsl });
     render(<StrategyStudio />); await ready();
     await waitFor(() => expect(api.validateDsl).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: /EMA cross/ }));
     const save = screen.getByRole("button", { name: "Save version" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "My strategy" }));
@@ -210,6 +211,68 @@ describe("Strategies editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save version" }));
     await waitFor(() => expect(api.saveVersion).toHaveBeenCalledOnce());
     await waitFor(() => expect(screen.queryByText("AI draft — review before saving")).toBeNull());
+  });
+});
+
+describe("Strategies editor: building from blank", () => {
+  const openJson = () => fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
+  const openForm = () => fireEvent.click(screen.getByRole("tab", { name: "Form" }));
+
+  it("starts blank: no indicators, one rule each against a number to type", async () => {
+    render(<StrategyStudio />); await ready();
+    expect(screen.getByText(/None yet. Add one only when a rule needs it/)).toBeTruthy();
+    expect(screen.getAllByText("Type a number.").length).toBe(2);
+    openJson();
+    expect(json().indicators).toEqual([]);
+    expect(json().entry.conditions).toEqual([{ type: "compare", left: "close", op: ">", right: { const: "" } }]);
+  });
+
+  it("adds an indicator, picks it in a rule, refuses to remove it while used, and renames it with its period", async () => {
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(within(screen.getByRole("group", { name: "Add indicator" })).getByRole("button", { name: "+ EMA" }));
+    const rule = screen.getByRole("group", { name: "Entry rules (long) rule 1" });
+    fireEvent.change(within(rule).getByLabelText("Condition"), { target: { value: "cross_above" } });
+    fireEvent.change(within(rule).getByLabelText("Compared to"), { target: { value: "ema_20" } });
+    const remove = screen.getByRole("button", { name: "Remove EMA 20" }) as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
+    expect(screen.getByText("Used by entry rule 1.")).toBeTruthy();
+    const period = within(screen.getByRole("group", { name: "Indicator EMA 20" })).getByLabelText("Period");
+    fireEvent.change(period, { target: { value: "9" } });
+    fireEvent.blur(period);
+    openJson();
+    expect(json().indicators).toEqual([{ id: "ema_9", type: "EMA", params: { period: 9 } }]);
+    expect(json().entry.conditions[0]).toEqual({ type: "crossover", left: "close", right: "ema_9", direction: "above" });
+  });
+
+  it("an unused indicator can be removed", async () => {
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(within(screen.getByRole("group", { name: "Add indicator" })).getByRole("button", { name: "+ RSI" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove RSI 14" }));
+    openJson();
+    expect(json().indicators).toEqual([]);
+  });
+
+  it("Also trade short adds mirrored short rules at DSL 1.1 and removes them again", async () => {
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(screen.getByLabelText(/Also trade short/));
+    expect(screen.getByRole("region", { name: "Short entry rules" })).toBeTruthy();
+    openJson();
+    expect(json().dsl_schema_version).toBe("1.1");
+    expect(json().short_entry?.conditions[0]).toMatchObject({ op: "<" });
+    openForm();
+    fireEvent.click(screen.getByLabelText(/Also trade short/));
+    openJson();
+    expect(json().short_entry).toBeUndefined();
+  });
+
+  it("clicking a strategy opens its latest saved version", async () => {
+    vi.mocked(api.listVersions).mockResolvedValue([
+      { id: "v1", strategy_id: "s1", version_int: 1, dsl_schema_version: "1.2", validated: true, created_at: "", dsl_json: dsl },
+      { id: "v2", strategy_id: "s1", version_int: 2, dsl_schema_version: "1.2", validated: true, created_at: "", dsl_json: { ...dsl, meta: { name: "Second" } } },
+    ]);
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(screen.getByRole("button", { name: "My strategy" }));
+    await waitFor(() => expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Second"));
   });
 });
 
