@@ -3,10 +3,10 @@ import { hoursTodayIst, istUtcTextIso, plainNumber } from "../../lib/mt5Market";
 
 const TRADE_MODES: Record<number, string> = { 0: "Disabled", 1: "Long only", 2: "Short only", 3: "Close only", 4: "Full access" };
 const CALC_MODES: Record<number, string> = {
-  0: "Forex", 1: "CFD", 2: "Futures", 3: "CFD index", 4: "CFD leverage", 5: "Forex no leverage", 32: "Exchange stocks",
+  0: "Forex", 1: "Futures", 2: "CFD", 3: "CFD index", 4: "CFD leverage", 5: "Forex no leverage", 32: "Exchange stocks",
 };
 const SWAP_MODES: Record<number, string> = {
-  0: "Disabled", 1: "In points", 2: "In base currency", 3: "In margin currency", 4: "In deposit currency", 5: "As interest", 6: "As interest of current price",
+  0: "Disabled", 1: "In points", 2: "In base currency", 3: "In margin currency", 4: "In deposit currency", 5: "As interest of current price", 6: "As interest of open price",
 };
 const DAY_LABEL: [keyof Mt5Symbol["sessions"], string][] = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
 

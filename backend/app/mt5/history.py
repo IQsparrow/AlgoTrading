@@ -13,12 +13,13 @@ from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, ValidationError
 from app.core.time import as_utc
 from app.db.models import Candle, Instrument, Mt5Connection, Mt5HistoryRequest, Mt5Symbol
+from app.fx.broker import mode_refusal
 from app.mt5 import MT5_EXCHANGE, MT5_SOURCE, clean
 
 # bridge name -> (candle store timeframe, seconds)
@@ -387,6 +388,55 @@ def read_candles(
             for c in items
         ],
     }
+
+
+def list_series(db: Session, row: Mt5Connection) -> list[dict[str, Any]]:
+    """The symbols that have stored bars, with the timeframes held and the series instrument id a
+    backtest names (docs/29 section 11.4). `refusal` says why a backtest of the symbol would be
+    refused for its modes, or is null."""
+    found = db.execute(
+        select(
+            Instrument.id,
+            Instrument.symbol,
+            Candle.timeframe,
+            func.count(Candle.id),
+            func.min(Candle.ts_utc),
+            func.max(Candle.ts_utc),
+        )
+        .join(Candle, Candle.instrument_id == Instrument.id)
+        .where(Instrument.exchange == MT5_EXCHANGE, Instrument.instrument_token == row.id)
+        .group_by(Instrument.id, Instrument.symbol, Candle.timeframe)
+        .order_by(Instrument.symbol)
+    ).all()
+    settings = {
+        s.name: s for s in db.scalars(select(Mt5Symbol).where(Mt5Symbol.connection_id == row.id))
+    }
+    names = {store: bridge for bridge, (store, _) in TIMEFRAMES.items()}
+    out: dict[str, dict[str, Any]] = {}
+    for instrument_id, symbol, timeframe, count, first, last in found:
+        item = out.get(symbol)
+        if item is None:
+            sym = settings.get(symbol)
+            item = out[symbol] = {
+                "instrument_id": instrument_id,
+                "symbol": symbol,
+                "description": "" if sym is None else sym.description,
+                "refusal": (
+                    "the symbol is no longer on the connection's list"
+                    if sym is None
+                    else mode_refusal(sym.calc_mode, sym.swap_mode)
+                ),
+                "timeframes": [],
+            }
+        item["timeframes"].append(
+            {
+                "timeframe": names.get(timeframe, timeframe),
+                "bars": int(count),
+                "from": as_utc(first).isoformat(),
+                "to": as_utc(last).isoformat(),
+            }
+        )
+    return list(out.values())
 
 
 def clear_series(db: Session, row: Mt5Connection) -> None:

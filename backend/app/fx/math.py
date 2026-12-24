@@ -29,7 +29,7 @@ class PairTerms:
     base: str
     quote: str
     pip_size: Decimal
-    contract_size: int = 100_000
+    contract_size: int | Decimal = 100_000  # a broker symbol's size can be fractional
 
 
 def units(terms: PairTerms, lots: Decimal) -> Decimal:

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createFxBacktest, getFxReport, listFxPairs, type FxPair, type FxReport, type FxReportTrade, type FxRun } from "../../api/fx";
+import { listMt5Series, type Mt5Connection, type Mt5SeriesItem } from "../../api/mt5";
 import { listStrategies, listVersions } from "../../api/strategies";
 import type { StrategySummary, StrategyVersion } from "../../api/types";
 import { equitySeries } from "../../lib/backtest";
 import { errorText } from "../../lib/connections";
 import { backtestOnlyText } from "../../lib/legs";
 import { exitReasonLabel, formatPercent } from "../../lib/format";
-import { EMPTY_COSTS, costProblems, formatPrice, fxCostRows, isSynthetic, money, runOptions, runProblems, utcRange, type CostForm, type Problems, type RunForm } from "../../lib/fx";
+import { BRIDGE_TIMEFRAME, EMPTY_COSTS, accountLeverage, costProblems, formatPrice, fxCostRows, isSynthetic, money, pairLabel, runOptions, runProblems, utcRange, type CostForm, type Problems, type RunForm } from "../../lib/fx";
 import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -15,12 +16,10 @@ import { FormField } from "../ui/FormField";
 import { KpiCard } from "../ui/KpiCard";
 import { Delta } from "../ui/Money";
 import { SelectField } from "../ui/SelectField";
-import { HelpTip } from "../ui/HelpTip";
 import { InlineNote } from "../ui/InlineNote";
 import { FxCostInputs } from "./FxCostInputs";
 import { FxHeader, PairSelect } from "./FxHeader";
-import { SourceSwitch } from "./FxBrokerSource";
-import { useBrokerConnections, useFxSource } from "./useBrokerSource";
+import { useBrokerConnections } from "./useBrokerSource";
 
 const text = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value) : "");
 const dateOnly = (iso: string) => iso.slice(0, 16).replace("T", " ");
@@ -42,42 +41,21 @@ function EquityLine({ curve }: { curve: { ts: string; equity: string }[] }) {
   );
 }
 
-/** Forex backtest: broker symbols cannot be backtested yet (see the notice), so the built-in pairs stay as an offline sample. */
+/** Forex backtest: the connection's broker symbols that have stored bars come first, then the offline sample pairs (docs/29 section 11.4). */
 export function FxBacktestScreen() {
   const { connections } = useBrokerConnections();
-  const { source, setSource, connectionId, setConnectionId } = useFxSource(connections);
   if (connections === null) return <p className="ui-field-hint" role="status">Loading...</p>;
-  if (connections.length === 0) return <SampleBacktest />;
-  return (
-    <div className="fx-page">
-      <FxHeader title="Forex backtest" text="Run a saved strategy version on a pair." />
-      <SourceSwitch connections={connections} source={source} onSource={setSource} connectionId={connectionId} onConnection={setConnectionId} />
-      {source === "broker" ? <BrokerBacktestNotice /> : <SampleBacktest headless />}
-    </div>
-  );
+  return <ForexBacktest connections={connections} />;
 }
 
-/** What is missing, so the work can be planned (docs/29 section 11). Nothing here runs a backtest. */
-function BrokerBacktestNotice() {
-  return (
-    <section className="fx-card" aria-label="Broker backtest status">
-      <InlineNote text="Backtests on broker symbols are not available yet. Charts, indicators and replay already use the stored broker bars."
-        help={(
-          <HelpTip label="What is missing">
-            <span className="ui-help-para">The Forex backtest engine works on the seven built-in pairs. To run it on a broker symbol it needs:</span>
-            <span className="ui-help-para">A pair record for each broker symbol, filled from its stored settings (digits, point, contract size, lot limits).</span>
-            <span className="ui-help-para">Profit and swap handled by the symbol's own calculation mode, instead of the built-in pair rules.</span>
-            <span className="ui-help-para">Conversion rates to the account currency taken from stored broker bars, not from the built-in sample rates.</span>
-          </HelpTip>
-        )} />
-      <p className="ui-field-hint">Choose "Offline sample" above to backtest the built-in pairs meanwhile.</p>
-    </section>
-  );
-}
+const SAMPLE_START = { currency: "USD", leverage: "30" };
 
-/** Forex backtest (B-24): run a saved strategy version on a pair and read the result. */
-function SampleBacktest({ headless = false }: { headless?: boolean }) {
+/** Forex backtest (B-24, W-6): run a saved strategy version on a broker symbol with stored bars or on a sample pair, and read the result. */
+function ForexBacktest({ connections }: { connections: Mt5Connection[] }) {
   const [pairs, setPairs] = useState<FxPair[] | null>(null);
+  const [connectionId, setConnectionId] = useState(connections[0]?.id ?? "");
+  const [series, setSeries] = useState<Mt5SeriesItem[] | null>(connections.length === 0 ? [] : null);
+  const [seriesError, setSeriesError] = useState("");
   const [strategies, setStrategies] = useState<StrategySummary[] | null>(null);
   const [strategyId, setStrategyId] = useState("");
   const [versions, setVersions] = useState<StrategyVersion[]>([]);
@@ -95,11 +73,37 @@ function SampleBacktest({ headless = false }: { headless?: boolean }) {
       .then(([pairBody, list]) => {
         setPairs(pairBody.items);
         setStrategies(list);
-        setForm((f) => ({ ...f, pairId: pairBody.items[0]?.instrument_id ?? "" }));
         setStrategyId(list[0]?.id ?? "");
       })
       .catch((err) => setLoadError(errorText(err)));
   }, []);
+
+  // The connection's symbols that have stored bars. Reloaded when another connection is chosen.
+  useEffect(() => {
+    if (connectionId === "") return;
+    let active = true;
+    setSeries(null);
+    setSeriesError("");
+    listMt5Series(connectionId)
+      .then((body) => active && setSeries(body.items))
+      .catch((err) => {
+        if (!active) return;
+        setSeries([]);
+        setSeriesError(errorText(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [connectionId]);
+
+  // Start on the first broker symbol, else the first sample pair; keep the choice while it is still on the list.
+  useEffect(() => {
+    if (pairs === null || series === null) return;
+    setForm((f) => {
+      const known = series.some((s) => s.instrument_id === f.pairId) || pairs.some((p) => p.instrument_id === f.pairId);
+      return known ? f : { ...f, pairId: series[0]?.instrument_id ?? pairs[0]?.instrument_id ?? "" };
+    });
+  }, [pairs, series]);
 
   useEffect(() => {
     if (strategyId === "") {
@@ -122,6 +126,35 @@ function SampleBacktest({ headless = false }: { headless?: boolean }) {
 
   const set = (key: keyof RunForm) => (value: string) => setForm((f) => ({ ...f, [key]: key === "currency" ? value.toUpperCase() : value }));
 
+  const chosen = (series ?? []).find((s) => s.instrument_id === form.pairId) ?? null;
+  const isBroker = chosen !== null;
+  const connection = connections.find((c) => c.id === connectionId) ?? null;
+  const account = connection?.account ?? null;
+  const startingPoint = isBroker && account ? { currency: account.currency, leverage: accountLeverage(account.leverage) } : SAMPLE_START;
+
+  // Currency and leverage start as the connection's account for a broker symbol, and as the sample's defaults otherwise.
+  const startKey = `${isBroker ? connectionId : "sample"}`;
+  const [lastStart, setLastStart] = useState("sample");
+  useEffect(() => {
+    if (startKey === lastStart) return;
+    setLastStart(startKey);
+    setForm((f) => ({ ...f, currency: startingPoint.currency, leverage: startingPoint.leverage }));
+  }, [startKey, lastStart, startingPoint.currency, startingPoint.leverage]);
+
+  const version = versions.find((v) => v.id === form.versionId);
+  const timeframe = version?.dsl_json.context.timeframe ?? "";
+  const needed = BRIDGE_TIMEFRAME[timeframe] ?? timeframe;
+  const noBars = chosen !== null && timeframe !== "" && !chosen.timeframes.some((t) => t.timeframe === needed);
+  const blocked = noBars || (chosen?.refusal ?? null) !== null;
+  const heldText = chosen?.timeframes.map((t) => `${t.timeframe}: ${t.bars} bars`).join(" · ") ?? "";
+  const pickerOptions = connections.length === 0 || pairs === null ? [] : [
+    { value: "__broker", label: "Broker symbols with stored bars", disabled: true },
+    ...(series ?? []).map((s) => ({ value: s.instrument_id, label: `${s.symbol} · ${s.timeframes.map((t) => t.timeframe).join(", ")}` })),
+    ...((series ?? []).length === 0 ? [{ value: "__none", label: "None yet: load history from Forex > Markets", disabled: true }] : []),
+    { value: "__sample", label: "Offline sample (synthetic prices)", disabled: true },
+    ...pairs.map((p) => ({ value: p.instrument_id, label: `${pairLabel(p)} · offline sample` })),
+  ];
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const found = { ...runProblems(form), ...costProblems(costs) };
@@ -132,7 +165,7 @@ function SampleBacktest({ headless = false }: { headless?: boolean }) {
     try {
       const next = await createFxBacktest({
         strategy_version_id: form.versionId, instrument_id: form.pairId, ...utcRange(form.fromDate, form.toDate),
-        initial_capital: form.capital.trim(), fx: runOptions(form, costs),
+        initial_capital: form.capital.trim(), fx: runOptions(form, costs, isBroker),
       });
       setRun(next);
       setReport(null);
@@ -145,36 +178,52 @@ function SampleBacktest({ headless = false }: { headless?: boolean }) {
   }
 
   const currency = run ? text(run.config.account_currency) || "USD" : "USD";
-  const precision = pairs?.find((p) => p.instrument_id === run?.instrument_id)?.quote_precision ?? 5;
+  const brokerRun = run !== null && text(run.config.source) === "fx_mt5";
+  const settings = (run?.data_snapshot.symbol_settings ?? null) as { digits?: number } | null;
+  const precision = brokerRun ? (settings?.digits ?? 5) : (pairs?.find((p) => p.instrument_id === run?.instrument_id)?.quote_precision ?? 5);
+  const converted = brokerRun ? ((run?.data_snapshot.conversion_symbols ?? []) as { symbol: string }[]).map((c) => c.symbol) : [];
   const metric = (key: string) => run?.metrics[key] ?? null;
   const ratio = (key: string) => (metric(key) === null ? "--" : formatPercent(String(metric(key))));
 
   return (
-    <div className={headless ? "fx-sample" : "fx-page"}>
-      {!headless && <FxHeader title="Forex backtest" text="Run a saved strategy version on a pair. A buy fills at the ask and a sell at the bid." />}
+    <div className="fx-page">
+      <FxHeader
+        title="Forex backtest"
+        simulated={!isBroker}
+        text={isBroker ? "Run a saved strategy version on stored broker bars. A buy fills at the ask and a sell at the bid." : "Run a saved strategy version on a pair. A buy fills at the ask and a sell at the bid."}
+      />
       {loadError !== "" && <Banner tone="danger" text={loadError} />}
-      {pairs === null && loadError === "" && <p className="ui-field-hint" role="status">Loading...</p>}
+      {seriesError !== "" && <Banner tone="danger" text={seriesError} />}
+      {(pairs === null || series === null) && loadError === "" && <p className="ui-field-hint" role="status">Loading...</p>}
       {strategies !== null && strategies.length === 0 && <Banner tone="info" text="No strategies yet. Save one under Build → Strategies first." />}
-      {pairs !== null && pairs.length === 0 && <Banner tone="info" text="No Forex pairs exist yet. Create them from Forex → Pairs and chart." />}
+      {pairs !== null && series !== null && pairs.length === 0 && series.length === 0 && <Banner tone="info" text="No Forex pairs exist yet. Create them from Forex → Pairs and chart." />}
 
-      {pairs !== null && pairs.length > 0 && strategies !== null && strategies.length > 0 && (
+      {pairs !== null && series !== null && (pairs.length > 0 || series.length > 0) && strategies !== null && strategies.length > 0 && (
         <form className="fx-card fx-form" onSubmit={(e) => void submit(e)} noValidate aria-label="Backtest settings">
           <SelectField label="Strategy" value={strategyId} onValueChange={setStrategyId} options={strategies.map((s) => ({ value: s.id, label: s.name }))} />
           <SelectField label="Version" value={form.versionId} onValueChange={set("versionId")} error={problems.versionId}
             options={versions.length === 0 ? [{ value: "", label: "No saved version" }] : versions.map((v) => ({ value: v.id, label: `v${v.version_int} · ${v.dsl_json.context.timeframe}` }))} />
-          <PairSelect pairs={pairs} value={form.pairId} onChange={set("pairId")} error={problems.pairId} />
+          {connections.length > 1 && (
+            <SelectField label="Connection" value={connectionId} onValueChange={setConnectionId} options={connections.map((c) => ({ value: c.id, label: c.label }))} />
+          )}
+          {connections.length === 0
+            ? <PairSelect pairs={pairs} value={form.pairId} onChange={set("pairId")} error={problems.pairId} />
+            : <SelectField label="Symbol" value={form.pairId} onValueChange={set("pairId")} error={problems.pairId} options={pickerOptions}
+              hint={isBroker ? heldText : "Offline sample: synthetic prices made for testing, not your broker's symbol"} />}
           <FormField label="From (UTC date)" type="date" value={form.fromDate} onValueChange={set("fromDate")} error={problems.fromDate} />
           <FormField label="To (UTC date)" type="date" value={form.toDate} onValueChange={set("toDate")} error={problems.toDate} />
           <FormField label="Starting capital" value={form.capital} onValueChange={set("capital")} inputMode="decimal" error={problems.capital} />
-          <FormField label="Account currency" value={form.currency} onValueChange={set("currency")} maxLength={3} hint="All results are shown in this currency" error={problems.currency} />
-          <FormField label="Leverage" value={form.leverage} onValueChange={set("leverage")} inputMode="decimal" hint="1 to 500. The margin must fit the equity." error={problems.leverage} />
+          <FormField label="Account currency" value={form.currency} onValueChange={set("currency")} maxLength={3} hint={isBroker ? "Starts as the connection's account currency; all results are shown in it" : "All results are shown in this currency"} error={problems.currency} />
+          <FormField label="Leverage" value={form.leverage} onValueChange={set("leverage")} inputMode="decimal" hint={isBroker ? "Starts as the account's leverage (at most 500 here). The margin must fit the equity." : "1 to 500. The margin must fit the equity."} error={problems.leverage} />
           <FormField label="Largest size (lots)" value={form.maxLots} onValueChange={set("maxLots")} inputMode="decimal" hint="Optional cap" error={problems.maxLots} />
           <label className="rates-check fx-check">
             <input type="checkbox" checked={form.flatten} onChange={(e) => setForm((f) => ({ ...f, flatten: e.target.checked }))} /> Close positions before the weekend
           </label>
-          <FxCostInputs value={costs} onChange={setCosts} problems={problems} />
+          <FxCostInputs value={costs} onChange={setCosts} problems={problems} broker={isBroker} />
+          {noBars && <InlineNote tone="warn" text={`${chosen?.symbol} has no stored ${needed} bars. Load ${needed} history from Forex > Markets, then run again.`} />}
+          {chosen?.refusal && <InlineNote tone="warn" text={`${chosen.symbol} cannot be backtested: ${chosen.refusal}.`} />}
           <p className="ui-field-hint fx-wide">On a pair, a fixed quantity in the strategy means lots, percent of capital means position value against equity, and risk per trade means the share of equity lost at the stop.</p>
-          <div className="fx-actions"><Button type="submit" variant="primary" busy={busy} busyLabel="Running...">Run backtest</Button></div>
+          <div className="fx-actions"><Button type="submit" variant="primary" busy={busy} busyLabel="Running..." disabled={blocked}>Run backtest</Button></div>
         </form>
       )}
 
@@ -182,7 +231,7 @@ function SampleBacktest({ headless = false }: { headless?: boolean }) {
 
       {run && (
         <section className="fx-result" role="region" aria-label="Backtest result">
-          <h3>Result · {text(run.config.symbol)} · {run.timeframe} <Badge variant="synthetic">GLOBAL-SIM</Badge></h3>
+          <h3>Result · {text(run.config.symbol)} · {run.timeframe} {brokerRun ? <Badge variant="real" title="Stored bars from your broker's MT5 terminal">MT5 BROKER DATA</Badge> : <Badge variant="synthetic">GLOBAL-SIM</Badge>}</h3>
           {isSynthetic(text(run.data_snapshot.data_source)) && <Banner tone="warn" text="SYNTHETIC prices: this result tests the rules, not a real market." />}
           {report?.stopped_out && <Banner tone="danger" text="The account was stopped out: equity fell below the margin level and the test took no more entries." />}
           <div className="ui-kpi-grid">
@@ -190,7 +239,15 @@ function SampleBacktest({ headless = false }: { headless?: boolean }) {
             <KpiCard label="Final equity" value={money(metric("final_equity"), currency)} context={`Started with ${money(metric("initial_capital"), currency)}`} />
             <KpiCard label="Trades" value={text(metric("number_of_trades")) || "0"} context={`Win rate ${ratio("win_rate")}`} />
             <KpiCard label="Largest drawdown" value={ratio("max_drawdown")} context={`Leverage ${text(run.config.leverage)}`} />
+            {brokerRun && <KpiCard label="Spread cost" value={money(run.costs_itemized.spread, currency)} context="Paid inside the fill prices" />}
+            {brokerRun && <KpiCard label="Swap" value={money(run.costs_itemized.swap, currency)} context="Charged on top; negative is a credit" />}
           </div>
+          {brokerRun && (
+            <p className="ui-field-hint">
+              Worked out by the symbol's own rules: calculation mode {text(run.config.calc_mode)}, swap mode {text(run.config.swap_mode)}. Fills at the stored bar spread.
+              {" "}Swap is per night held, three on Wednesday's rollover.{converted.length > 0 ? ` Converted to ${currency} with ${converted.join(", ")}.` : ` Profit is already in ${currency}.`}
+            </p>
+          )}
 
           <div className="rates-block">
             <h3>Costs in {currency}</h3>

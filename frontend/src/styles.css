@@ -2673,3 +2673,8 @@ details.studio-more:not(.studio-section) > summary { padding: 10px 0 4px; font-w
 /* `.studio label` stacks field labels; a switch is a checkbox with its words beside it. */
 .studio .studio-switch, .studio .rates-check { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; flex-wrap: wrap; text-align: left; }
 .studio-section.studio-more > section > .ui-button { align-self: flex-start; }
+/* W-6F: a result figure such as "USD 12,126.84" ran past its card on a phone. The size follows the
+   card's own width, and the currency may drop to its own line before the number is ever clipped. */
+@media (max-width: 767px) {
+  .fx-result .ui-kpi-value { font-size: clamp(15px, 10cqw, 22px); white-space: normal; overflow-wrap: anywhere; }
+}

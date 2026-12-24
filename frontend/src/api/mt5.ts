@@ -288,6 +288,19 @@ export const createMt5HistoryRequest = (
 export const listMt5HistoryRequests = (id: string): Promise<{ items: Mt5HistoryRequest[] }> =>
   apiRequest(`${conn(id)}/history-requests`);
 
+/** A symbol that has stored bars, with what a backtest of it needs to know (docs/29 section 11.4). */
+export interface Mt5SeriesItem {
+  /** The id a backtest names as `instrument_id`. */
+  instrument_id: string;
+  symbol: string;
+  description: string;
+  /** Why a backtest of this symbol would be refused for its modes, or null. */
+  refusal: string | null;
+  timeframes: { timeframe: Mt5Timeframe; bars: number; from: string; to: string }[];
+}
+
+export const listMt5Series = (id: string): Promise<{ items: Mt5SeriesItem[] }> => apiRequest(`${conn(id)}/series`);
+
 export const getMt5Candles = (
   id: string,
   q: { symbol: string; timeframe: Mt5Timeframe; from?: string; to?: string; limit?: number },

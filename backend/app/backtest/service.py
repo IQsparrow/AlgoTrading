@@ -284,7 +284,12 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": params.instrument_id})
     from app.fx.pairs import is_fx, refuse_fx_only_rules
+    from app.mt5 import MT5_EXCHANGE
 
+    if instrument.exchange == MT5_EXCHANGE:  # a broker symbol's stored bars (D130)
+        from app.fx.broker_backtest import prepare_broker_backtest
+
+        return prepare_broker_backtest(db, user, params, version, dsl, instrument)
     if is_fx(instrument):
         from app.fx.backtest_service import prepare_fx_backtest
 

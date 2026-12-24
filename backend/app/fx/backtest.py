@@ -30,7 +30,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 
 from app.backtest.exit_fill import STOP, TARGET, exit_fill, exit_reason
 from app.backtest.simulator import (
@@ -46,6 +46,7 @@ from app.backtest.simulator import (
 )
 from app.core.errors import ValidationError
 from app.fx import sessions as fx_sessions
+from app.fx.broker import BrokerTerms
 from app.fx.costs import FxCostModel, spread_for, spread_refusal, swap_nights
 from app.fx.math import BUY, SELL, PairTerms, Rates, convert, round_lots, units
 from app.strategies.dsl import StrategyDSL
@@ -94,6 +95,9 @@ class FxSimConfig:
     max_lots: Decimal | None = None
     flatten_before_weekend: bool = False
     stop_out_level: Decimal = Decimal("0.5")
+    # A broker symbol (D130): profit, swap and sizes follow its own calculation and swap modes,
+    # and a bar without a spread is refused. None for the built-in sample pairs.
+    broker: BrokerTerms | None = None
 
     def __post_init__(self) -> None:
         if self.initial_capital <= 0:
@@ -225,16 +229,51 @@ class _Run:
     # ---------------------------------------------------------------- prices and money
 
     def spread(self, bar: FxBar) -> Decimal:
+        if self.cfg.broker is not None:
+            # A broker run never makes a spread up: no stored spread, no run (D130).
+            if bar.spread is None:
+                raise SimulationError(
+                    f"the bar at {bar.ts.isoformat()} has no stored spread; "
+                    "a broker symbol is not backtested with an assumed spread"
+                )
+            return bar.spread
         return spread_for(
             self.cfg.cost_model, self.cfg.terms, bar.spread, self.cfg.typical_spread_pips
         )
 
-    def rates(self, bar: FxBar, mid: Decimal) -> Rates:
+    def rates(self, bar: FxBar, mid: Decimal, when: datetime | None = None) -> Rates:
+        """Sample pairs: the other pairs' rates at the bar, plus this pair's own mid. Broker
+        symbols: only stored broker bars known at `when` (default: the bar's open time)."""
+        if self.cfg.broker is not None:
+            return self.rates_at(bar.ts if when is None else when)
         return {**self.rates_at(bar.ts), self.cfg.terms.symbol: mid}
 
-    def to_account(self, amount_quote: Decimal, bar: FxBar, mid: Decimal) -> Decimal:
+    def money_in(
+        self, amount: Decimal, ccy: str, bar: FxBar, mid: Decimal, when: datetime | None = None
+    ) -> Decimal:
+        return convert(amount, ccy, self.cfg.account_ccy, self.rates(bar, mid, when))
+
+    def to_account(
+        self, amount_quote: Decimal, bar: FxBar, mid: Decimal, when: datetime | None = None
+    ) -> Decimal:
         terms = self.cfg.terms
-        return convert(amount_quote, terms.quote, self.cfg.account_ccy, self.rates(bar, mid))
+        return convert(amount_quote, terms.quote, self.cfg.account_ccy, self.rates(bar, mid, when))
+
+    def move_value(
+        self,
+        move: Decimal,
+        pos: _Position,
+        bar: FxBar,
+        mid: Decimal,
+        when: datetime | None = None,
+    ) -> Decimal:
+        """Account-currency value of a price `move` held by `pos` (for a broker symbol: by its
+        calculation mode)."""
+        broker = self.cfg.broker
+        if broker is None:
+            return self.to_account(move * pos.size, bar, mid, when)
+        amount, ccy = broker.profit(move, pos.lots)
+        return self.money_in(amount, ccy, bar, mid, when)
 
     def slip(self) -> Decimal:
         return self.cfg.cost_model.slippage_pips * self.cfg.terms.pip_size
@@ -243,14 +282,25 @@ class _Run:
         """The price a position of this side can be closed at: bid for a long, ask for a short."""
         return mid - spread / 2 if pos_side == LONG else mid + spread / 2
 
-    def unrealized(self, pos: _Position, bar: FxBar, mid: Decimal, at: Decimal) -> Decimal:
+    def unrealized(
+        self, pos: _Position, bar: FxBar, mid: Decimal, at: Decimal, when: datetime | None = None
+    ) -> Decimal:
         move = at - pos.entry_price if pos.side == LONG else pos.entry_price - at
-        return self.to_account(move * pos.size, bar, mid)
+        return self.move_value(move, pos, bar, mid, when)
 
     def accrued_swap(
         self, pos: _Position, bar: FxBar, mid: Decimal, until: datetime
     ) -> tuple[Decimal, int]:
+        """Swap charged from entry to `until`; negative is a credit. Converted at `until`."""
         nights = swap_nights(pos.entry_ts, until)
+        broker = self.cfg.broker
+        if broker is not None:
+            credit, ccy = broker.swap_credit(
+                pos.side == LONG, pos.lots, price=mid, entry_price=pos.entry_price
+            )
+            if credit == 0 or nights == 0:
+                return ZERO, nights
+            return self.money_in(-credit * nights, ccy, bar, mid, until), nights
         model = self.cfg.cost_model
         per_night = model.swap_long_pips if pos.side == LONG else model.swap_short_pips
         cost_quote = -per_night * self.cfg.terms.pip_size * pos.size * nights
@@ -261,8 +311,9 @@ class _Run:
         if pos is None:
             return self.cash
         at = self.side_price(pos.side, mid, self.spread(bar))
-        swap, _ = self.accrued_swap(pos, bar, mid, bar.ts + self.cfg.interval)
-        return self.cash + self.unrealized(pos, bar, mid, at) - swap
+        closes_at = bar.ts + self.cfg.interval
+        swap, _ = self.accrued_swap(pos, bar, mid, closes_at)
+        return self.cash + self.unrealized(pos, bar, mid, at, closes_at) - swap
 
     # ---------------------------------------------------------------- entry
 
@@ -307,9 +358,18 @@ class _Run:
                 return "invalid target"
 
         equity = self.cash
-        rates = self.rates(bar, fill)
-        lot_value = convert(Decimal(terms.contract_size), terms.base, cfg.account_ccy, rates)
-        loss_per_lot = convert(per_unit * terms.contract_size, terms.quote, cfg.account_ccy, rates)
+        broker = cfg.broker
+        if broker is None:
+            rates = self.rates(bar, fill)
+            lot_value = convert(Decimal(terms.contract_size), terms.base, cfg.account_ccy, rates)
+            loss_per_lot = convert(
+                per_unit * terms.contract_size, terms.quote, cfg.account_ccy, rates
+            )
+        else:  # one lot's value at the fill, and what a stop-sized move costs, by calc mode
+            lot_amount, lot_ccy = broker.notional(fill, Decimal("1"))
+            lot_value = self.money_in(lot_amount, lot_ccy, bar, fill)
+            loss_amount, loss_ccy = broker.profit(per_unit, Decimal("1"))
+            loss_per_lot = self.money_in(loss_amount, loss_ccy, bar, fill)
         sizing = risk.position_sizing
         if sizing.method == "fixed_qty":
             lots = sizing.value
@@ -322,11 +382,32 @@ class _Run:
         if cfg.max_lots is not None:
             lots = min(lots, cfg.max_lots)
         lots = min(lots, equity * cfg.leverage / lot_value)  # margin must fit in the equity
-        lots = round_lots(lots)
-        if lots <= 0:
-            return "size below 0.01 lots or not enough equity for the margin"
+        if broker is None:
+            lots = round_lots(lots)
+            if lots <= 0:
+                return "size below 0.01 lots or not enough equity for the margin"
+        else:
+            lots = broker.round_lots(lots)
+            if lots <= 0:
+                return (
+                    f"size below the symbol's minimum of {broker.volume_min.normalize():f} lots "
+                    "or not enough equity for the margin"
+                )
         margin = lots * lot_value / cfg.leverage
         return lots, stop, target, margin
+
+    def commission(self, lots: Decimal, bar: FxBar, mid: Decimal, when: datetime) -> Decimal:
+        """One side's commission in the account currency. A broker run with no commission set
+        needs no conversion rate for it."""
+        model = self.cfg.cost_model
+        if self.cfg.broker is not None and model.commission_per_lot == 0:
+            return ZERO
+        return convert(
+            model.commission_per_lot * lots,
+            model.commission_currency,
+            self.cfg.account_ccy,
+            self.rates(bar, mid, when),
+        )
 
     def open(self, pending: _Pending, bar: FxBar, index: int) -> None:
         cfg, terms = self.cfg, self.cfg.terms
@@ -345,14 +426,13 @@ class _Run:
             return
         lots, stop, target, margin = planned
         size = units(terms, lots)
-        commission = convert(
-            cfg.cost_model.commission_per_lot * lots,
-            cfg.cost_model.commission_currency,
-            cfg.account_ccy,
-            self.rates(bar, bar.open),
-        )
+        commission = self.commission(lots, bar, bar.open, bar.ts)
         self.cash -= commission
-        self.result.turnover += self.to_account(size * fill, bar, bar.open)
+        if cfg.broker is None:
+            self.result.turnover += self.to_account(size * fill, bar, bar.open)
+        else:
+            amount, ccy = cfg.broker.notional(fill, lots)
+            self.result.turnover += self.money_in(amount, ccy, bar, bar.open, bar.ts)
         self.pos = _Position(
             side=pending.side,
             lots=lots,
@@ -382,19 +462,28 @@ class _Run:
         else:
             price = at
         spread = self.spread(bar)
-        gross = self.unrealized(pos, bar, mid, price)
+        gross = self.unrealized(pos, bar, mid, price, when)
         swap, nights = self.accrued_swap(pos, bar, mid, when)
-        exit_commission = convert(
-            cfg.cost_model.commission_per_lot * pos.lots,
-            cfg.cost_model.commission_currency,
-            cfg.account_ccy,
-            self.rates(bar, mid),
-        )
+        exit_commission = self.commission(pos.lots, bar, mid, when)
         move = price - pos.entry_price if pos.side == LONG else pos.entry_price - price
+        avg_spread = (pos.entry_spread + spread) / 2
+        if cfg.broker is None:
+            spread_cost = self.to_account(avg_spread * pos.size, bar, mid)
+            slippage_cost = self.to_account(
+                self.slip() * pos.size * (2 if slipped else 1), bar, mid
+            )
+            reported_units = int(pos.size)
+        else:
+            spread_cost = self.move_value(avg_spread, pos, bar, mid, when)
+            slippage_cost = self.move_value(
+                self.slip() * (2 if slipped else 1), pos, bar, mid, when
+            )
+            # The trade table stores whole units; a fraction of a unit shows as 1. Lots are exact.
+            reported_units = max(1, int(pos.size.to_integral_value(ROUND_HALF_UP)))
         trade = FxTrade(
             side=pos.side,
             lots=pos.lots,
-            units=int(pos.size),
+            units=reported_units,
             entry_ts=pos.entry_ts,
             entry_price=pos.entry_price,
             exit_ts=when,
@@ -404,15 +493,19 @@ class _Run:
             commission=pos.entry_commission + exit_commission,
             swap=swap,
             nights=nights,
-            spread_cost=self.to_account((pos.entry_spread + spread) / 2 * pos.size, bar, mid),
-            slippage_cost=self.to_account(self.slip() * pos.size * (2 if slipped else 1), bar, mid),
+            spread_cost=spread_cost,
+            slippage_cost=slippage_cost,
             pips=move / terms.pip_size,
             margin=pos.margin,
             mae=min(pos.worst, gross),
             mfe=max(pos.best, gross),
         )
         self.cash += gross - exit_commission - swap  # the entry commission was taken at the open
-        self.result.turnover += self.to_account(pos.size * price, bar, mid)
+        if cfg.broker is None:
+            self.result.turnover += self.to_account(pos.size * price, bar, mid)
+        else:
+            amount, ccy = cfg.broker.notional(price, pos.lots)
+            self.result.turnover += self.money_in(amount, ccy, bar, mid, when)
         day = fx_sessions.trading_day(when)
         self.realized[day] = self.realized.get(day, ZERO) + trade.net_pnl
         self.result.trades.append(trade)

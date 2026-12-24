@@ -448,6 +448,17 @@ def get_candles(
     )
 
 
+@router.get(CONNECTION + "/series")
+def list_series(
+    connection_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Symbols with stored bars (the choice a backtest offers), with the timeframes held."""
+    row = service.get_connection(db, user, connection_id)
+    return {"items": history.list_series(db, row)}
+
+
 @router.get(CONNECTION + "/indicators")
 def get_indicator(
     connection_id: str,

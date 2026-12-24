@@ -30,7 +30,7 @@ from app.db.models import Candle, Instrument, StrategyVersion
 from app.fx import FX_BADGE
 from app.fx.backtest import LONG, FxBar, FxSimConfig, FxSimResult, FxTrade, simulate_fx
 from app.fx.costs import FxCostModel
-from app.fx.math import Rates, conversion_rate
+from app.fx.math import PairTerms, Rates, conversion_rate
 from app.fx.pairs import list_pairs, pair_for
 from app.fx.service import terms_of
 from app.strategies.checks_v15 import refuse_backtest_only, refuse_signal_model
@@ -63,15 +63,22 @@ def _number(name: str, raw: Any) -> Decimal:
     return value
 
 
-def _options(raw: dict[str, Any] | None) -> dict[str, Any]:
+def _options(
+    raw: dict[str, Any] | None,
+    *,
+    default_currency: str = DEFAULT_ACCOUNT_CCY,
+    default_leverage: Decimal = DEFAULT_LEVERAGE,
+) -> dict[str, Any]:
+    """Run options. A broker run passes its connection's account currency and leverage as the
+    defaults (D130); the built-in pairs keep USD and 30."""
     data = raw or {}
     unknown = sorted(set(data) - OPTION_KEYS)
     if unknown:
         raise ValidationError("unknown Forex options", details={"fields": unknown})
-    currency = str(data.get("account_currency", DEFAULT_ACCOUNT_CCY)).strip().upper()
+    currency = str(data.get("account_currency", default_currency)).strip().upper()
     if len(currency) != 3 or not currency.isalpha():
         raise ValidationError("account_currency must be a 3-letter code")
-    leverage = _number("leverage", data.get("leverage", DEFAULT_LEVERAGE))
+    leverage = _number("leverage", data.get("leverage", default_leverage))
     if not Decimal("1") <= leverage <= MAX_LEVERAGE:
         raise ValidationError(f"leverage must be between 1 and {MAX_LEVERAGE}")
     flatten = data.get("flatten_before_weekend", False)
@@ -242,6 +249,48 @@ def prepare_fx_backtest(
         flatten_before_weekend=options["flatten_before_weekend"],
         stop_out_level=options["stop_out_level"],
     )
+    return assemble_run(
+        params=params,
+        version=version,
+        dsl=dsl,
+        instrument=instrument,
+        rows=rows,
+        bars=bars,
+        flag_counts=flag_counts,
+        timeframe=timeframe,
+        model=model,
+        account_ccy=account_ccy,
+        terms=terms,
+        config=config,
+        conversion=conversion,
+    )
+
+
+def assemble_run(
+    *,
+    params: BacktestParams,
+    version: StrategyVersion,
+    dsl: StrategyDSL,
+    instrument: Instrument,
+    rows: list[Candle],
+    bars: list[FxBar],
+    flag_counts: dict[str, int],
+    timeframe: str,
+    model: FxCostModel,
+    account_ccy: str,
+    terms: PairTerms,
+    config: FxSimConfig,
+    conversion: Any,
+    badge: str = FX_BADGE,
+    snapshot_extra: dict[str, Any] | None = None,
+    config_extra: dict[str, Any] | None = None,
+) -> PreparedRun:
+    """The data snapshot, the replay and the report of one Forex window. The built-in pairs and
+    broker symbols (D130) share it; the extras name what only a broker run has (its symbol
+    settings and conversion symbols), so the result hash covers them. `conversion` has `at(ts)`
+    and a `digest` of the rate bars it holds."""
+    from_ts = as_utc(params.from_ts)
+
     in_range = [r for r in rows if as_utc(r.ts_utc) >= from_ts]
     digest = hashlib.sha256()
     for r in rows:
@@ -259,6 +308,7 @@ def prepare_fx_backtest(
         "quality_gate": "PASSED",
         "quality_flag_counts": flag_counts,
         "data_source": instrument.data_source,
+        **(snapshot_extra or {}),
     }
     seconds = INTERVAL_SECONDS[timeframe]
     bars_per_year = Decimal("260") if timeframe == "1d" else WEEK_SECONDS / seconds * WEEKS_PER_YEAR
@@ -271,7 +321,7 @@ def prepare_fx_backtest(
             raise BacktestRefused(str(getattr(exc, "message", exc))) from exc
         report = {
             "market": "FX",
-            "badge": FX_BADGE,
+            "badge": badge,
             "config": {
                 "strategy_version_id": params.strategy_version_id,
                 "instrument_id": params.instrument_id,
@@ -293,6 +343,7 @@ def prepare_fx_backtest(
                     "fixed_qty is lots; percent_capital is position value as a percent of "
                     "equity; risk_per_trade is the percent of equity lost at the stop"
                 ),
+                **(config_extra or {}),
             },
             "cost_model": cost_json,
             "costs_itemized": _costs_itemized(result),

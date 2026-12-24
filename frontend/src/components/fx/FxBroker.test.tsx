@@ -3,11 +3,15 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as mt5 from "../../api/mt5";
 import type { Mt5Connection, Mt5Symbol } from "../../api/mt5";
+import * as fx from "../../api/fx";
+import type { FxPair } from "../../api/fx";
+import * as strategies from "../../api/strategies";
+import type { StrategyVersion } from "../../api/types";
 import { FxBacktestScreen } from "./FxBacktestScreen";
 import { FxChartScreen } from "./FxChartScreen";
 import { FxToolsScreen } from "./FxToolsScreen";
 
-vi.mock("../../api/mt5", () => ({ listMt5Connections: vi.fn(), getMt5Symbol: vi.fn(), getMt5Quotes: vi.fn() }));
+vi.mock("../../api/mt5", () => ({ listMt5Connections: vi.fn(), getMt5Symbol: vi.fn(), getMt5Quotes: vi.fn(), listMt5Series: vi.fn() }));
 vi.mock("../../api/fx", () => ({
   listFxPairs: vi.fn().mockResolvedValue({ badge: "GLOBAL-SIM", data_sources: [], items: [] }), seedFxPairs: vi.fn(), getFxMarket: vi.fn().mockResolvedValue(null),
   sizeFxPosition: vi.fn(), estimateFxCosts: vi.fn(), listFxCandles: vi.fn(), createFxBacktest: vi.fn(), getFxReport: vi.fn(),
@@ -35,6 +39,7 @@ const conn = (id: string, label: string, over: Partial<Mt5Connection> = {}): Mt5
 beforeEach(() => {
   vi.mocked(mt5.listMt5Connections).mockResolvedValue({ items: [conn("c1", "Demo A"), conn("c2", "Demo B")] });
   vi.mocked(mt5.getMt5Symbol).mockResolvedValue(gold);
+  vi.mocked(mt5.listMt5Series).mockResolvedValue({ items: [] });
   vi.mocked(mt5.getMt5Quotes).mockResolvedValue({ items: [{ symbol: "XAUUSD.m", bid: "3665.00", ask: "3665.26", time_msc: 1, digits: 2, age_ms: 500 }] });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -81,12 +86,17 @@ describe("Forex screens with a broker connection", () => {
     expect(costs.textContent).toContain("long -71.04, short -84.12");
   });
 
-  it("backtest: explains what broker symbols still need and keeps the sample available", async () => {
+  it("backtest: no longer says broker symbols are unsupported, and lists them before the labelled sample pairs", async () => {
+    vi.mocked(strategies.listStrategies).mockResolvedValue([{ id: "s1", name: "Trend", description: "", created_at: "" }]);
+    vi.mocked(strategies.listVersions).mockResolvedValue([{ id: "v1", strategy_id: "s1", version_int: 1, dsl_json: { context: { timeframe: "60m" } } } as unknown as StrategyVersion]);
+    vi.mocked(fx.listFxPairs).mockResolvedValue({ badge: "GLOBAL-SIM", data_sources: [], items: [{ instrument_id: "sample-eur", symbol: "EURUSD", name: "Euro / US Dollar" } as FxPair] });
+    vi.mocked(mt5.listMt5Series).mockResolvedValue({ items: [{ instrument_id: "series-gold", symbol: "XAUUSD.m", description: "Gold", refusal: null, timeframes: [{ timeframe: "H1", bars: 96, from: "", to: "" }] }] });
     render(<FxBacktestScreen />);
-    expect(await screen.findByText(/Backtests on broker symbols are not available yet/)).toBeTruthy();
-    expect(screen.getByText(/A pair record for each broker symbol/)).toBeTruthy();
-    expect(screen.queryByRole("form", { name: "Backtest settings" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Offline sample/ }));
-    await waitFor(() => expect(screen.queryByText(/Backtests on broker symbols are not available yet/)).toBeNull());
+    const symbol = (await screen.findByLabelText("Symbol")) as HTMLSelectElement;
+    expect(screen.queryByText(/Backtests on broker symbols are not available yet/)).toBeNull();
+    expect(Array.from(symbol.options).map((o) => o.text)).toEqual([
+      "Broker symbols with stored bars", "XAUUSD.m · H1", "Offline sample (synthetic prices)", "EURUSD · Euro / US Dollar · offline sample",
+    ]);
+    await waitFor(() => expect(symbol.value).toBe("series-gold"));
   });
 });

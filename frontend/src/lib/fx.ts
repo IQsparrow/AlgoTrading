@@ -241,15 +241,27 @@ export function utcRange(fromDate: string, toDate: string): { from_ts: string; t
   return { from_ts: `${fromDate}T00:00:00Z`, to_ts: `${toDate}T23:59:59Z` };
 }
 
-export function runOptions(form: RunForm, costs: CostForm): FxBacktestOptions {
+/** A broker symbol brings its own spread (stored on each bar) and swap (its settings), so those two are never sent for it. */
+export function runOptions(form: RunForm, costs: CostForm, broker = false): FxBacktestOptions {
   const options: FxBacktestOptions = {
     account_currency: form.currency.trim(),
     leverage: form.leverage.trim(),
     flatten_before_weekend: form.flatten,
-    cost_model: costFields(costs),
+    cost_model: costFields(broker ? { ...costs, spreadPips: "", swapLong: "", swapShort: "" } : costs),
   };
   if (form.maxLots.trim() !== "") options.max_lots = form.maxLots.trim();
   return options;
+}
+
+/** The strategy's stored timeframe as the bridge names it, for "load M15 history" messages. */
+export const BRIDGE_TIMEFRAME: Record<string, string> = { "1m": "M1", "5m": "M5", "15m": "M15", "30m": "M30", "60m": "H1", "240m": "H4", "1d": "D1" };
+
+/** The backtest allows at most this much leverage; an account may have more. */
+export const MAX_BACKTEST_LEVERAGE = 500;
+
+/** The account's leverage as the form's starting value, never above what a backtest allows. */
+export function accountLeverage(leverage: number): string {
+  return String(Math.min(leverage, MAX_BACKTEST_LEVERAGE));
 }
 
 export interface FxCostRow {

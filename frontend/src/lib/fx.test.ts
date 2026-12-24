@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FxCandleRow, FxMarket } from "../api/fx";
 import {
-  EMPTY_COSTS, ZONE_NOTE, costFields, cursorSeconds, formatChartTime, mergeRows, rowsUpTo, costProblems, formatPrice, fxCostRows, fxMarketText, isSynthetic, lastQuote, money,
+  BRIDGE_TIMEFRAME, EMPTY_COSTS, MAX_BACKTEST_LEVERAGE, ZONE_NOTE, accountLeverage, costFields, cursorSeconds, formatChartTime, mergeRows, rowsUpTo, costProblems, formatPrice, fxCostRows, fxMarketText, isSynthetic, lastQuote, money,
   quoteFrom, runOptions, runProblems, sessionNames, sizeProblems, sourceLabel, toFxBars, utcRange, type RunForm,
 } from "./fx";
 
@@ -138,5 +138,26 @@ describe("chart time zone and replay rows", () => {
   it("merges rows ascending and unique by time", () => {
     const merged = mergeRows([rows[0], rows[2]], [rows[1], { ...rows[2] } as FxCandleRow]);
     expect(merged.map((r) => r[0])).toEqual(rows.map((r) => r[0]));
+  });
+});
+
+describe("broker backtest options", () => {
+  const form: RunForm = { versionId: "v", pairId: "p", fromDate: "2026-01-05", toDate: "2026-01-09", capital: "10000", currency: "EUR", leverage: "100", maxLots: "", flatten: false };
+  const costs = { ...EMPTY_COSTS, spreadPips: "1", swapLong: "-1", swapShort: "-2", slippagePips: "0.2", commission: "3.5" };
+
+  it("never sends a spread or a swap for a broker symbol: they come from the stored bars and the symbol", () => {
+    expect(runOptions(form, costs, true).cost_model).toEqual({ slippage_pips: "0.2", commission_per_lot: "3.5", commission_currency: "USD" });
+    expect(runOptions(form, costs).cost_model).toMatchObject({ spread_pips: "1", swap_long_pips: "-1", swap_short_pips: "-2" });
+  });
+
+  it("starts at the account's leverage, never above what a backtest allows", () => {
+    expect(accountLeverage(100)).toBe("100");
+    expect(accountLeverage(2000)).toBe(String(MAX_BACKTEST_LEVERAGE));
+  });
+
+  it("names a stored timeframe as the bridge does", () => {
+    expect(BRIDGE_TIMEFRAME["15m"]).toBe("M15");
+    expect(BRIDGE_TIMEFRAME["60m"]).toBe("H1");
+    expect(BRIDGE_TIMEFRAME["1d"]).toBe("D1");
   });
 });

@@ -348,11 +348,97 @@ The seven built-in pairs stay as an **offline sample**, labelled so, with their 
   are rounded down to the volume step and held between the broker's minimum and maximum), the cost
   of the current spread, and the swap rule with its unit. Margin and commission are not shown:
   margin depends on the broker's calculation mode and commission is not a symbol setting.
-- **Backtest: not built for broker symbols.** The engine needs (1) an `FxPair` record per broker
-  symbol filled from the stored settings, (2) profit and swap by the symbol's calculation mode
-  instead of the built-in pair rules, and (3) conversion rates to the account currency taken from
-  stored broker bars instead of the built-in sample rates. That is more than a small change, so the
-  screen says so and keeps the built-in pairs as an offline sample.
+- **Backtest:** built in W-6 (D130), section 11.4a below.
+
+### 11.4a Backtests on broker symbols (W-6, D130)
+
+Forex > Backtests lists the connection's symbols that have stored bars first, then the seven
+built-in pairs labelled "offline sample (synthetic prices)". A broker run reads the stored `fx_mt5`
+bars of one symbol (one source per series, D63; sample and broker data are never mixed), takes the
+account currency and leverage from the connection (the form can override either), and works out
+profit, spread and swap by the symbol's own settings. The run's data snapshot and hash name the
+source, the connection, the symbol and every symbol setting used, so the same request gives the
+same hash and a changed setting gives a different one. Everything is `Decimal`.
+
+**Calculation mode numbering (read this).** The task text numbered the modes FOREX 0, NO_LEVERAGE 1,
+FUTURES 2, CFD 3, CFDINDEX 4, CFDLEVERAGE 5. MetaQuotes' `ENUM_SYMBOL_CALC_MODE` is FOREX 0,
+FUTURES 1, CFD 2, CFDINDEX 3, CFDLEVERAGE 4, FOREX_NO_LEVERAGE 5 (32 = exchange stocks, which are
+refused). The code uses the real numbering. It was checked against the owner's stored demo symbols:
+forex pairs and metals report 0, crypto, shares and oil report 2 (CFD), indices 3, "Forex Exotic" 5.
+The existing Symbol details label table had 1 = CFD and 2 = Futures; it was corrected to the real
+numbering. Swap modes follow `ENUM_SYMBOL_SWAP_MODE` (0 to 6 are supported). On the owner's demo
+account 91 of 298 stored symbols report swap mode 1 (points: 35 forex and metals, 23 crypto and oil,
+33 "Forex Exotic") and 207 report swap mode 5 (annual interest on the current price: 177 shares,
+oil and similar CFDs, 30 indices); none reports 6. Modes 7 and 8 (the "reopen" modes) are refused.
+
+**Profit** (account currency after conversion):
+- Modes 0 FOREX, 2 CFD, 3 CFD index, 4 CFD leverage, 5 forex no leverage:
+  `(exit - entry) x contract_size x lots`, in the symbol's profit currency (sign flipped for a short).
+- Mode 1 FUTURES: `(exit - entry) / tick_size x tick_value x lots`. `tick_value` is in the
+  connection's account currency (checked: USDJPY.m reports 0.618 on a USD account), so no
+  profit-currency conversion applies; it is converted only if the run's account currency differs.
+- Any other mode: 422 naming the mode.
+
+**Swap** per night held, positive = credit: 0 disabled; 1 points = `swap x point x contract_size x
+lots` in the profit currency; 2 in the base currency; 3 in the margin currency; 4 in the account
+currency (the last three: `swap x lots`); 5 annual interest on the current price and 6 on the open
+price, per night `price x contract_size x lots x (swap / 100) / 360` in the profit currency (mode 5
+uses the price when the swap is settled, at the exit or at the bar being marked, not each night's
+price; mode 6 uses the fill price). Other modes (7, 8): 422 naming the mode. Nights are counted by
+the existing rule: rollover at 17:00 New York, and the **Wednesday night counts three**. The bridge
+does not send `SYMBOL_SWAP_ROLLOVER3DAYS`, so Wednesday is always assumed. A symbol whose broker
+rolls the triple on another day would be wrong by that difference.
+
+**How swap is shown.** On a trade and in the cost table swap is a *charge*: positive is money paid,
+negative is a credit (the KPI card says "Charged on top; negative is a credit"). So a buy on a
+symbol with a negative `swap_long` pays it and nets less; a positive swap is a credit and nets more.
+Net = gross at the mid - spread cost - commission - swap; the stored `gross_pnl` is fill to fill, so
+the spread is already inside it. XAUUSD.m trade 7: 912.00 at the mid - 2.60 spread - 21.31 swap =
+888.09 net (fill-to-fill gross 909.40 - 21.31 = 888.09).
+
+**Spread.** Fills are at bid and ask built from the stored mid and the bar's stored spread:
+`Candle.spread` is stored in price units (points x point), not points; bid = mid - spread/2,
+ask = mid + spread/2. A bar with no spread refuses the run; none is invented. Spread and swap typed
+into the cost model are refused for a broker symbol (the symbol's own rules apply). Commission can
+still be set; it is not a symbol setting.
+
+**Conversion to the account currency.** For a profit, swap or commission currency that is not the
+account currency, the run uses stored `fx_mt5` bars of a symbol of the same connection whose base
+and profit currencies are the two (direct or inverse, forex-type modes only), at the same
+timeframe. The rate is the latest bar at or before the trade time: its close if that bar has closed,
+its open if it is still forming; a future bar is never read. Every traded bar must have a
+conversion bar no more than 3 days old, else the run is refused, naming the symbol and timeframe to
+load ("Load H1 history for USDJPY.m from Forex > Markets first"). If no symbol links the two
+currencies the message says so. The built-in sample rates are never used. No USD pivot is built
+(direct links only).
+
+**Margin and sessions.** Position size and the stop-out use the engine's generic rule (notional /
+leverage), not the broker's margin mode; margin calls by margin mode are out of scope.
+`sessions_json` is stored in the snapshot and not otherwise used. Lots are rounded down on
+`volume_step` from `volume_min` and capped at `volume_max`; below the minimum is refused with a
+message saying so.
+
+**Daylight saving.** Old bars are not shifted (out of scope). A window that crosses a clock change
+may have bars an hour off for that part; the walk below did not cross one.
+
+**Routes.** `POST /backtests/run` accepts a broker symbol instrument (`exchange MT5`,
+`instrument_token` = connection id); another user's connection is 404. `GET
+/mt5/connections/{id}/series` lists the symbols with stored bars (timeframes, bar counts, range) and
+a refusal text for unsupported modes. Sweeps on a broker symbol work with no extra code (tested);
+the Compare tab was not exercised on a broker symbol.
+
+**Timeframes.** The engine's timeframes are 1m to 1d; H4 has no engine interval and cannot run.
+
+**Walk (2026-12-25, partial).** The terminal was not running, so the bridge was offline and the
+live walk (load M15 history from Forex > Markets with the bridge online) is still owed. Instead the
+stored demo-account symbol settings and M5 bars (EURUSD.m 24 Nov to 3 Dec, XAUUSD.m 4 Nov to 3 Dec)
+were copied into a scratch database and run through the real screen with a throwaway test user, on
+a separate backend and Vite (orders and bots switches off). XAUUSD.m EMA cross: 132 trades, net
++2,126.84 USD, spread 343.20, swap 113.66, hash identical on a rerun. Trade 7 (buy 0.1 lot,
+3949.24 to 4040.18): (4040.18 - 3949.24) x 100 x 0.1 = 909.40 as reported; swap
+-(-71.04 x 0.01 x 100 x 0.1) x 3 nights = 21.31 as reported. EURUSD.m: 56 trades, net -102.06;
+trade 4 (1.09119 to 1.09624, 0.1 lot) = 50.50 as reported. Screenshots: `docs/ui-audit/after-w6/`
+(the header shows the throwaway user, not the owner).
 
 ### 11.5 Checked on the owner's demo terminal (2026-12-03)
 
