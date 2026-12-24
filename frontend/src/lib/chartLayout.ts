@@ -1,4 +1,6 @@
-import { TIMEFRAMES, type Instrument, type Timeframe } from "../api/types";
+import type { ChartTimeframe, Instrument } from "../api/types";
+import { isChartTimeframe } from "./chartTimeframes";
+import { DEFAULT_STYLE, readChartStyle, type ChartStyle } from "./chartStyle";
 import { isInstrument } from "./watchlistStore";
 
 /** The Chart screen's layout: how many panes, which one is active, and each pane's own instrument and timeframe. */
@@ -9,11 +11,13 @@ export const LAYOUTS = [1, 2, 4] as const;
 export type LayoutCount = (typeof LAYOUTS)[number];
 
 /** Settings are kept for every slot, so going from 4 charts to 1 and back brings the other three back as they were. */
-export const DEFAULT_TIMEFRAMES: Timeframe[] = ["1d", "5m", "15m", "60m"];
+export const DEFAULT_TIMEFRAMES: ChartTimeframe[] = ["1d", "5m", "15m", "60m"];
 
 export interface PaneSettings {
   instrument: Instrument | null;
-  timeframe: Timeframe;
+  timeframe: ChartTimeframe;
+  /** Chart type and price scale (C-2); older saved layouts have none and get the default. */
+  style: ChartStyle;
 }
 
 export interface ChartLayoutState {
@@ -29,7 +33,7 @@ export function defaultLayout(): ChartLayoutState {
   return {
     layout: 1,
     active: 0,
-    panes: DEFAULT_TIMEFRAMES.map((timeframe) => ({ instrument: null, timeframe })),
+    panes: DEFAULT_TIMEFRAMES.map((timeframe) => ({ instrument: null, timeframe, style: DEFAULT_STYLE })),
     syncCrosshair: false,
   };
 }
@@ -61,8 +65,12 @@ export function setPaneInstrument(state: ChartLayoutState, index: number, instru
   return mapPane(state, index, (pane) => ({ ...pane, instrument }));
 }
 
-export function setPaneTimeframe(state: ChartLayoutState, index: number, timeframe: Timeframe): ChartLayoutState {
+export function setPaneTimeframe(state: ChartLayoutState, index: number, timeframe: ChartTimeframe): ChartLayoutState {
   return mapPane(state, index, (pane) => ({ ...pane, timeframe }));
+}
+
+export function setPaneStyle(state: ChartLayoutState, index: number, style: ChartStyle): ChartLayoutState {
+  return mapPane(state, index, (pane) => ({ ...pane, style }));
 }
 
 export function setSyncCrosshair(state: ChartLayoutState, on: boolean): ChartLayoutState {
@@ -74,8 +82,8 @@ export function visiblePanes(state: ChartLayoutState): { index: number; pane: Pa
   return state.panes.slice(0, state.layout).map((pane, index) => ({ index, pane }));
 }
 
-function isTimeframe(value: unknown): value is Timeframe {
-  return typeof value === "string" && (TIMEFRAMES as readonly string[]).includes(value);
+function isTimeframe(value: unknown): value is ChartTimeframe {
+  return isChartTimeframe(value);
 }
 
 /** Another version, broken JSON or an unusable shape gives the default layout; a bad pane falls back to its default. */
@@ -92,14 +100,24 @@ export function loadChartLayout(storage: Pick<Storage, "getItem">): { state: Cha
     const panes = base.panes.map((fallback, i) => {
       const saved: unknown = (p.panes as unknown[])[i];
       if (typeof saved !== "object" || saved === null) return fallback;
-      const entry = saved as { instrument?: unknown; timeframe?: unknown };
-      return { instrument: isInstrument(entry.instrument) ? entry.instrument : null, timeframe: isTimeframe(entry.timeframe) ? entry.timeframe : fallback.timeframe };
+      const entry = saved as { instrument?: unknown; timeframe?: unknown; style?: unknown };
+      return {
+        instrument: isInstrument(entry.instrument) ? entry.instrument : null,
+        timeframe: isTimeframe(entry.timeframe) ? entry.timeframe : fallback.timeframe,
+        style: readChartStyle(entry.style),
+      };
     });
     const active = typeof p.active === "number" && Number.isInteger(p.active) && p.active >= 0 && p.active < p.layout ? p.active : 0;
     return { state: { layout: p.layout, active, panes, syncCrosshair: p.syncCrosshair === true }, status: "ok" };
   } catch {
     return { state: defaultLayout(), status: "corrupt" };
   }
+}
+
+/** Puts `instrument` on the active pane of the saved layout, for "open on chart" from another screen. */
+export function openOnChart(storage: Pick<Storage, "getItem" | "setItem">, instrument: Instrument): boolean {
+  const { state } = loadChartLayout(storage);
+  return saveChartLayout(storage, setPaneInstrument(state, state.active, instrument));
 }
 
 /** Returns false when the browser refuses the write. */

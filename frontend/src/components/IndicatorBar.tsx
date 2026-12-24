@@ -1,17 +1,17 @@
-import { TIMEFRAMES, type Timeframe } from "../api/types";
+import type { ChartTimeframe } from "../api/types";
 import { timeframeSeconds } from "../lib/candles";
+import { chartTimeframeLabel, sortTimeframes, TIMEFRAME_GROUPS } from "../lib/chartTimeframes";
 import { PANES, OVERLAYS, type PaneDef } from "../lib/indicators";
-import { timeframeLabel } from "../lib/market";
 import { Button } from "./ui/Button";
 
 interface Props {
   enabled: string[];
   pane: PaneDef["id"] | null;
-  chartTimeframe: Timeframe;
-  overlayTf: Timeframe | null;
+  chartTimeframe: ChartTimeframe;
+  overlayTf: ChartTimeframe | null;
   onToggle: (id: string) => void;
   onPane: (id: PaneDef["id"] | null) => void;
-  onOverlayTf: (tf: Timeframe | null) => void;
+  onOverlayTf: (tf: ChartTimeframe | null) => void;
 }
 
 /** Overlay toggles, overlay timeframe, and the oscillator pane selector. */
@@ -24,7 +24,7 @@ export function IndicatorBar({
   onPane,
   onOverlayTf,
 }: Props) {
-  const higher = TIMEFRAMES.filter((tf) => timeframeSeconds(tf) > timeframeSeconds(chartTimeframe));
+  const higher = sortTimeframes(TIMEFRAME_GROUPS.flatMap((g) => g.items)).filter((tf) => timeframeSeconds(tf) > timeframeSeconds(chartTimeframe));
   return (
     <div className="tools-group">
       <div className="chip-row" role="group" aria-label="Overlays">
@@ -48,12 +48,12 @@ export function IndicatorBar({
         <select
           aria-label="Overlay timeframe"
           value={overlayTf ?? ""}
-          onChange={(e) => onOverlayTf(e.target.value === "" ? null : (e.target.value as Timeframe))}
+          onChange={(e) => onOverlayTf(e.target.value === "" ? null : (e.target.value as ChartTimeframe))}
         >
           <option value="">Chart</option>
           {higher.map((tf) => (
             <option key={tf} value={tf}>
-              {timeframeLabel(tf)}
+              {chartTimeframeLabel(tf)}
             </option>
           ))}
         </select>

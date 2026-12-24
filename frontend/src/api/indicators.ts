@@ -1,5 +1,5 @@
 import { apiRequest } from "./client";
-import type { IndicatorResponse, Timeframe } from "./types";
+import type { ChartTimeframe, IndicatorResponse } from "./types";
 
 /**
  * Fetch one indicator. `toIso` is the last bar included (the replay cursor when replaying),
@@ -7,7 +7,7 @@ import type { IndicatorResponse, Timeframe } from "./types";
  */
 export function fetchIndicator(
   instrumentId: string,
-  timeframe: Timeframe,
+  timeframe: ChartTimeframe,
   name: string,
   query: Record<string, string>,
   toIso?: string,

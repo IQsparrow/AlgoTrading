@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_STYLE } from "./chartStyle";
 import type { Instrument } from "../api/types";
 import {
   CHART_LAYOUT_KEY, CHART_LAYOUT_VERSION, DEFAULT_TIMEFRAMES, defaultLayout, loadChartLayout, saveChartLayout, setActive, setLayout, setPaneInstrument,
@@ -76,7 +77,7 @@ describe("active pane and pane settings", () => {
     const s = setLayout(setPaneInstrument(defaultLayout(), 0, inst("nifty")), 2);
     const next = setPaneTimeframe(setPaneInstrument(s, 1, inst("bank")), 1, "1m");
     expect(next.panes[0]).toEqual(s.panes[0]);
-    expect(next.panes[1]).toEqual({ instrument: inst("bank"), timeframe: "1m" });
+    expect(next.panes[1]).toEqual({ instrument: inst("bank"), timeframe: "1m", style: DEFAULT_STYLE });
     expect(setPaneTimeframe(s, 9, "1m")).toBe(s);
   });
 
@@ -114,7 +115,7 @@ describe("storage", () => {
       version: CHART_LAYOUT_VERSION, layout: 2, active: 3, syncCrosshair: "yes",
       panes: [
         { instrument: inst("nifty"), timeframe: "5m" },
-        { instrument: inst("fx", { exchange: "FX", segment: "FX" }), timeframe: "7m" },
+        { instrument: inst("fx", { exchange: "FX", segment: "FX" }), timeframe: "7h" },
         null,
         { instrument: { id: 5 }, timeframe: "60m" },
       ],
@@ -123,9 +124,9 @@ describe("storage", () => {
     expect(status).toBe("ok");
     expect(state.active).toBe(0);
     expect(state.syncCrosshair).toBe(false);
-    expect(state.panes[0]).toEqual({ instrument: inst("nifty"), timeframe: "5m" });
-    expect(state.panes[1]).toEqual({ instrument: null, timeframe: DEFAULT_TIMEFRAMES[1] });
-    expect(state.panes[2]).toEqual({ instrument: null, timeframe: DEFAULT_TIMEFRAMES[2] });
-    expect(state.panes[3]).toEqual({ instrument: null, timeframe: "60m" });
+    expect(state.panes[0]).toEqual({ instrument: inst("nifty"), timeframe: "5m", style: DEFAULT_STYLE });
+    expect(state.panes[1]).toEqual({ instrument: null, timeframe: DEFAULT_TIMEFRAMES[1], style: DEFAULT_STYLE });
+    expect(state.panes[2]).toEqual({ instrument: null, timeframe: DEFAULT_TIMEFRAMES[2], style: DEFAULT_STYLE });
+    expect(state.panes[3]).toEqual({ instrument: null, timeframe: "60m", style: DEFAULT_STYLE });
   });
 });

@@ -10,17 +10,18 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.candles import check_chart_timeframe
 from app.api.deps import get_current_user
 from app.core.errors import NotFoundError, ValidationError
 from app.core.money import price
 from app.core.time import as_utc, now_utc, to_ist
+from app.data.chart_timeframes import load_chart_rows
 from app.data.provision import ensure_market_data
-from app.data.timeframes import Timeframe
 from app.db.base import get_db
 from app.db.models import Candle, Instrument, User
+from app.fx.pairs import is_fx
 from app.indicators.registry import MAX_PERIOD, OhlcvSeries, compute, normalize_params
 
 router = APIRouter(prefix="/indicators", tags=["market-data"])
@@ -35,7 +36,7 @@ PositiveInt = Annotated[int | None, Query(ge=1, le=MAX_PERIOD)]
 @router.get("")
 def get_indicator(
     instrument_id: str,
-    timeframe: Timeframe,
+    timeframe: str,
     name: IndicatorName,
     period: PositiveInt = None,
     fast: PositiveInt = None,
@@ -51,6 +52,7 @@ def get_indicator(
     instrument = db.get(Instrument, instrument_id)
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": instrument_id})
+    check_chart_timeframe(timeframe, is_fx(instrument))
     ensure_market_data(db, instrument, now_utc())
 
     params = checked_params(
@@ -65,13 +67,8 @@ def get_indicator(
         },
     )
 
-    stmt = select(Candle).where(
-        Candle.instrument_id == instrument_id,
-        Candle.timeframe == timeframe,
-    )
-    if to is not None:
-        stmt = stmt.where(Candle.ts_utc <= as_utc(to))
-    rows = list(reversed(db.scalars(stmt.order_by(Candle.ts_utc.desc()).limit(limit)).all()))
+    end = as_utc(to) if to is not None else None
+    rows = load_chart_rows(db, instrument_id, timeframe, start=None, end=end, limit=limit)
 
     return series_payload(name, timeframe, params, rows)
 

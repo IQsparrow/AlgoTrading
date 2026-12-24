@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createChart,
   CrosshairMode,
@@ -7,21 +7,25 @@ import {
   type IPriceLine,
   type ISeriesApi,
   type LogicalRange,
+  type PriceScaleMode,
+  type TickMarkType,
   type SeriesType,
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
 import type { Mt5Timeframe } from "../api/mt5";
-import type { Timeframe } from "../api/types";
+import type { ChartTimeframe } from "../api/types";
 import { type Bar, formatAxisTime, formatIst, isIntraday } from "../lib/candles";
 import { barChange, indexAtOrBefore, samePoints } from "../lib/chartData";
-import { removeChart } from "../lib/chartLifecycle";
+import { DEFAULT_STYLE, heikinAshi, usesCandleSeries, type ChartStyle, type ChartType } from "../lib/chartStyle";
+import { isChartAlive, removeChart } from "../lib/chartLifecycle";
 import { formatChartTime, type ChartZone } from "../lib/fx";
 import { formatChange, formatPrice, formatVolume } from "../lib/market";
 import { istUtcText } from "../lib/mt5Market";
 import type { OverlayLine, PaneLine, PaneSpec } from "../lib/indicators";
 import type { SignalMarker } from "../lib/signals";
 import type { Drawing, DrawingTool } from "../lib/drawingsStore";
+import { VolumeProfilePrimitive, type ProfileColours } from "./chart/volumeProfilePrimitive";
 import { DrawingLayer } from "./DrawingLayer";
 import { useThemeVersion } from "./chart/useThemeVersion";
 
@@ -47,6 +51,11 @@ function paint(color: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(color.startsWith("--") ? color : "--text").trim();
 }
 
+/** Volume profile rows: muted outside the value area, text colour inside it, amber for the busiest row. No blue. */
+function profileColours(): ProfileColours {
+  return { row: paint("--muted"), value: paint("--text"), poc: paint("--wait") };
+}
+
 /** The chart's colours, read from the theme tokens (docs/30 section 3.6) each time the theme changes. */
 function chartLook() {
   return {
@@ -61,6 +70,54 @@ function candleLook() {
   const up = paint("--up");
   const down = paint("--down");
   return { upColor: up, downColor: down, wickUpColor: up, wickDownColor: down };
+}
+
+/** The candle series' colours for a chart type. Types drawn by another series keep the candles see-through:
+ * the candle series still carries the price scale, markers, drawings and the last-price line. */
+function candleStyleLook(type: ChartType) {
+  const up = paint("--up");
+  const down = paint("--down");
+  if (type === "hollow") {
+    return { upColor: "transparent", downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: true, borderUpColor: up, borderDownColor: down };
+  }
+  if (usesCandleSeries(type)) return { ...candleLook(), borderVisible: false };
+  const clear = "transparent";
+  return { upColor: clear, downColor: clear, wickUpColor: clear, wickDownColor: clear, borderVisible: false, borderUpColor: clear, borderDownColor: clear };
+}
+
+type AltSeries = ISeriesApi<"Bar"> | ISeriesApi<"Line"> | ISeriesApi<"Area"> | ISeriesApi<"Baseline">;
+
+/** The series drawn over the see-through candles for bars, line, area and baseline; null for candle types. */
+function addAltSeries(chart: IChartApi, type: ChartType, bars: readonly Bar[]): AltSeries | null {
+  const up = paint("--up");
+  const down = paint("--down");
+  const ink = paint("--text");
+  const common = { priceLineVisible: false, lastValueVisible: false };
+  if (type === "bars") return chart.addBarSeries({ ...common, upColor: up, downColor: down, thinBars: false });
+  if (type === "line") return chart.addLineSeries({ ...common, color: ink, lineWidth: 2 });
+  if (type === "area") return chart.addAreaSeries({ ...common, lineColor: ink, topColor: paint("--line-strong"), bottomColor: "transparent", lineWidth: 2 });
+  if (type === "baseline") {
+    const base = bars.length > 0 ? bars[0].close : 0;
+    return chart.addBaselineSeries({ ...common, baseValue: { type: "price", price: base }, topLineColor: up, bottomLineColor: down, topFillColor1: "transparent", topFillColor2: "transparent", bottomFillColor1: "transparent", bottomFillColor2: "transparent", lineWidth: 2 });
+  }
+  return null;
+}
+
+function altPoint(type: ChartType, b: Bar) {
+  return type === "bars" ? { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close } : { time: b.time, value: b.close };
+}
+
+function setAltData(series: AltSeries, type: ChartType, bars: readonly Bar[]): void {
+  (series as ISeriesApi<SeriesType>).setData(bars.map((b) => altPoint(type, b)) as never);
+}
+
+function updateAlt(series: AltSeries, type: ChartType, bar: Bar): void {
+  (series as ISeriesApi<SeriesType>).update(altPoint(type, bar) as never);
+}
+
+/** lightweight-charts PriceScaleMode values (Normal 0, Logarithmic 1, Percentage 2), kept as numbers so test mocks need no enum. */
+function scaleMode(scale: ChartStyle["scale"]): PriceScaleMode {
+  return (scale === "log" ? 1 : scale === "percent" ? 2 : 0) as PriceScaleMode;
 }
 
 function formingLook() {
@@ -79,7 +136,7 @@ export interface PriceLineSpec {
 
 interface Props {
   bars: Bar[];
-  timeframe: Timeframe | Mt5Timeframe;
+  timeframe: ChartTimeframe | Mt5Timeframe;
   view: ChartView;
   /** True while showing the live edge; the chart then keeps the newest bar in view. */
   follow: boolean;
@@ -114,6 +171,8 @@ interface Props {
   onDrawingsChange: (next: Drawing[]) => void;
   onSelectDrawing: (id: string | null) => void;
   onToolChange: (tool: DrawingTool) => void;
+  /** Chart type and price scale (C-2). Display only. */
+  chartStyle?: ChartStyle;
   /** Crosshair time from another pane (sync mode), or null. */
   syncTime?: number | null;
   /** Reports this pane's own crosshair time while the pointer is over it. */
@@ -149,6 +208,15 @@ function applyView(chart: IChartApi, bars: Bar[], view: ChartView): void {
 
 const candleOf = (b: Bar) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close });
 const volumeOf = (b: Bar) => ({ time: b.time, value: b.volume, color: paint(b.close >= b.open ? "--up" : "--down") });
+
+/**
+ * Time-axis tick text. On an intraday chart a tick that marks a new day, month or year shows the date, and
+ * only the ticks inside a day show the time, so a 75-minute chart does not read "09:15 09:15 09:15".
+ * lightweight-charts TickMarkType: Year 0, Month 1, DayOfMonth 2, Time 3, TimeWithSeconds 4.
+ */
+function axisLabel(zone: ChartZone, time: Time, tick: TickMarkType, timeframe: ChartTimeframe | Mt5Timeframe): string {
+  return timeText(zone).axis(asEpoch(time), isIntraday(timeframe) && tick >= 3);
+}
 
 /** Axis and label formatting for the chosen zone. */
 function timeText(zone: ChartZone) {
@@ -190,6 +258,7 @@ export function ChartPanel({
   onDrawingsChange,
   onSelectDrawing,
   onToolChange,
+  chartStyle = DEFAULT_STYLE,
   syncTime = null,
   onCrosshairTime,
 }: Props) {
@@ -204,13 +273,22 @@ export function ChartPanel({
   const formingTime = useRef<number | null>(null);
   const formingShown = useRef(false);
   const extraLinesRef = useRef<Map<string, IPriceLine>>(new Map());
+  const altRef = useRef<AltSeries | null>(null);
+  const profileRef = useRef<VolumeProfilePrimitive | null>(null);
+  const styleType = chartStyle.type;
+  // Heikin Ashi is computed here, for drawing only; the legend, price line, volume and indicators keep real bars.
+  const shownBars = useMemo(() => (styleType === "heikin" ? heikinAshi(bars) : bars), [bars, styleType]);
+  const shownRef = useRef<Bar[]>(shownBars);
+  shownRef.current = shownBars;
+  const styleTypeRef = useRef<ChartType>(styleType);
+  styleTypeRef.current = styleType;
   /** The bars the candle series holds now. */
   const drawn = useRef<Bar[]>([]);
   const label = lastLabel ?? (digits === undefined ? "LTP" : "Last close");
 
   // Event handlers are registered once; these refs keep them pointing at current props.
   const barsRef = useRef<Bar[]>(bars);
-  const timeframeRef = useRef<Timeframe | Mt5Timeframe>(timeframe);
+  const timeframeRef = useRef<ChartTimeframe | Mt5Timeframe>(timeframe);
   const zoneRef = useRef<ChartZone>(zone);
   const followRef = useRef<boolean>(true);
   const followPropRef = useRef<boolean>(follow);
@@ -249,7 +327,7 @@ export function ChartPanel({
         ...look.timeScale,
         timeVisible: true,
         secondsVisible: false,
-        tickMarkFormatter: (time: Time) => timeText(zoneRef.current).axis(asEpoch(time), isIntraday(timeframeRef.current)),
+        tickMarkFormatter: (time: Time, tick: TickMarkType) => axisLabel(zoneRef.current, time, tick, timeframeRef.current),
       },
       localization: {
         timeFormatter: (time: Time) => timeText(zoneRef.current).label(asEpoch(time), isIntraday(timeframeRef.current)),
@@ -313,6 +391,7 @@ export function ChartPanel({
       candlesRef.current = null;
       formingRef.current = null;
       volumeRef.current = null;
+      altRef.current = null;
       priceLineRef.current = null;
       formingTime.current = null;
       formingShown.current = false;
@@ -322,6 +401,49 @@ export function ChartPanel({
       overlayMap.clear();
     };
   }, []);
+
+  // Chart type: restyle the candles and swap the series drawn over them. Runs before the bars effect below.
+  useEffect(() => {
+    const chart = chartRef.current;
+    const candles = candlesRef.current;
+    if (!chart || !candles) return;
+    candles.applyOptions(candleStyleLook(styleType));
+    if (altRef.current) {
+      chart.removeSeries(altRef.current as ISeriesApi<SeriesType>);
+      altRef.current = null;
+    }
+    const alt = addAltSeries(chart, styleType, shownRef.current);
+    if (alt) {
+      setAltData(alt, styleType, shownRef.current);
+      altRef.current = alt;
+    }
+  }, [styleType, chartApi]);
+
+  // Volume profile (C-3): drawn by the chart on every repaint, from the real bars on screen.
+  const showProfile = chartStyle.volumeProfile && !noVolume;
+  useEffect(() => {
+    const chart = chartRef.current;
+    const candles = candlesRef.current;
+    if (!chart || !candles || !showProfile) return;
+    const primitive = new VolumeProfilePrimitive(profileColours());
+    candles.attachPrimitive(primitive);
+    primitive.setBars(barsRef.current);
+    profileRef.current = primitive;
+    return () => {
+      profileRef.current = null;
+      // The chart may already be removed when the screen is left: a removed chart is never touched.
+      if (isChartAlive(chart)) candles.detachPrimitive(primitive);
+    };
+  }, [showProfile, chartApi]);
+  useEffect(() => {
+    profileRef.current?.setBars(bars);
+  }, [bars, showProfile, chartApi]);
+
+  // Price scale: normal, logarithmic or percent, and inverted.
+  useEffect(() => {
+    // The candle series sits on the right price scale, which every price series shares.
+    candlesRef.current?.priceScale().applyOptions({ mode: scaleMode(chartStyle.scale), invertScale: chartStyle.invert });
+  }, [chartStyle.scale, chartStyle.invert, chartApi]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -337,10 +459,12 @@ export function ChartPanel({
     const previousRange = scale.getVisibleRange();
     const wasFollowing = followRef.current;
 
-    const change = barChange(drawn.current, bars);
-    drawn.current = bars;
+    const change = barChange(drawn.current, shownBars);
+    drawn.current = shownBars;
+    const alt = altRef.current;
     if (change.kind === "reset") {
-      candles.setData(bars.map(candleOf));
+      candles.setData(shownBars.map(candleOf));
+      if (alt) setAltData(alt, styleTypeRef.current, shownBars);
       volume.setData(noVolume ? [] : bars.map(volumeOf));
       // A new series starts its forming candle afresh.
       if (formingTime.current !== null) {
@@ -349,10 +473,12 @@ export function ChartPanel({
         formingShown.current = false;
       }
     } else if (change.kind === "update") {
-      for (const bar of change.bars) {
+      const real = bars.slice(bars.length - change.bars.length);
+      change.bars.forEach((bar, i) => {
         candles.update(candleOf(bar));
-        if (!noVolume) volume.update(volumeOf(bar));
-      }
+        if (alt) updateAlt(alt, styleTypeRef.current, bar);
+        if (!noVolume && real[i]) volume.update(volumeOf(real[i]));
+      });
     }
 
     const newest = bars[bars.length - 1];
@@ -388,7 +514,7 @@ export function ChartPanel({
     }
     // `noVolume` is fixed for a chart's life.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bars, view, follow, chartApi]);
+  }, [bars, shownBars, view, follow, chartApi]);
 
   // The theme changed in Settings: every colour is read again and applied in place, with no reload.
   const appliedTheme = useRef(theme);
@@ -397,9 +523,15 @@ export function ChartPanel({
     if (!chart || appliedTheme.current === theme) return;
     appliedTheme.current = theme;
     chart.applyOptions(chartLook());
-    candlesRef.current?.applyOptions(candleLook());
+    candlesRef.current?.applyOptions(candleStyleLook(styleTypeRef.current));
     formingRef.current?.applyOptions(formingLook());
-    if (!noVolume) volumeRef.current?.setData(drawn.current.map(volumeOf));
+    if (altRef.current && chartRef.current) {
+      chartRef.current.removeSeries(altRef.current as ISeriesApi<SeriesType>);
+      altRef.current = addAltSeries(chartRef.current, styleTypeRef.current, shownRef.current);
+      if (altRef.current) setAltData(altRef.current, styleTypeRef.current, shownRef.current);
+    }
+    if (!noVolume) volumeRef.current?.setData(barsRef.current.map(volumeOf));
+    profileRef.current?.setColours(profileColours());
     const newest = drawn.current[drawn.current.length - 1];
     if (newest) priceLineRef.current?.applyOptions({ color: paint(newest.close >= newest.open ? "--up" : "--down") });
     for (const entry of overlayRefs.current.values()) entry.series.applyOptions({ color: paint(entry.color) });
@@ -409,7 +541,7 @@ export function ChartPanel({
   // The zone of the axis changed: new formatters make the chart draw its labels again.
   useEffect(() => {
     chartRef.current?.applyOptions({
-      timeScale: { tickMarkFormatter: (time: Time) => timeText(zoneRef.current).axis(asEpoch(time), isIntraday(timeframeRef.current)) },
+      timeScale: { tickMarkFormatter: (time: Time, tick: TickMarkType) => axisLabel(zoneRef.current, time, tick, timeframeRef.current) },
       localization: { timeFormatter: (time: Time) => timeText(zoneRef.current).label(asEpoch(time), isIntraday(timeframeRef.current)) },
     });
   }, [zone, chartApi]);
@@ -559,6 +691,7 @@ export function ChartPanel({
         ) : (
           <span className="muted">No bars</span>
         )}
+        {styleType === "heikin" && <span className="muted" title="Candles are Heikin Ashi; the prices shown are real">HA candles</span>}
         {hovered && (
           <>
             <span className="muted">{text.label(hovered.time, intraday)}</span>
@@ -587,7 +720,7 @@ const lineKey = (line: PaneLine) => `${line.kind}:${line.key}`;
  * One oscillator pane: its own chart, kept in step with the price chart by logical range. Its series are
  * kept by key and set only when their points change, so a new bar never deletes and re-adds the pane.
  */
-function IndicatorPane({ main, pane, timeframe, zone, theme }: { main: IChartApi | null; pane: PaneSpec; timeframe: Timeframe | Mt5Timeframe; zone: ChartZone; theme: number }) {
+function IndicatorPane({ main, pane, timeframe, zone, theme }: { main: IChartApi | null; pane: PaneSpec; timeframe: ChartTimeframe | Mt5Timeframe; zone: ChartZone; theme: number }) {
   const holder = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<Map<string, { series: ISeriesApi<SeriesType>; data: unknown[]; color?: string }>>(new Map());
@@ -613,7 +746,7 @@ function IndicatorPane({ main, pane, timeframe, zone, theme }: { main: IChartApi
         ...look.timeScale,
         timeVisible: true,
         secondsVisible: false,
-        tickMarkFormatter: (time: Time) => timeText(zoneRef.current).axis(asEpoch(time), isIntraday(timeframeRef.current)),
+        tickMarkFormatter: (time: Time, tick: TickMarkType) => axisLabel(zoneRef.current, time, tick, timeframeRef.current),
       },
     });
     chartRef.current = chart;

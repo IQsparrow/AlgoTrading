@@ -1,5 +1,5 @@
 import type { HistogramData, LineData, Time, WhitespaceData } from "lightweight-charts";
-import type { IndicatorRow, IndicatorResponse, Timeframe } from "../api/types";
+import type { ChartTimeframe, IndicatorRow, IndicatorResponse } from "../api/types";
 import { type Bar, timeframeSeconds, toUtcSeconds } from "./candles";
 
 export type LinePoint = LineData<Time> | WhitespaceData<Time>;
@@ -120,7 +120,7 @@ export function buildOverlays(
   enabled: string[],
   responses: Record<string, IndicatorResponse>,
   bars: Bar[],
-  chartTimeframe?: Timeframe,
+  chartTimeframe?: ChartTimeframe,
 ): OverlayLine[] {
   const lines: OverlayLine[] = [];
   for (const def of OVERLAYS) {

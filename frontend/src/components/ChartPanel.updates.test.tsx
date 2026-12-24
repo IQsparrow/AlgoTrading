@@ -3,6 +3,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bar } from "../lib/candles";
 import type { PaneSpec } from "../lib/indicators";
+import { DEFAULT_STYLE, type ChartStyle } from "../lib/chartStyle";
 import { ChartPanel, type ChartView } from "./ChartPanel";
 
 /** A lightweight-charts stand-in that records every call, so the tests can count how the chart was fed. */
@@ -19,6 +20,9 @@ class FakeSeries {
   createPriceLine(...args: unknown[]) { this.log("createPriceLine", args); return { applyOptions: () => undefined }; }
   removePriceLine(...args: unknown[]) { this.log("removePriceLine", args); }
   priceScale() { return { applyOptions: () => undefined }; }
+  primitives: unknown[] = [];
+  attachPrimitive(p: { attached?: (param: unknown) => void }) { this.primitives.push(p); this.log("attachPrimitive", [p]); }
+  detachPrimitive(p: unknown) { this.primitives = this.primitives.filter((x) => x !== p); this.log("detachPrimitive", [p]); }
   priceToCoordinate() { return 10; }
   coordinateToPrice() { return 10; }
 }
@@ -30,6 +34,9 @@ class FakeChart {
   addCandlestickSeries() { return this.add("candles"); }
   addHistogramSeries() { return this.add("histogram"); }
   addLineSeries() { return this.add("line"); }
+  addBarSeries() { return this.add("bar"); }
+  addAreaSeries() { return this.add("area"); }
+  addBaselineSeries() { return this.add("baseline"); }
   removeSeries(s: FakeSeries) { this.removed.push(s); }
   applyOptions() { this.options += 1; }
   subscribeCrosshairMove() { return; }
@@ -61,9 +68,9 @@ const BARS = [0, 1, 2].map((i) => bar(i));
 const rsi = (n: number): PaneSpec => ({ id: "rsi", title: "RSI 14", levels: [30, 70], lines: [{ kind: "line", key: "rsi", title: "RSI", color: "--up",
   data: Array.from({ length: n }, (_, i) => ({ time: (T0 + i * 3600) as never, value: 40 + i })) }] });
 
-function panel(over: { bars?: Bar[]; view?: ChartView; timeframe?: "60m" | "15m"; panes?: PaneSpec[] } = {}) {
+function panel(over: { bars?: Bar[]; view?: ChartView; timeframe?: "60m" | "15m"; panes?: PaneSpec[]; chartStyle?: ChartStyle } = {}) {
   return (
-    <ChartPanel bars={over.bars ?? BARS} timeframe={over.timeframe ?? "60m"} view={over.view ?? { key: 1 }} follow overlays={[]} panes={over.panes ?? []}
+    <ChartPanel chartStyle={over.chartStyle} bars={over.bars ?? BARS} timeframe={over.timeframe ?? "60m"} view={over.view ?? { key: 1 }} follow overlays={[]} panes={over.panes ?? []}
       markers={[]} onNearStart={() => undefined} onAnchorChange={() => undefined} drawings={[]} tool="select" selectedDrawingId={null} replay={false}
       onDrawingsChange={() => undefined} onSelectDrawing={() => undefined} onToolChange={() => undefined} />
   );
@@ -84,6 +91,61 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   document.documentElement.removeAttribute("data-theme");
+});
+
+describe("ChartPanel chart types (C-2)", () => {
+  const style = (type: ChartStyle["type"]): ChartStyle => ({ ...DEFAULT_STYLE, type });
+  const live = (kind: string) => { const found = chart().series.filter((s) => s.kind === kind && !chart().removed.includes(s)); return found[found.length - 1]; };
+  const lastSet = (s: FakeSeries) => { const sets = s.calls.filter((c) => c.name === "setData"); return sets[sets.length - 1]?.args[0] as Array<Record<string, number>>; };
+
+  it("draws a line over see-through candles and keeps it live", () => {
+    const view = render(panel({ chartStyle: style("line") }));
+    const line = live("line");
+    expect(lastSet(line).map((p) => p.value)).toEqual([100, 101, 102]);
+    const candleLook = candles().calls.filter((c) => c.name === "applyOptions").map((c) => c.args[0] as Record<string, unknown>);
+    expect(candleLook.some((o) => o.upColor === "transparent" && o.downColor === "transparent")).toBe(true);
+    view.rerender(panel({ chartStyle: style("line"), bars: [...BARS.slice(0, 2), bar(2, 109)] }));
+    const updates = line.calls.filter((c) => c.name === "update");
+    expect((updates[updates.length - 1].args[0] as { value: number }).value).toBe(109);
+  });
+
+  it("swaps the drawn series when the type changes, without a new chart", () => {
+    const view = render(panel({ chartStyle: style("area") }));
+    const area = live("area");
+    view.rerender(panel({ chartStyle: style("bars") }));
+    expect(chart().removed).toContain(area);
+    const bars = live("bar");
+    expect(lastSet(bars)[2]).toMatchObject({ open: 101, high: 103, low: 100, close: 102 });
+    view.rerender(panel({ chartStyle: style("candles") }));
+    expect(chart().removed).toContain(bars);
+    expect(created).toHaveLength(1);
+  });
+
+  it("feeds Heikin Ashi values to the candles while the volume stays on real bars", () => {
+    render(panel({ chartStyle: style("heikin") }));
+    const [first] = lastSet(candles());
+    expect(first).toMatchObject({ open: 99.5, close: 99.5 }); // (99 + 100) / 2 and (99 + 101 + 98 + 100) / 4
+    const volume = chart().series.find((s) => s.kind === "histogram") as FakeSeries;
+    expect(lastSet(volume)).toHaveLength(3);
+  });
+});
+
+describe("ChartPanel volume profile (C-3)", () => {
+  it("attaches the profile to the price series, gives it the real bars, and takes it off again without a new chart", () => {
+    const on: ChartStyle = { ...DEFAULT_STYLE, volumeProfile: true };
+    const view = render(panel());
+    expect(candles().count("attachPrimitive")).toBe(0);
+    view.rerender(panel({ chartStyle: on }));
+    expect(candles().primitives).toHaveLength(1);
+    const primitive = candles().primitives[0] as { attached: (p: unknown) => void; visibleProfile: () => { total: number; rows: unknown[] } | null };
+    primitive.attached({ chart: chart(), series: candles(), requestUpdate: () => undefined });
+    const profile = primitive.visibleProfile();
+    expect(profile?.total).toBe(15); // three bars of volume 5, all on screen (logical 0 to 10)
+    expect(profile?.rows).toHaveLength(24);
+    view.rerender(panel({ chartStyle: DEFAULT_STYLE }));
+    expect(candles().primitives).toHaveLength(0);
+    expect(created).toHaveLength(1);
+  });
 });
 
 describe("ChartPanel feeds the chart in small steps", () => {

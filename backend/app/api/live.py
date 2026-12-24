@@ -9,16 +9,16 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.candles import serialize_candle
+from app.api.candles import check_chart_timeframe, serialize_candle
 from app.api.deps import get_current_user
 from app.core.errors import NotFoundError
 from app.core.sessions import is_market_open
 from app.core.time import as_utc, now_utc
+from app.data.chart_timeframes import load_chart_rows
 from app.data.live import advance_live
 from app.data.provision import ensure_market_data
-from app.data.timeframes import Timeframe
 from app.db.base import get_db
-from app.db.models import Candle, IngestionJob, Instrument, User
+from app.db.models import IngestionJob, Instrument, User
 from app.fx import sessions as fx_sessions
 from app.fx.pairs import is_fx
 
@@ -40,7 +40,7 @@ def _data_sources(db: Session, instrument_id: str) -> list[str]:
 @router.get("/candles")
 def live_candles(
     instrument_id: str,
-    timeframe: Timeframe,
+    timeframe: str,
     limit: int = Query(DEFAULT_LIVE_LIMIT, ge=1, le=MAX_LIVE_LIMIT),
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -49,6 +49,8 @@ def live_candles(
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": instrument_id})
 
+    fx = is_fx(instrument)
+    check_chart_timeframe(timeframe, fx)
     now = now_utc()
     ensure_market_data(db, instrument, now)
     sources = _data_sources(db, instrument_id)
@@ -57,14 +59,7 @@ def live_candles(
     if sources == ["synthetic"]:
         advance_live(db, instrument, now)
 
-    stmt = (
-        select(Candle)
-        .where(Candle.instrument_id == instrument_id, Candle.timeframe == timeframe)
-        .order_by(Candle.ts_utc.desc())
-        .limit(limit)
-    )
-    rows = list(reversed(db.scalars(stmt).all()))
-    fx = is_fx(instrument)
+    rows = load_chart_rows(db, instrument_id, timeframe, start=None, end=None, limit=limit)
     return {
         "timeframe": timeframe,
         "data_sources": sources,

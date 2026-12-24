@@ -3,7 +3,7 @@ import { Search } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { Instrument, LiveResponse } from "../api/types";
 import {
-  loadChartLayout, saveChartLayout, setActive, setLayout, setPaneInstrument, setPaneTimeframe, setSyncCrosshair, visiblePanes,
+  loadChartLayout, saveChartLayout, setActive, setLayout, setPaneInstrument, setPaneStyle, setPaneTimeframe, setSyncCrosshair, visiblePanes,
 } from "../lib/chartLayout";
 import { LivePollHub } from "../lib/livePoll";
 import { placeHash, placeOf } from "../lib/nav";
@@ -130,6 +130,8 @@ export function TradingScreen({ role = null }: { role?: string | null }) {
             instrument={pane.instrument}
             timeframe={pane.timeframe}
             onTimeframe={(tf) => setLayoutState((s) => setPaneTimeframe(s, index, tf))}
+            chartStyle={pane.style}
+            onChartStyle={(style) => setLayoutState((s) => setPaneStyle(s, index, style))}
             hub={hub}
             livePaused={replaying.some((i) => i !== index)}
             role={role}

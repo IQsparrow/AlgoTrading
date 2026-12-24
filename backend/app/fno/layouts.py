@@ -26,6 +26,24 @@ UDIFF_BHAVCOPY: Mapping[str, str] = {
     "lot_size": "NewBrdLotQty",
 }
 
+# NSE CM (cash market) UDiFF common bhavcopy, for the heatmap (C-3, D132). Same naming scheme as the
+# F&O file above; TradDt is the trading date, PrvsClsgPric the previous close.
+CM_UDIFF_BHAVCOPY: Mapping[str, str] = {
+    "trade_date": "TradDt",
+    "instrument_type": "FinInstrmTp",  # STK for stocks
+    "symbol": "TckrSymb",
+    "series": "SctySrs",
+    "isin": "ISIN",
+    "open": "OpnPric",
+    "high": "HghPric",
+    "low": "LwPric",
+    "close": "ClsPric",
+    "prev_close": "PrvsClsgPric",
+    "volume": "TtlTradgVol",
+    "turnover": "TtlTrfVal",
+    "trades": "TtlNbOfTxsExctd",
+}
+
 # Flattrade's public scrip-master files (checked against the real downloads on 2026-12-04). One
 # layout serves the derivative files (Nfo_Index_Derivatives, Nfo_Equity_Derivatives,
 # Bfo_Index_Derivatives) and the index lists (NSE_Equity, BSE_Equity). It replaces an earlier map

@@ -179,7 +179,8 @@ interface ErrorBody {
 export async function apiRequest<T>(path: string, init: RequestInit = {}, renewed = false): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
-  if (init.body !== undefined) {
+  if (init.body !== undefined && !(init.body instanceof FormData)) {
+    // A file upload (FormData) carries its own multipart content type and boundary.
     headers.set("Content-Type", "application/json");
   }
   const token = renewed ? getToken() : await currentToken(path);

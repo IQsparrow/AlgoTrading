@@ -11,7 +11,7 @@ How to use the app, from first start to an F&O backtest and a paper deployment.
 1. [Start the app](#1-start-the-app)
 2. [The screen layout](#2-the-screen-layout)
 3. [Data: what is real and what is sample](#3-data-what-is-real-and-what-is-sample)
-4. [Markets: watchlist, option chain, underlyings](#4-markets-watchlist-option-chain-underlyings)
+4. [Markets: watchlist, option chain, heatmap, underlyings](#4-markets-watchlist-option-chain-heatmap-underlyings)
 5. [Chart](#5-chart)
 6. [Strategies: build a rule set](#6-strategies-build-a-rule-set)
 7. [Backtest F&O step by step](#7-backtest-fo-step-by-step)
@@ -71,7 +71,7 @@ Keys (broker, Telegram, AI) are never typed into `.env` by hand from this guide:
 | Menu (India) | What it is for |
 |---|---|
 | Home | Account at a glance: equity, today's P&L, running deployments |
-| Markets | Watchlist, option chain, list of F&O underlyings |
+| Markets | Watchlist, option chain, heatmap and movers, list of F&O underlyings |
 | Chart | Candles, indicators, drawings, bar replay |
 | Strategies | Build, check and version rule sets |
 | Backtests | Run, Sweep, Compare |
@@ -98,7 +98,7 @@ Every chart, chain and backtest result carries a label: **REAL** or **SYNTHETIC*
 
 ---
 
-## 4. Markets: watchlist, option chain, underlyings
+## 4. Markets: watchlist, option chain, heatmap, underlyings
 
 **Watchlist** (`Markets › Watchlist`): your instruments with live quotes. First use adds NIFTY 50, NIFTY BANK, NIFTY FIN SERVICE, NIFTY MID SELECT, SENSEX and INDIA VIX. Search to add more; the segment filter narrows to All segments, Indices, Equity, Futures or Options.
 
@@ -111,17 +111,31 @@ Every chart, chain and backtest result carries a label: **REAL** or **SYNTHETIC*
 3. Pick an **Expiry** tab and **Strikes each side** (1–40).
 4. Click a strike to see its Greeks (delta, gamma, theta per day, vega, IV). Put/call ratio, max pain and the futures price show when the live quote has them.
 
+**Heatmap** (`Markets › Heatmap`): stocks as tiles, sized by turnover and coloured by the day's change (green up, red down, in steps at 0.5, 1, 2 and 3 %), with **Top gainers**, **Top losers** and **Most active** below. Click a tile or a name to open it on the chart.
+
+1. Get the data (owner, once per trading day, free): on nseindia.com open **All Reports › Equities**, download **CM - UDiFF Common Bhavcopy Final (zip)**, then on the Heatmap screen open **Import the NSE end-of-day file**, choose the .zip and click **Import**. The app never downloads from NSE itself. Importing a day again replaces it. A file that is not that report is refused with the reason.
+2. Pick the stocks: **F&O stocks**, **All NSE stocks** (the 250 largest by turnover) or your active **Watchlist**.
+3. The line beside the picker shows the file's date, how many stocks rose and fell, and **End of day** or **N live**. In market hours, a stock the live feed is already streaming (for example one on your watchlist) shows its live price; the others show the file's close.
+4. On a small screen only the largest stocks get a tile; the three lists always cover them all.
+
 **Underlyings** (`Markets › Underlyings`): every F&O name from the contract files, with today's lot size, lot size per expiry, expiries and strike step. "Not tradable" marks names such as INDIA VIX.
 
 ---
 
 ## 5. Chart
 
-1. Pick an instrument and a timeframe (1m, 5m, 15m, 1h, 1d).
-2. Add indicators from the indicator bar (EMA, SMA, RSI, ATR, MACD, VWAP).
-3. Draw lines with the drawing toolbar.
-4. **Bar replay**: step through history bar by bar to see how a setup unfolds, without seeing the future.
-5. **Import CSV bars for this series** (owner): adds your own bars to the selected series.
+1. Pick an instrument and a timeframe. The quick row holds your starred timeframes; the **⌄** menu has every one:
+   - minutes: 1, 2, 3, 4, 5, 10, 15, 25, 30, 45, 75, 125; hours: 1, 2, 3, 4; days: 1D, 1W, 1M, 3M, 6M, 12M;
+   - **Custom**: any number of minutes (1 to 375) or hours (1 to 6);
+   - click a star to add or remove a timeframe from the quick row (saved in this browser).
+   Bars start at 09:15 IST each day and never cross into the next day, so the last bar of a day can be shorter (75m: 09:15, 10:30, 11:45, 13:00, 14:15). Custom timeframes are for Indian instruments; Forex keeps its MT5 timeframes.
+   Strategies, backtests and paper trading use the standard timeframes (1m, 3m, 5m, 15m, 30m, 1h, 1d) only.
+2. **Chart style** (the button after the timeframes): candles, hollow candles, Heikin Ashi, OHLC bars, line, area or baseline; price scale normal, logarithmic or percent; invert scale. Each chart pane keeps its own style. Heikin Ashi only changes the drawing: the legend shows real prices with an "HA candles" tag, and fills never use Heikin Ashi prices.
+   **Volume profile** (same menu): bars at the right of the chart showing how much volume traded at each price, for the bars on screen. The amber row traded the most (point of control); the brighter band around it holds 70 % of the volume (value area). It is an estimate from bars, not from individual trades, and strategies do not use it.
+3. Add indicators from the indicator bar (EMA, SMA, RSI, ATR, MACD, VWAP).
+4. Draw lines with the drawing toolbar.
+5. **Bar replay**: step through history bar by bar to see how a setup unfolds, without seeing the future.
+6. **Import CSV bars for this series** (owner): adds your own bars to the selected series.
 
 ---
 

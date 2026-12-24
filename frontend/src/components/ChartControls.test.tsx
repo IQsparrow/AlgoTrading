@@ -6,6 +6,7 @@ import { ReplayBar } from "./ReplayBar";
 import { IndicatorBar } from "./IndicatorBar";
 import { Watchlist } from "./Watchlist";
 import { apiRequest } from "../api/client";
+import { DEFAULT_STYLE } from "../lib/chartStyle";
 
 vi.mock("../api/client", () => ({ apiRequest: vi.fn(), errorMessage: (error: Error) => error.message }));
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); });
@@ -13,9 +14,9 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); });
 describe("Chart toolbar", () => {
   it("keeps timeframe, go-to-date and latest callbacks, and source labels", () => {
     const timeframe = vi.fn(); const date = vi.fn(); const latest = vi.fn();
-    render(<Toolbar instrument={null} timeframe="1d" mode="history" marketOpen={false}
+    render(<Toolbar instrument={null} timeframe="1d" chartStyle={DEFAULT_STYLE} onChartStyle={vi.fn()} mode="history" marketOpen={false}
       source={{ label: "SYNTHETIC", synthetic: true }} onTimeframe={timeframe} onGoToDate={date} onLatest={latest} />);
-    fireEvent.click(screen.getByRole("button", { name: "5m" })); expect(timeframe).toHaveBeenCalledWith("5m");
+    fireEvent.click(screen.getByRole("button", { name: "5 minutes" })); expect(timeframe).toHaveBeenCalledWith("5m");
     fireEvent.change(screen.getByLabelText("Go to date (IST)"), { target: { value: "2026-11-27" } });
     fireEvent.click(screen.getByRole("button", { name: "Go to date" })); expect(date).toHaveBeenCalledWith("2026-11-27");
     fireEvent.click(screen.getByRole("button", { name: "Latest" })); expect(latest).toHaveBeenCalledOnce();

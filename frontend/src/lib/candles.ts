@@ -1,5 +1,6 @@
 import type { UTCTimestamp } from "lightweight-charts";
-import type { CandleRow, Timeframe } from "../api/types";
+import type { CandleRow, ChartTimeframe } from "../api/types";
+import { chartTimeframeSeconds, isIntradayTimeframe } from "./chartTimeframes";
 
 export interface Bar {
   time: UTCTimestamp;
@@ -123,23 +124,13 @@ export function atBarCap(bars: readonly Bar[], cap: number = MAX_SERIES_BARS): b
 export const BAR_CAP_NOTE = `Bar limit reached (${MAX_SERIES_BARS.toLocaleString("en-US")} bars): older bars are not loaded.`;
 
 /** Forex (MT5) timeframes use the broker's names; "1d" and "D1" are the only daily ones. */
-export function isIntraday(timeframe: Timeframe | "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1"): boolean {
-  return timeframe !== "1d" && timeframe !== "D1";
+export function isIntraday(timeframe: ChartTimeframe | "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1"): boolean {
+  return isIntradayTimeframe(timeframe);
 }
 
-const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
-  "1m": 60,
-  "3m": 180,
-  "5m": 300,
-  "15m": 900,
-  "30m": 1800,
-  "60m": 3600,
-  "1d": 86400,
-};
-
-/** Length of one bar in seconds. */
-export function timeframeSeconds(timeframe: Timeframe): number {
-  return TIMEFRAME_SECONDS[timeframe];
+/** Length of one bar in seconds (a month counts as 30 days). */
+export function timeframeSeconds(timeframe: ChartTimeframe): number {
+  return chartTimeframeSeconds(timeframe);
 }
 
 /** Crosshair label in IST. Daily bars carry no clock time. */

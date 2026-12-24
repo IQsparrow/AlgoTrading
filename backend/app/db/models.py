@@ -438,6 +438,33 @@ class FnoUnderlying(UUIDMixin, TimestampMixin, Base):
     sample: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class MarketSnapshot(UUIDMixin, Base):
+    """One stock's end-of-day row from an NSE CM bhavcopy the owner imported (C-3, D132).
+
+    Used by the heatmap and movers only: snapshots never become chart bars (D63). Importing a date
+    again replaces every row of that date."""
+
+    __tablename__ = "market_snapshots"
+    __table_args__ = (
+        UniqueConstraint("trade_date", "symbol", "series", name="uq_market_snapshots_day_symbol"),
+    )
+    trade_date: Mapped[date] = mapped_column(Date, index=True)
+    symbol: Mapped[str] = mapped_column(String(50))
+    series: Mapped[str] = mapped_column(String(4))
+    isin: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    instrument_id: Mapped[str | None] = mapped_column(ForeignKey("instruments.id"), nullable=True)
+    open: Mapped[Decimal] = mapped_column(MONEY)
+    high: Mapped[Decimal] = mapped_column(MONEY)
+    low: Mapped[Decimal] = mapped_column(MONEY)
+    close: Mapped[Decimal] = mapped_column(MONEY)
+    prev_close: Mapped[Decimal] = mapped_column(MONEY)
+    volume: Mapped[int] = mapped_column(BigInteger)
+    turnover: Mapped[Decimal] = mapped_column(Numeric(24, 2))
+    trades: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    source: Mapped[str] = mapped_column(String(16), default="bhavcopy")
+    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class FnoMasterImport(UUIDMixin, Base):
     """One attempt to bring in a contract file: when, how it went, and the digest of the bytes.
     A failed attempt leaves the stored data untouched and keeps its reason here."""

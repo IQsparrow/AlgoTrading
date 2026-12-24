@@ -27,6 +27,8 @@ import { PaperPanel } from "../PaperPanel";
 import { SignalsPage } from "../SignalsPage";
 import { StrategyStudio } from "../StrategyStudio";
 import { TradingScreen } from "../TradingScreen";
+import { openOnChart } from "../../lib/chartLayout";
+import { MarketHeatmap } from "../MarketHeatmap";
 import { UnderlyingsScreen } from "../UnderlyingsScreen";
 import { Watchlist } from "../Watchlist";
 import { Mt5ActivityScreen, type ActivityTab } from "../mt5/Mt5ActivityScreen";
@@ -271,6 +273,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
       }} />;
     }
     if (market === "india") {
+      if (menu === "markets" && tab === "heatmap") return <MarketHeatmap role={role} onOpenChart={(instrument) => { openOnChart(window.localStorage, instrument); go(resolvePlace(placeOf("india", "chart"), role)); }} />;
       if (menu === "markets") return tab === "underlyings" ? <UnderlyingsScreen /> : tab === "watchlist" ? <Watchlist selectedId={selectedWatch ?? ""} onSelect={(instrument) => setSelectedWatch(instrument.id)} liveQuotes session={status} /> : <OptionChain session={status} onUseInStrategy={(right) => { setDraft({ optionHint: right }); go(resolvePlace(placeOf("india", "strategies"), role)); }} />;
       if (menu === "chart") return <TradingScreen role={role} />;
       if (menu === "backtests") {

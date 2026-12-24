@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from app.live.feed import Frame
 
 QUOTE_KINDS = frozenset({"tk", "tf", "dk", "df"})
-PRICE_FIELDS = {"lp": "ltp", "bp1": "bid", "sp1": "ask"}
+PRICE_FIELDS = {"lp": "ltp", "bp1": "bid", "sp1": "ask", "c": "prev_close"}
 QTY_FIELDS = {"bq1": "bid_qty", "sq1": "ask_qty", "v": "volume"}
 
 
@@ -39,6 +39,7 @@ class Quote:
     ltp: Decimal | None = None
     bid: Decimal | None = None
     ask: Decimal | None = None
+    prev_close: Decimal | None = None  # Flattrade "c": the previous session's close
     bid_qty: Decimal | None = None
     ask_qty: Decimal | None = None
     volume: Decimal | None = None

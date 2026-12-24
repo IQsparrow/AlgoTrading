@@ -107,7 +107,7 @@ describe("Active pane", () => {
     saveLayout(2, [{ instrument: nifty, timeframe: "5m" }, { instrument: nifty, timeframe: "5m" }], 1);
     render(<TradingScreen />);
     await flush();
-    fireEvent.click(screen.getByRole("button", { name: "15m" }));
+    fireEvent.click(screen.getByRole("button", { name: "15 minutes" }));
     await flush();
     expect(stored().panes.slice(0, 2).map((p) => p.timeframe)).toEqual(["5m", "15m"]);
   });

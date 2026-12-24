@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api/client";
 import { listStrategies, listVersions } from "../api/strategies";
-import type { StrategySummary, StrategyVersion, Timeframe } from "../api/types";
+import type { ChartTimeframe, StrategySummary, StrategyVersion, Timeframe } from "../api/types";
 
 /** The strategy version whose signals are drawn as markers. */
 export interface StrategyPick {
@@ -12,7 +12,7 @@ export interface StrategyPick {
 }
 
 interface Props {
-  chartTimeframe: Timeframe;
+  chartTimeframe: ChartTimeframe;
   /** Stable setter from the parent; called with null when markers are off. */
   onChange: (pick: StrategyPick | null) => void;
 }

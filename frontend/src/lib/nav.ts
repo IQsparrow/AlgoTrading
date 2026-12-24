@@ -79,6 +79,7 @@ const TABS: Record<string, readonly TabSpec[]> = {
   "india.markets": [
     { id: "chain", label: "Option chain" },
     { id: "watchlist", label: "Watchlist" },
+    { id: "heatmap", label: "Heatmap" },
     { id: "underlyings", label: "Underlyings" },
   ],
   "forex.markets": [{ id: "symbols", label: "Broker symbols" }],

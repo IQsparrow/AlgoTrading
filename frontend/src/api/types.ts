@@ -2,6 +2,9 @@
 
 export const TIMEFRAMES = ["1m", "3m", "5m", "15m", "30m", "60m", "1d"] as const;
 export type Timeframe = (typeof TIMEFRAMES)[number];
+/** Any chart timeframe (C-2, D131): stored ones plus N minutes (1 to 375), weekly, and 1, 3, 6 or 12 months, built on read. */
+export type ChartTimeframe = Timeframe | `${number}m` | "1w" | MonthTimeframe;
+export type MonthTimeframe = "1mo" | "3mo" | "6mo" | "12mo";
 
 export interface Instrument {
   id: string;

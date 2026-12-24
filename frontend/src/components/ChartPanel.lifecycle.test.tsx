@@ -27,6 +27,8 @@ class FakeChart {
       createPriceLine: () => { this.late(); return { applyOptions: () => this.late() }; },
       removePriceLine: () => this.late(),
       priceScale: () => ({ applyOptions: () => this.late() }),
+      attachPrimitive: () => this.late(),
+      detachPrimitive: () => this.late(),
       priceToCoordinate: () => { this.guard(); return 10; },
       coordinateToPrice: () => { this.guard(); return 10; },
     };

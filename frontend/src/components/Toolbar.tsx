@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from "react";
-import type { Instrument, Timeframe } from "../api/types";
-import { TIMEFRAMES } from "../api/types";
-import { timeframeLabel } from "../lib/market";
+import type { ChartTimeframe, Instrument } from "../api/types";
+import type { ChartStyle } from "../lib/chartStyle";
+import { ChartStyleMenu } from "./chart/ChartStyleMenu";
+import { TimeframeMenu } from "./chart/TimeframeMenu";
+import { useFavouriteTimeframes } from "./chart/useFavouriteTimeframes";
 import { CalendarDays, Radio } from "lucide-react";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -14,11 +16,13 @@ interface Source {
 
 interface Props {
   instrument: Instrument | null;
-  timeframe: Timeframe;
+  timeframe: ChartTimeframe;
+  chartStyle: ChartStyle;
   mode: "latest" | "history";
   marketOpen: boolean | null;
   source: Source | null;
-  onTimeframe: (tf: Timeframe) => void;
+  onTimeframe: (tf: ChartTimeframe) => void;
+  onChartStyle: (style: ChartStyle) => void;
   onGoToDate: (date: string) => void;
   onLatest: () => void;
 }
@@ -26,14 +30,17 @@ interface Props {
 export function Toolbar({
   instrument,
   timeframe,
+  chartStyle,
   mode,
   marketOpen,
   source,
   onTimeframe,
+  onChartStyle,
   onGoToDate,
   onLatest,
 }: Props) {
   const [gotoDate, setGotoDate] = useState("");
+  const { favourites, toggle } = useFavouriteTimeframes();
 
   function submitDate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -49,19 +56,8 @@ export function Toolbar({
         <span className="muted small">{instrument?.name ?? ""}</span>
       </div>
 
-      <div className="tf-group" role="group" aria-label="Timeframe">
-        {TIMEFRAMES.map((tf) => (
-          <Button
-            key={tf}
-            type="button"
-            className={`tf-btn${tf === timeframe ? " active" : ""}`}
-            aria-pressed={tf === timeframe}
-            onClick={() => onTimeframe(tf)}
-          >
-            {timeframeLabel(tf)}
-          </Button>
-        ))}
-      </div>
+      <TimeframeMenu timeframe={timeframe} favourites={favourites} onTimeframe={onTimeframe} onToggleFavourite={toggle} />
+      <ChartStyleMenu style={chartStyle} onChange={onChartStyle} />
 
       <form className="goto" onSubmit={submitDate}>
         <input

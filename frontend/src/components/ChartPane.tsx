@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest, errorMessage } from "../api/client";
 import { fetchIndicator } from "../api/indicators";
 import { fetchSignals } from "../api/strategies";
-import type { CandleRow, IndicatorResponse, Instrument, LiveResponse, StrategySignal, Timeframe } from "../api/types";
+import type { CandleRow, ChartTimeframe, IndicatorResponse, Instrument, LiveResponse, StrategySignal } from "../api/types";
 import { atBarCap, BAR_CAP_NOTE, formatIst, istDateEndIso, istDateStartIso, isIntraday, mergeBars, timeframeSeconds, type Bar } from "../lib/candles";
 import type { ChartKeyAction } from "../lib/chartKeys";
 import { formatIstDate, formatIstTime } from "../lib/format";
@@ -11,6 +11,8 @@ import { buildOverlays, buildPane, OVERLAYS, PANES, type PaneDef } from "../lib/
 import { nextBarFromIso, replayIntervalMs, stepBackBars, type ReplaySpeed } from "../lib/replay";
 import { buildSignalMarkers } from "../lib/signals";
 import { displayBars } from "../lib/chartPresentation";
+import { isStoredTimeframe } from "../lib/chartTimeframes";
+import type { ChartStyle } from "../lib/chartStyle";
 import { drawingsKey } from "../lib/drawingsStore";
 import type { LivePollHub } from "../lib/livePoll";
 import { Banner } from "./ui/Banner";
@@ -42,7 +44,7 @@ interface HistoryWindow {
   end: number;
 }
 
-function fetchCandles(instrumentId: string, timeframe: Timeframe, extra: Record<string, string> = {}): Promise<Bar[]> {
+function fetchCandles(instrumentId: string, timeframe: ChartTimeframe, extra: Record<string, string> = {}): Promise<Bar[]> {
   const params = new URLSearchParams({ instrument_id: instrumentId, timeframe, limit: String(PAGE_SIZE), ...extra });
   return apiRequest<CandleRow[]>(`/api/v1/candles?${params.toString()}`).then(displayBars);
 }
@@ -53,8 +55,10 @@ interface Props {
   count: number;
   active: boolean;
   instrument: Instrument | null;
-  timeframe: Timeframe;
-  onTimeframe: (timeframe: Timeframe) => void;
+  timeframe: ChartTimeframe;
+  onTimeframe: (timeframe: ChartTimeframe) => void;
+  chartStyle: ChartStyle;
+  onChartStyle: (style: ChartStyle) => void;
   hub: LivePollHub<LiveResponse>;
   /** Another pane is replaying: this pane stops polling until it ends. */
   livePaused: boolean;
@@ -67,7 +71,7 @@ interface Props {
 
 /** One chart with its own instrument, timeframe, bars, indicators, replay and drawings. */
 export function ChartPane({
-  index, count, active, instrument, timeframe, onTimeframe, hub, livePaused, role, syncTime, onCrosshairTime, onActivate, onReplayChange,
+  index, count, active, instrument, timeframe, onTimeframe, chartStyle, onChartStyle, hub, livePaused, role, syncTime, onCrosshairTime, onActivate, onReplayChange,
 }: Props) {
   const [contextSignals, setContextSignals] = useState<StrategySignal[]>([]);
   const [mode, setMode] = useState<Mode>("latest");
@@ -83,7 +87,7 @@ export function ChartPane({
   const [replay, setReplay] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [replaySpeed, setReplaySpeed] = useState<ReplaySpeed>(1);
-  const [overlayTf, setOverlayTf] = useState<Timeframe | null>(null);
+  const [overlayTf, setOverlayTf] = useState<ChartTimeframe | null>(null);
   const [stepping, setStepping] = useState(false);
   const [capped, setCapped] = useState(false);
 
@@ -98,7 +102,7 @@ export function ChartPane({
 
   const instrumentId = instrument?.id ?? "";
 
-  const loadWindow = useCallback(async (id: string, tf: Timeframe, range: HistoryWindow | null) => {
+  const loadWindow = useCallback(async (id: string, tf: ChartTimeframe, range: HistoryWindow | null) => {
     const seq = ++requestSeq.current;
     historyExhausted.current = false;
     setCapped(false);
@@ -322,7 +326,7 @@ export function ChartPane({
       setIndicatorData({});
       return;
     }
-    const wanted: Array<{ key: string; name: string; query: Record<string, string>; timeframe: Timeframe }> = [
+    const wanted: Array<{ key: string; name: string; query: Record<string, string>; timeframe: ChartTimeframe }> = [
       ...OVERLAYS.filter((o) => enabledOverlays.includes(o.id)).map((o) => ({ key: o.id, name: o.name, query: o.query, timeframe: htf ?? timeframe })),
       ...PANES.filter((p) => p.id === paneId).map((p) => ({ key: `pane:${p.id}`, name: p.name, query: p.query, timeframe })),
     ];
@@ -409,6 +413,7 @@ export function ChartPane({
         <ChartPanel
           bars={bars}
           timeframe={timeframe}
+          chartStyle={chartStyle}
           view={view}
           follow={mode === "latest" || replay}
           overlays={overlays}
@@ -448,6 +453,8 @@ export function ChartPane({
         <Toolbar
           instrument={instrument}
           timeframe={timeframe}
+          chartStyle={chartStyle}
+          onChartStyle={onChartStyle}
           mode={mode}
           marketOpen={live ? live.marketOpen : null}
           source={source}
@@ -507,7 +514,7 @@ export function ChartPane({
             { key: "reason", label: "Reason", render: (row) => row.reason },
           ]} emptyMessage={strategyPick ? "No signals in this window." : "Pick a strategy to see its signals on this chart."} />
         </section>
-        {instrumentId && (
+        {instrumentId && isStoredTimeframe(timeframe) && (
           <IngestPanel
             role={role}
             instrumentId={instrumentId}

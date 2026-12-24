@@ -30,6 +30,8 @@ Only the docs-keeper (or the tool finishing a task) edits this file. History of 
 | UX-4 | Tokens and density: phone header, three breakpoints, type/spacing/radius scale, unused rules removed | Claude (on the Mac) | Done | D124; `docs/30` section 10. Phone header 300 -> 157 px; 30 screens clean at 1440/1024/390; 1066 tests pass |
 | UX-5 | Forms: step create flows (new bot, new deployment), slimmer order ticket, table column chooser | Claude (on the Mac) | Done | D125; `docs/30` section 11. 1071 tests pass; order ticket checked in tests only (no bridge on the Mac) |
 | W-6 | Forex backtests on MT5 broker symbols (profit, spread and swap by the symbol's own settings; conversion from stored bars) | mt5-dev | Review (PARTIAL: the walk with the live terminal is owed) | D130; `docs/29` section 11.4a. Checked on a scratch copy of the stored demo bars with the bridge offline; calculation-mode numbering follows MetaQuotes, not the task text |
+| C-2 | Every timeframe (25m, 75m, 125m, 2H to 4H, 1W, 1M, custom, favourites), chart types (hollow, Heikin Ashi, bars, line, area, baseline) and log/percent scales | Claude (on the Mac) | Done | D131; spec `docs/16` section 7 |
+| C-3 | Market heatmap and movers from the NSE bhavcopy (live quotes in market hours), volume profile on the chart | Claude (on the Mac) | Built; first import of a real NSE file pending (owner) | D132; spec `docs/16` section 8. Next: C-4 market depth, C-5 tick recorder and order flow (both on the Flattrade feed) |
 
 ## Weekend build (28–29 Nov) — see `docs/22_WEEKEND_TRACKS.md`
 

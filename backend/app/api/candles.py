@@ -9,15 +9,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_owner
 from app.core.errors import NotFoundError, ValidationError
 from app.core.time import as_utc, now_utc
 from app.data import broker_history
+from app.data.chart_timeframes import load_chart_rows, parse_chart_timeframe
 from app.data.provision import ensure_market_data
-from app.data.timeframes import Timeframe
 from app.db.base import get_db
 from app.db.models import Candle, Instrument, User
 from app.fx.pairs import is_fx
@@ -124,37 +123,36 @@ def _row(c: Candle, flags: list[str]) -> list[Any]:
 @router.get("")
 def list_candles(
     instrument_id: str,
-    timeframe: Timeframe,
+    timeframe: str,
     from_: Annotated[AwareDatetime | None, Query(alias="from")] = None,
     to: AwareDatetime | None = None,
     limit: int = Query(DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[list[Any]]:
+    """Stored bars, or bars of any chart timeframe built on read (C-2, D131)."""
     instrument = db.get(Instrument, instrument_id)
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": instrument_id})
+    fx = is_fx(instrument)
+    check_chart_timeframe(timeframe, fx)
     ensure_market_data(db, instrument, now_utc())
 
     start = as_utc(from_) if from_ is not None else None
     end = as_utc(to) if to is not None else None
     if start is not None and end is not None and start >= end:
         raise ValidationError("from must be earlier than to")
-
-    base = select(Candle).where(
-        Candle.instrument_id == instrument_id,
-        Candle.timeframe == timeframe,
-    )
-    if end is not None:
-        base = base.where(Candle.ts_utc <= end)
-
-    if start is not None:
-        # Forward window: earliest bars at/after `from`, ascending.
-        stmt = base.where(Candle.ts_utc >= start).order_by(Candle.ts_utc.asc()).limit(limit)
-        rows = db.scalars(stmt).all()
-    else:
-        # Backward window: latest bars up to `to` (or now), returned ascending.
-        stmt = base.order_by(Candle.ts_utc.desc()).limit(limit)
-        rows = list(reversed(db.scalars(stmt).all()))
-    fx = is_fx(instrument)
+    rows = load_chart_rows(db, instrument_id, timeframe, start=start, end=end, limit=limit)
     return [serialize_candle(r, fx) for r in rows]
+
+
+def check_chart_timeframe(timeframe: str, fx: bool) -> None:
+    """422 for a timeframe the chart cannot build. Forex pairs keep the stored timeframes: their
+    sessions do not start at 09:15 IST."""
+    tf = parse_chart_timeframe(timeframe)
+    if fx and not tf.stored:
+        raise ValidationError(
+            f"chart timeframe {timeframe!r} is for Indian instruments; a Forex pair uses "
+            "1m, 3m, 5m, 15m, 30m, 60m or 1d",
+            details={"timeframe": timeframe},
+        )

@@ -6,10 +6,11 @@ weekday counts as a trading day and `holidays_loaded` is false, so the screen ca
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,7 +20,15 @@ from app.core import sessions
 from app.core.errors import ValidationError
 from app.core.time import now_utc
 from app.db.base import get_db
-from app.db.models import PAPER_LIVE_MODE, Account, MarketHoliday, PaperDeployment, User
+from app.db.models import (
+    PAPER_LIVE_MODE,
+    Account,
+    Instrument,
+    MarketHoliday,
+    PaperDeployment,
+    User,
+)
+from app.market import snapshots
 
 router = APIRouter(tags=["market"])
 MAX_HOLIDAYS = 400
@@ -99,3 +108,73 @@ def replace_holidays(
     db.commit()
     load_holidays_from_db(db)
     return _listing(db)
+
+
+# --- C-3: NSE bhavcopy snapshots, heatmap and movers (D132, docs/16 section 8)
+
+
+@router.post("/market/snapshots")
+def import_market_snapshot(
+    file: UploadFile = File(...),
+    _: User = Depends(require_owner),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import one NSE CM UDiFF bhavcopy (.zip or .csv). Importing a date again replaces it."""
+    data = file.file.read(snapshots.MAX_FILE_BYTES + 1)
+    text = snapshots.read_upload(data, file.filename or "upload")
+    parsed = snapshots.parse_cm_bhavcopy(text, file.filename or "upload")
+    return snapshots.import_snapshot(db, parsed, now_utc())
+
+
+@router.get("/market/snapshots")
+def list_market_snapshots(
+    _: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    return {"dates": snapshots.list_snapshot_dates(db)}
+
+
+def feed_live_price(now: datetime) -> snapshots.LivePrice | None:
+    """Fresh streamed quotes with the feed's previous close, in market hours only. The heatmap
+    reads what the feed already has and opens no subscription of its own."""
+    if not sessions.is_market_open(now):
+        return None
+    from app.live.runtime import get_runtime
+
+    runtime = get_runtime()
+    stack = runtime.stack
+    if stack is None:
+        return None
+    stale_after = runtime.settings.feed_stale_seconds
+
+    def price(inst: Instrument) -> tuple[Decimal, Decimal] | None:
+        if not inst.instrument_token:
+            return None
+        exchange = stack.exchange_of(inst)
+        quote = runtime.quotes.get(exchange, inst.instrument_token)
+        age = runtime.quotes.age_seconds(exchange, inst.instrument_token, now)
+        if quote is None or age is None or age > stale_after:
+            return None
+        if quote.ltp is None or quote.prev_close is None or quote.prev_close <= 0:
+            return None
+        return quote.ltp, quote.prev_close
+
+    return price
+
+
+@router.get("/market/heatmap")
+def market_heatmap(
+    universe: str = Query("fno"),
+    symbols: str = Query("", max_length=8000),
+    day: date | None = Query(None, alias="date"),
+    limit: int = Query(snapshots.MAX_TILES, ge=1, le=snapshots.MAX_TILES),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return snapshots.heatmap(
+        db,
+        universe=universe,
+        symbols=[s for s in symbols.split(",") if s.strip()],
+        trade_date=day,
+        live_price=feed_live_price(now_utc()),
+        limit=limit,
+    )

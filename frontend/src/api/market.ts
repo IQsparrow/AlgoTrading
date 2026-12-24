@@ -89,3 +89,54 @@ export function listInstruments(query: InstrumentQuery = {}): Promise<Instrument
   }
   return apiRequest<Instrument[]>(`/api/v1/instruments?${params.toString()}`);
 }
+
+/** C-3 (D132): heatmap and movers from the imported NSE end-of-day file, with live quotes in market hours. */
+export type HeatmapUniverse = "fno" | "all" | "symbols";
+
+export interface HeatTile {
+  symbol: string;
+  name: string;
+  instrument_id: string | null;
+  series: string;
+  price: string;
+  prev_close: string;
+  change: string;
+  change_pct: string;
+  volume: number;
+  turnover: string;
+  live: boolean;
+}
+
+export interface Heatmap {
+  trade_date: string | null;
+  universe: HeatmapUniverse;
+  count: number;
+  live: number;
+  breadth: { advances: number; declines: number; unchanged: number } | null;
+  tiles: HeatTile[];
+  movers: { gainers: HeatTile[]; losers: HeatTile[]; active: HeatTile[] };
+}
+
+export function getHeatmap(universe: HeatmapUniverse, symbols: string[] = [], limit = 250, signal?: AbortSignal): Promise<Heatmap> {
+  const params = new URLSearchParams({ universe, limit: String(limit) });
+  if (universe === "symbols") params.set("symbols", symbols.join(","));
+  return apiRequest<Heatmap>(`/api/v1/market/heatmap?${params.toString()}`, { signal });
+}
+
+export interface SnapshotImport {
+  trade_date: string;
+  rows: number;
+  matched: number;
+  skipped: Record<string, number>;
+}
+
+/** Owner only: one NSE CM bhavcopy (.zip or .csv). Importing a date again replaces it. */
+export function importMarketSnapshot(file: File): Promise<SnapshotImport> {
+  const body = new FormData();
+  body.append("file", file);
+  return apiRequest<SnapshotImport>("/api/v1/market/snapshots", { method: "POST", body });
+}
+
+export function getSnapshotDates(): Promise<{ dates: { trade_date: string; rows: number }[] }> {
+  return apiRequest("/api/v1/market/snapshots");
+}
