@@ -85,4 +85,7 @@ def test_migration_0008_upgrades_downgrades_and_upgrades_again_with_a_clean_comp
 
     _alembic("upgrade", HEAD)
     assert {_column_type(engine, t, c) for t, c in BACKTEST_JSON_COLUMNS} == {"json"}
+
+    # Later migrations add tables, so the clean compare is against the latest head, not 0008.
+    _alembic("upgrade", "head")
     assert _drift(engine) == []

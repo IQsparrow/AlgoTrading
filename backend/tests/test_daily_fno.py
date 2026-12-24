@@ -12,10 +12,12 @@ from sqlalchemy.orm import Session
 import app.backtest.service as backtest_service
 from app.backtest.costs import IN_EQUITY_INTRADAY_V1
 from app.backtest.simulator import SimConfig, simulate
+from app.core.errors import ValidationError
 from app.core.time import to_ist
-from app.db.models import Instrument
+from app.db.models import Instrument, User
 from app.fno.catalog import upsert_synthetic_contracts
 from app.fno.costs import fno_cost_model
+from app.paper.service import create_account, create_deployment, step_deployment
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
 
@@ -167,6 +169,65 @@ def test_daily_nifty_futures_continuous_backtest_runs_with_rollovers(
         f"{API}/backtests/{response.json()['id']}/trades", headers=auth_headers
     ).json()
     assert any(t["exit_reason"] == "ROLLOVER" for t in trades)
+
+
+def _real_contract_without_bars(db: Session) -> None:
+    # A real contract (imported contract file) replaces the synthetic series, but has no bars.
+    db.add(
+        Instrument(
+            symbol="NIFTY-FUT-2026-12-29",
+            exchange="NFO",
+            segment="FUT",
+            name="NIFTY-FUT-2026-12-29",
+            lot_size=65,
+            tick_size=Decimal("0.05"),
+            underlying_symbol="NIFTY",
+            expiry_date=date(2026, 12, 29),
+            data_source="scrip_master",
+            active=True,
+        )
+    )
+    db.commit()
+
+
+def test_continuous_run_on_real_contracts_without_real_bars_is_refused_not_a_500(
+    client: TestClient, auth_headers: dict, db: Session, nifty: Instrument
+):
+    _real_contract_without_bars(db)
+    body = {
+        "strategy_version_id": _version(client, auth_headers, "15m"),
+        "instrument_id": nifty.id,
+        "from_ts": "2026-11-16T00:00:00+05:30",
+        "to_ts": "2026-11-25T23:59:59+05:30",
+        "initial_capital": "5000000",
+        "slippage_bps": "5",
+        "cost_model": "in_fno_v1",
+        "contract_mode": "continuous",
+    }
+    response = client.post(f"{API}/backtests", json=body, headers=auth_headers)
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "BACKTEST_REFUSED"
+    assert "no real bars at 15m" in error["message"]
+
+
+def test_paper_step_on_real_contracts_without_real_bars_is_a_validation_error(
+    client: TestClient, auth_headers: dict, db: Session, nifty: Instrument, user: User
+):
+    _real_contract_without_bars(db)
+    account = create_account(db, user, name="Roll", capital=Decimal("5000000"))
+    deployment = create_deployment(
+        db,
+        user,
+        account_id=account.id,
+        strategy_version_id=_version(client, auth_headers, "15m"),
+        instrument_id=nifty.id,
+        from_ts=datetime(2026, 11, 16, tzinfo=UTC),
+        slippage_bps=Decimal("5"),
+        contract_mode="continuous",
+    )
+    with pytest.raises(ValidationError, match="no real bars at 15m"):
+        step_deployment(db, user, deployment.id)
 
 
 def test_daily_equity_backtests_are_still_refused(

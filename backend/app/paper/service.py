@@ -918,11 +918,14 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
     elif traded_segment in ("FUT", "OPT"):
         from app.fno.series import load_continuous, load_specific
 
-        loaded = (
-            load_continuous(db, instrument, dep.timeframe, now, now)
-            if dep.contract_mode == "continuous"
-            else load_specific(db, instrument, dep.timeframe, now, now)
-        )
+        try:
+            loaded = (
+                load_continuous(db, instrument, dep.timeframe, now, now)
+                if dep.contract_mode == "continuous"
+                else load_specific(db, instrument, dep.timeframe, now, now)
+            )
+        except ValueError as exc:
+            raise ValidationError(str(exc), details={"deployment_id": dep.id}) from exc
         rows = sorted(loaded.rows, key=lambda r: as_utc(r.ts_utc))
         fno_bars = loaded.bars
         fno_quotes = loaded.quotes

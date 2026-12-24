@@ -423,11 +423,15 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
         )
     elif traded_segment in ("FUT", "OPT"):
         cost_model = fno_cost_model("OPT" if traded_segment == "OPT" else "FUT")
-        loaded = (
-            load_continuous(db, instrument, timeframe, params.to_ts, now)
-            if params.contract_mode == "continuous"
-            else load_specific(db, instrument, timeframe, params.to_ts, now)
-        )
+        try:
+            loaded = (
+                load_continuous(db, instrument, timeframe, params.to_ts, now)
+                if params.contract_mode == "continuous"
+                else load_specific(db, instrument, timeframe, params.to_ts, now)
+            )
+        except ValueError as exc:
+            # No real bars, or no futures underlying: a refusal with the reason, not a 500.
+            raise BacktestRefused(str(exc)) from exc
         rows = loaded.rows
         bars = loaded.bars
         underlying = loaded.underlying
