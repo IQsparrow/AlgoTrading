@@ -20,15 +20,20 @@ afterEach(cleanup);
 
 function mount(place: Place, role: string, onPlace = vi.fn()) {
   const user = { id: "u1", email: "x@local", role } as unknown as AuthUser;
-  render(<SettingsScreen place={place} market="forex" role={role} user={user} onPlace={onPlace} onOpen={vi.fn()} onRatesChanged={vi.fn()} onCalendarSaved={vi.fn()} />);
+  render(<SettingsScreen place={place} market={place.market} role={role} user={user} onPlace={onPlace} onOpen={vi.fn()} onRatesChanged={vi.fn()} onCalendarSaved={vi.fn()} />);
   return onPlace;
 }
 const sections = () => within(screen.getByRole("tablist", { name: "Settings sections" })).getAllByRole("tab").map((t) => t.textContent);
 
 describe("Settings", () => {
-  it("lists every section to the owner, with Users, and hides Users from everyone else", () => {
-    mount(placeOf("forex", "settings", "risk"), "owner");
+  it("gives each market its own sections and title, and hides Users from everyone but the owner", () => {
+    mount(placeOf("india", "settings", "risk"), "owner");
+    expect(screen.getByRole("heading", { name: "India settings" })).toBeTruthy();
     expect(sections()).toEqual(["Connections", "Risk limits", "Charges and margin", "Alerts and reminders", "Users", "Account"]);
+    cleanup();
+    mount(placeOf("forex", "settings", "risk"), "owner");
+    expect(screen.getByRole("heading", { name: "Forex settings" })).toBeTruthy();
+    expect(sections()).toEqual(["Connections", "Risk limits", "Alerts and reminders", "Users", "Account"]);
     cleanup();
     mount(placeOf("forex", "settings", "risk"), "viewer");
     expect(sections()).not.toContain("Users");
@@ -40,14 +45,18 @@ describe("Settings", () => {
     expect(onPlace).toHaveBeenCalledWith(placeOf("forex", "settings", "account"));
   });
 
-  it("shows the four connection tabs and each one's screen", () => {
+  it("shows only the market's own connections: Flattrade in India, MT5 in Forex, Telegram and AI in both", () => {
     mount(placeOf("india", "settings", "connections", "telegram"), "owner");
-    const tabs = within(screen.getByRole("tablist", { name: "Connections" })).getAllByRole("tab").map((t) => t.textContent);
-    expect(tabs).toEqual(["Flattrade", "MT5", "Telegram", "AI"]);
+    const tabs = () => within(screen.getByRole("tablist", { name: "Connections" })).getAllByRole("tab").map((t) => t.textContent);
+    expect(tabs()).toEqual(["Flattrade", "Telegram", "AI"]);
     expect(screen.getByText("part:telegram")).toBeTruthy();
+    cleanup();
+    mount(placeOf("forex", "settings", "connections", "mt5"), "owner");
+    expect(tabs()).toEqual(["MT5", "Telegram", "AI"]);
+    expect(screen.getByText("part:mt5")).toBeTruthy();
   });
 
-  it("shows the risk, charges and alerts sections", () => {
+  it("shows the risk, charges and alerts sections, with the NSE calendar in India only", () => {
     mount(placeOf("india", "settings", "risk"), "owner");
     expect(screen.getByText("part:risk")).toBeTruthy();
     cleanup();
@@ -57,5 +66,9 @@ describe("Settings", () => {
     mount(placeOf("india", "settings", "alerts"), "owner");
     expect(screen.getByText("part:alerts")).toBeTruthy();
     expect(screen.getByText("part:calendar")).toBeTruthy();
+    cleanup();
+    mount(placeOf("forex", "settings", "alerts"), "owner");
+    expect(screen.getByText("part:alerts")).toBeTruthy();
+    expect(screen.queryByText("part:calendar")).toBeNull();
   });
 });

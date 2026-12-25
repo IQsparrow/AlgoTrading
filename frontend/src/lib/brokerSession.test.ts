@@ -41,7 +41,7 @@ describe("sessionState", () => {
   });
 
   it("links to Settings > Connections > Flattrade", () => {
-    expect(CONNECTIONS_HASH).toBe("#/settings/connections/flattrade");
+    expect(CONNECTIONS_HASH).toBe("#/india/settings/connections/flattrade");
   });
 });
 

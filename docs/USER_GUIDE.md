@@ -11,7 +11,7 @@ How to use the app, from first start to an F&O backtest and a paper deployment.
 1. [Start the app](#1-start-the-app)
 2. [The screen layout](#2-the-screen-layout)
 3. [Data: what is real and what is sample](#3-data-what-is-real-and-what-is-sample)
-4. [Markets: watchlist, option chain, heatmap, underlyings](#4-markets-watchlist-option-chain-heatmap-underlyings)
+4. [Markets: watchlist, option chain, heatmap, depth and flow, underlyings](#4-markets-watchlist-option-chain-heatmap-depth-and-flow-underlyings)
 5. [Chart](#5-chart)
 6. [Strategies: build a rule set](#6-strategies-build-a-rule-set)
 7. [Backtest F&O step by step](#7-backtest-fo-step-by-step)
@@ -66,12 +66,12 @@ Keys (broker, Telegram, AI) are never typed into `.env` by hand from this guide:
 - **Kill switch** stops every new paper order at once. It is checked before every order.
 - Banners appear only when something needs you now (session expired, kill switch on, feed down).
 - A **?** next to a title opens a short explanation of that screen.
-- Every address can be bookmarked, for example `#/india/backtests/runs` or `#/settings/risk`.
+- Every address can be bookmarked, for example `#/india/backtests/runs` or `#/forex/settings/risk`.
 
 | Menu (India) | What it is for |
 |---|---|
 | Home | Account at a glance: equity, today's P&L, running deployments |
-| Markets | Watchlist, option chain, heatmap and movers, list of F&O underlyings |
+| Markets | Watchlist, option chain, heatmap and movers, market depth and order flow, list of F&O underlyings |
 | Chart | Candles, indicators, drawings, bar replay |
 | Strategies | Build, check and version rule sets |
 | Backtests | Run, Sweep, Compare |
@@ -98,7 +98,7 @@ Every chart, chain and backtest result carries a label: **REAL** or **SYNTHETIC*
 
 ---
 
-## 4. Markets: watchlist, option chain, heatmap, underlyings
+## 4. Markets: watchlist, option chain, heatmap, depth and flow, underlyings
 
 **Watchlist** (`Markets › Watchlist`): your instruments with live quotes. First use adds NIFTY 50, NIFTY BANK, NIFTY FIN SERVICE, NIFTY MID SELECT, SENSEX and INDIA VIX. Search to add more; the segment filter narrows to All segments, Indices, Equity, Futures or Options.
 
@@ -118,6 +118,16 @@ Every chart, chain and backtest result carries a label: **REAL** or **SYNTHETIC*
 3. The line beside the picker shows the file's date, how many stocks rose and fell, and **End of day** or **N live**. In market hours, a stock the live feed is already streaming (for example one on your watchlist) shows its live price; the others show the file's close.
 4. On a small screen only the largest stocks get a tile; the three lists always cover them all.
 
+**Depth and flow** (`Markets › Depth and flow`): the order book of one instrument and its order flow. Both need the live feed (`LIVE_FEED_ENABLED=true` and today's Flattrade login, section 13); they cost nothing extra. Pick a future, an option or a stock; an index is not traded, so it has neither.
+
+- **Market depth** (left): the five best buy prices (bids) and sell prices (asks) with the quantity and the number of orders at each, and the total quantity waiting to buy and to sell. The badge says **Live**, **Not updating** (market closed or feed away) or **No book**, with the reason.
+- **Order flow** (right): how much volume was bought and how much was sold, bar by bar.
+  1. The owner presses **Record trades** for the instrument, before the market opens. Up to 10 instruments can be recorded at once. Nothing is recorded before that, and a past day cannot be filled in later.
+  2. While the feed runs in market hours (09:15 to 15:30 IST) the app stores each trade update. The list at the bottom shows every recorded instrument and how many it stored today.
+  3. Pick the **Bar** size (1 minute to 1 hour) and the **Day**. You get: buy volume, sell volume and **Delta** (buy minus sell) for the day; a chart of each bar's delta with the running total below; the bars as a table; the **Footprint** of the bar you pick (buy and sell volume at each price, **POC** = the most traded price); the **Day profile**; and the latest prints.
+  4. Buy and sell are estimates. The broker sends updates, not every single trade: a trade at or above the asking price counts as a buy, at or below the bid as a sell. Use it to see pressure, not as an exact count.
+  5. **Stop recording** keeps what was stored.
+
 **Underlyings** (`Markets › Underlyings`): every F&O name from the contract files, with today's lot size, lot size per expiry, expiries and strike step. "Not tradable" marks names such as INDIA VIX.
 
 ---
@@ -133,6 +143,11 @@ Every chart, chain and backtest result carries a label: **REAL** or **SYNTHETIC*
 2. **Chart style** (the button after the timeframes): candles, hollow candles, Heikin Ashi, OHLC bars, line, area or baseline; price scale normal, logarithmic or percent; invert scale. Each chart pane keeps its own style. Heikin Ashi only changes the drawing: the legend shows real prices with an "HA candles" tag, and fills never use Heikin Ashi prices.
    **Volume profile** (same menu): bars at the right of the chart showing how much volume traded at each price, for the bars on screen. The amber row traded the most (point of control); the brighter band around it holds 70 % of the volume (value area). It is an estimate from bars, not from individual trades, and strategies do not use it.
 3. Add indicators from the indicator bar (EMA, SMA, RSI, ATR, MACD, VWAP).
+   **Trendline Breaker** (side panel › **Info**, on the Indian chart and the Forex chart alike): tick **Show on chart** to draw its resistance and support lines and its B, S, TP, SL, X and CLOSE markers.
+   - The lines cover every bar the chart has loaded, from the oldest to the newest; scroll back to load more and they follow.
+   - **From (IST)** and **To (IST)**: show only that period, then **Apply**. **All bars** clears both.
+   - **Show lines** off keeps only the markers; **Show markers** off keeps only the lines.
+   - On the Indian chart this is a drawing only: it places no order and no paper trade. Bots that trade it exist for Forex (MT5 demo) only.
 4. Draw lines with the drawing toolbar.
 5. **Bar replay**: step through history bar by bar to see how a setup unfolds, without seeing the future.
 6. **Import CSV bars for this series** (owner): adds your own bars to the selected series.
@@ -375,17 +390,19 @@ The MT5 link is an Expert Advisor in your MT5 terminal that talks to the app. Se
 
 ## 13. Settings
 
-| Page | What it holds |
-|---|---|
-| Connections › Flattrade | Broker keys (encrypted), daily login, live feed, contract files |
-| Connections › MT5 | Bridge pairing and status |
-| Connections › Telegram | Bot token and channels for signals and alerts |
-| Connections › AI | AI provider key for drafting strategies (AI never bypasses risk) |
-| Risk limits | Max order qty, Max notional, Max open positions, Max loss per trade (at the stop), Max daily loss |
-| Charges and margin | Cost and margin rates in use and their review status |
-| Alerts and reminders | Alert rules, login reminder and the market calendar |
-| Users | Users and roles (owner only) |
-| Account | Profile and change password |
+Each market has its own Settings: **India settings** shows only Indian parts, **Forex settings** shows only Forex parts. Switching the market at the top switches the Settings too.
+
+| Page | India | Forex | What it holds |
+|---|---|---|---|
+| Connections › Flattrade | yes | – | Broker keys (encrypted), daily login, live feed, contract files |
+| Connections › Telegram | yes | yes | Bot token and channels for signals and alerts |
+| Connections › MT5 | – | yes | Bridge pairing and status |
+| Connections › AI | yes | yes | AI provider key for drafting strategies (AI never bypasses risk) |
+| Risk limits | paper accounts | MT5 connections | India: Max order qty, Max notional, Max open positions, Max loss per trade, Max daily loss. Forex: lots per order, open positions, total lots, daily loss |
+| Charges and margin | yes | – | Indian cost and margin rates in use and their review status |
+| Alerts and reminders | yes | yes | Alert channel test; India also holds the NSE market calendar |
+| Users | yes | yes | Users and roles (owner only) |
+| Account | yes | yes | Profile and change password |
 
 ---
 

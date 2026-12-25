@@ -1,4 +1,4 @@
-import type { Mt5TlbOverlay, Mt5TlbParams, Mt5TlbQuery, Mt5Timeframe } from "../api/mt5";
+import type { Mt5TlbOverlay, Mt5TlbParams } from "../api/mt5";
 import type { Bar } from "./candles";
 import type { LinePoint, OverlayLine } from "./indicators";
 import type { SignalMarker } from "./signals";
@@ -10,21 +10,66 @@ import type { SignalMarker } from "./signals";
  */
 export interface TlbSettings extends Mt5TlbParams {
   on: boolean;
+  /** Draw the trendlines. Off keeps the markers only. */
+  lines: boolean;
+  /** Draw the B, S, TP, SL, X and CLOSE markers. */
+  markers: boolean;
+  /** Show only from this time: "YYYY-MM-DDTHH:mm" in IST, or "" for the oldest loaded bar. */
+  from: string;
+  /** Show only up to this time, same form, or "" for the newest bar. */
+  to: string;
 }
 
 export const DEFAULT_TLB: TlbSettings = {
   on: false, swing_length: 5, retest_bars: 20, direction: "both", stop_buffer_ticks: 0, risk_reward: "2", max_bars_in_trade: 0,
+  lines: true, markers: true, from: "", to: "",
 };
+
+/** The server reads at least this many bars, and never more than its own limit. */
+export const TLB_BARS_MIN = 1500;
+export const TLB_BARS_MAX = 20000;
+const TLB_BARS_STEP = 500;
+const IST_INPUT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
 export const RESISTANCE_COLOR = "--wait";
 export const SUPPORT_COLOR = "--up";
-const MAX_SEGMENTS = 150;
 const GREEN = "--up";
 const RED = "--down";
 const ORANGE = "--wait";
 const SILVER = "--muted";
 
 export const tlbKey = (userId: string, connectionId: string): string => `algo.mt5Tlb.v1.${userId}.${connectionId}`;
+/** The Indian chart keeps one set of settings for this browser. */
+export const INDIA_TLB_KEY = "algo.indiaTlb.v1";
+
+/** A date-time field value (IST wall clock) as a UTC instant, or null when empty or not a time. */
+export function istInputToIso(text: string): string | null {
+  if (!IST_INPUT.test(text)) return null;
+  const at = new Date(`${text}:00+05:30`);
+  return Number.isNaN(at.getTime()) ? null : at.toISOString();
+}
+
+/** The first thing wrong with the From and To times, or null. */
+export function checkTlbRange(s: Pick<TlbSettings, "from" | "to">): string | null {
+  const from = istInputToIso(s.from);
+  const to = istInputToIso(s.to);
+  if (s.from !== "" && from === null) return "From must be a date and time.";
+  if (s.to !== "" && to === null) return "To must be a date and time.";
+  if (from !== null && to !== null && from >= to) return "From must be earlier than To.";
+  return null;
+}
+
+/**
+ * What to ask the server for: every bar the chart has loaded (so lines run from the oldest bar to the newest),
+ * never past the replay cursor, and only from the chosen From time. Null when To is before the first thing on screen.
+ */
+export function tlbWindow(s: Pick<TlbSettings, "from" | "to">, cursorIso: string, barCount: number): { to: string; from?: string; bars: number } {
+  const to = istInputToIso(s.to);
+  const from = istInputToIso(s.from);
+  const end = to !== null && to < cursorIso ? to : cursorIso;
+  const bars = Math.min(TLB_BARS_MAX, Math.max(TLB_BARS_MIN, Math.ceil(barCount / TLB_BARS_STEP) * TLB_BARS_STEP));
+  return from !== null && from < end ? { to: end, from, bars } : { to: end, bars };
+}
 
 const whole = (value: unknown, low: number, high: number): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= low && value <= high;
@@ -45,8 +90,12 @@ export function loadTlb(storage: Pick<Storage, "getItem">, key: string): TlbSett
     const raw = storage.getItem(key);
     if (raw === null) return DEFAULT_TLB;
     const parsed = JSON.parse(raw) as Partial<TlbSettings>;
-    const merged: TlbSettings = { ...DEFAULT_TLB, ...parsed, on: parsed.on === true };
-    return checkTlb(merged) === null ? merged : DEFAULT_TLB;
+    const merged: TlbSettings = {
+      ...DEFAULT_TLB, ...parsed, on: parsed.on === true, lines: parsed.lines !== false, markers: parsed.markers !== false,
+      from: typeof parsed.from === "string" ? parsed.from : "", to: typeof parsed.to === "string" ? parsed.to : "",
+    };
+    if (checkTlb(merged) !== null) return DEFAULT_TLB;
+    return checkTlbRange(merged) === null ? merged : { ...merged, from: "", to: "" };
   } catch {
     return DEFAULT_TLB;
   }
@@ -60,13 +109,6 @@ export function saveTlb(storage: Pick<Storage, "setItem">, key: string, settings
   }
 }
 
-export function tlbQuery(s: Mt5TlbParams, symbol: string, timeframe: Mt5Timeframe): Omit<Mt5TlbQuery, "to" | "bars"> {
-  return {
-    symbol, timeframe, swing_length: s.swing_length, retest_bars: s.retest_bars, direction: s.direction,
-    stop_buffer_ticks: s.stop_buffer_ticks, risk_reward: s.risk_reward, max_bars_in_trade: s.max_bars_in_trade,
-  };
-}
-
 /** The settings in a chart address: swing,retest,direction,buffer,risk_reward,max_bars. */
 export function encodeTlb(s: Mt5TlbParams): string {
   return [s.swing_length, s.retest_bars, s.direction, s.stop_buffer_ticks, s.risk_reward, s.max_bars_in_trade].join(",");
@@ -76,33 +118,57 @@ export function decodeTlb(text: string | null): TlbSettings | null {
   if (text === null) return null;
   const [swing, retest, direction, buffer, rr, maxBars] = text.split(",");
   const settings: TlbSettings = {
-    on: true, swing_length: Number(swing), retest_bars: Number(retest), direction: direction as TlbSettings["direction"],
+    ...DEFAULT_TLB, on: true, swing_length: Number(swing), retest_bars: Number(retest), direction: direction as TlbSettings["direction"],
     stop_buffer_ticks: Number(buffer), risk_reward: rr ?? "", max_bars_in_trade: Number(maxBars),
   };
   return checkTlb(settings) === null ? settings : null;
 }
 
-/** The lines: one two-point series for each line the model drew, dashed once it was broken, dropped or used. */
+interface Lane {
+  side: "long" | "short";
+  dashed: boolean;
+  end: number;
+  data: LinePoint[];
+}
+
+/** The stretch from the end of one line to the start of the next in the same chart series is drawn in this. */
+const UNSEEN = "transparent";
+
+/**
+ * Every line the model drew over the loaded bars, oldest to newest, dashed once it was broken, dropped or used.
+ * Lines of one side and one style that do not overlap share a chart series: the chart colours each stretch by
+ * its starting point, so a line's end point is marked unseen and the jump to the next line does not show.
+ * A long history then needs a handful of series instead of one per line.
+ */
 export function tlbLines(overlay: Mt5TlbOverlay | null, bars: Bar[]): OverlayLine[] {
   if (overlay === null || bars.length === 0) return [];
   const first = Number(bars[0].time);
   const last = Number(bars[bars.length - 1].time);
-  return overlay.segments
+  const lanes: Lane[] = [];
+  const segments = overlay.segments
     .filter((s) => s.to_epoch >= first && s.from_epoch <= last && s.to_epoch > s.from_epoch)
-    .slice(-MAX_SEGMENTS)
-    .map((s, i): OverlayLine => {
-      const data: LinePoint[] = [
-        { time: s.from_epoch as LinePoint["time"], value: Number(s.from_price) },
-        { time: s.to_epoch as LinePoint["time"], value: Number(s.to_price) },
-      ];
-      return {
-        key: `tlb:${i}`,
-        title: s.side === "long" ? "TLB resistance" : "TLB support",
-        color: s.side === "long" ? RESISTANCE_COLOR : SUPPORT_COLOR,
-        data,
-        dashed: s.dashed,
-      };
-    });
+    .sort((a, b) => a.from_epoch - b.from_epoch);
+  for (const s of segments) {
+    const points: LinePoint[] = [
+      { time: s.from_epoch as LinePoint["time"], value: Number(s.from_price) },
+      { time: s.to_epoch as LinePoint["time"], value: Number(s.to_price), color: UNSEEN },
+    ];
+    const lane = lanes.find((l) => l.side === s.side && l.dashed === s.dashed && l.end < s.from_epoch);
+    if (lane === undefined) {
+      lanes.push({ side: s.side, dashed: s.dashed, end: s.to_epoch, data: points });
+    } else {
+      lane.data.push(...points);
+      lane.end = s.to_epoch;
+    }
+  }
+  return lanes.map((lane, i): OverlayLine => ({
+    key: `tlb:${lane.side}:${lane.dashed ? "dashed" : "solid"}:${i}`,
+    // No title: a title puts a label on the price scale for every series.
+    title: "",
+    color: lane.side === "long" ? RESISTANCE_COLOR : SUPPORT_COLOR,
+    data: lane.data,
+    dashed: lane.dashed,
+  }));
 }
 
 /** B, S, TP, SL, X and CLOSE as in the source, only on bars that are loaded (a replay never shows a later one). */

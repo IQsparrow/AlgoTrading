@@ -144,7 +144,8 @@ describe("Shell places and failures", () => {
     window.location.hash = "#/settings/users";
     await mount();
     expect(await screen.findByText("screen:Settings users/")).toBeTruthy();
-    expect(window.location.hash).toBe("#/settings/users");
+    // The old address without a market is rewritten to the market's own Settings address.
+    expect(window.location.hash).toBe("#/india/settings/users");
   });
 
   it("sends a viewer from the Users address to Connections and corrects the address", async () => {
@@ -152,7 +153,7 @@ describe("Shell places and failures", () => {
     vi.mocked(auth.getMe).mockResolvedValue(user("viewer"));
     await mount();
     expect(await screen.findByText("screen:Settings connections/flattrade")).toBeTruthy();
-    expect(window.location.hash).toBe("#/settings/connections/flattrade");
+    expect(window.location.hash).toBe("#/india/settings/connections/flattrade");
   });
 
   it("restores the remembered market on a shared Settings address", async () => {
@@ -181,6 +182,17 @@ describe("Shell places and failures", () => {
     expect(window.localStorage.getItem("algo.market.v1.u1")).toBe("forex");
     fireEvent.click(screen.getByRole("button", { name: "India" }));
     expect(window.localStorage.getItem("algo.market.v1.u1")).toBe("india");
+  });
+
+  it("moves from India's Flattrade settings to Forex's MT5 settings when the market switches", async () => {
+    window.location.hash = "#/india/settings/connections/flattrade";
+    await mount();
+    expect(await screen.findByText("screen:Settings connections/flattrade")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Forex" }));
+    expect(await screen.findByText("screen:Settings connections/mt5")).toBeTruthy();
+    expect(window.location.hash).toBe("#/forex/settings/connections/mt5");
+    fireEvent.click(screen.getByRole("button", { name: "India" }));
+    expect(await screen.findByText("screen:Settings connections/flattrade")).toBeTruthy();
   });
 
   it("opens the underlyings and the charges calculator in India", async () => {

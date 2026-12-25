@@ -465,6 +465,33 @@ class MarketSnapshot(UUIDMixin, Base):
     imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class TickRecording(UUIDMixin, TimestampMixin, Base):
+    """An instrument whose trades the tick recorder stores while the live feed runs (C-5, D134).
+    Removing the row stops the recording and keeps the ticks."""
+
+    __tablename__ = "tick_recordings"
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"), unique=True)
+
+
+class MarketTick(Base):
+    """One recorded trade print (C-5, D134): the volume traded between two feed updates, at the
+    last price. `side` is an estimate: B = at or above the ask before it, S = at or below the bid,
+    else by the direction of the price change, N = unknown. Ticks never become chart bars (D63)."""
+
+    __tablename__ = "market_ticks"
+    __table_args__ = (Index("ix_market_ticks_instrument_time", "instrument_id", "ts_utc"),)
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("instruments.id"))
+    ts_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # when the update arrived
+    price: Mapped[Decimal] = mapped_column(MONEY)
+    qty: Mapped[int] = mapped_column(BigInteger)
+    side: Mapped[str] = mapped_column(String(1))
+    bid: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)  # best bid before the trade
+    ask: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+
+
 class FnoMasterImport(UUIDMixin, Base):
     """One attempt to bring in a contract file: when, how it went, and the digest of the bytes.
     A failed attempt leaves the stored data untouched and keeps its reason here."""

@@ -171,8 +171,8 @@ export function Mt5ChartPane({
 
   const layers = useMemo(() => buildIndicatorLayers(specs, responses, shown), [specs, responses, shown]);
   // Trendline Breaker comes from the server and is read up to the last bar on screen, so a replay shows nothing later.
-  const tlbState = useMt5Tlb(connectionId, infoError === "" ? symbol : "", timeframe, cursorIso, tlb);
-  const overlays = useMemo(() => [...layers.overlays, ...tlbLines(tlbState.overlay, shown)], [layers.overlays, tlbState.overlay, shown]);
+  const tlbState = useMt5Tlb(connectionId, infoError === "" ? symbol : "", timeframe, cursorIso, shown.length, tlb);
+  const overlays = useMemo(() => [...layers.overlays, ...(tlb.lines ? tlbLines(tlbState.overlay, shown) : [])], [layers.overlays, tlbState.overlay, shown, tlb.lines]);
 
   const priceLines = useMemo<PriceLineSpec[]>(() => {
     if (replay.active) return [];
@@ -198,7 +198,7 @@ export function Mt5ChartPane({
 
   // Entries and exits of the strategy bots on this symbol, from their carried-out orders. Only bars on screen get a mark.
   const botMarks = useMemo(() => botMarkers(orderLog ?? [], symbol, shown), [orderLog, symbol, shown]);
-  const modelMarks = useMemo(() => tlbMarkers(tlbState.overlay, shown), [tlbState.overlay, shown]);
+  const modelMarks = useMemo(() => (tlb.markers ? tlbMarkers(tlbState.overlay, shown) : []), [tlbState.overlay, shown, tlb.markers]);
   const allMarks = useMemo(() => [...botMarks, ...modelMarks].sort((a, b) => a.time - b.time), [botMarks, modelMarks]);
 
   const drawingsStorageKey = symbol !== "" ? drawingsKey(drawingScope(userId, connectionId, symbol), timeframe) : null;

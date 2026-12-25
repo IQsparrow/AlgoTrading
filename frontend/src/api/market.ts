@@ -140,3 +140,115 @@ export function importMarketSnapshot(file: File): Promise<SnapshotImport> {
 export function getSnapshotDates(): Promise<{ dates: { trade_date: string; rows: number }[] }> {
   return apiRequest("/api/v1/market/snapshots");
 }
+
+/** C-4 (D133): the five best bids and asks of one instrument, from the broker's feed. */
+export interface DepthLevel {
+  price: string;
+  qty: string | null;
+  orders: string | null;
+}
+
+export interface MarketDepth {
+  instrument_id: string;
+  symbol: string;
+  /** live: updating now. stale: a book that stopped updating. empty: no book at all (see reason). */
+  state: "live" | "stale" | "empty";
+  reason: string;
+  market_open: boolean;
+  feed_state: string;
+  ltp: string | null;
+  prev_close: string | null;
+  last_qty: string | null;
+  volume: string | null;
+  total_bid_qty: string | null;
+  total_ask_qty: string | null;
+  bids: DepthLevel[];
+  asks: DepthLevel[];
+  age_seconds: number | null;
+}
+
+export function getDepth(instrumentId: string, signal?: AbortSignal): Promise<MarketDepth> {
+  return apiRequest<MarketDepth>(`/api/v1/market/depth/${encodeURIComponent(instrumentId)}`, { signal });
+}
+
+/** C-5 (D134): order flow from the trades the tick recorder stored. Buy and sell are estimates. */
+export interface FlowLevel {
+  price: string;
+  buy: number;
+  sell: number;
+}
+
+export interface FlowBar {
+  time: string;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  buy: number;
+  sell: number;
+  volume: number;
+  delta: number;
+  cum_delta: number;
+  levels: FlowLevel[];
+  poc: string | null;
+}
+
+export interface FlowPrint {
+  time: string;
+  price: string;
+  qty: number;
+  side: "B" | "S" | "N";
+}
+
+export interface OrderFlow {
+  instrument_id: string;
+  symbol: string;
+  recording: boolean;
+  dates: string[];
+  date: string | null;
+  bucket: number;
+  row_size: string | null;
+  summary: { ticks: number; volume: number; buy: number; sell: number; unknown: number; delta: number; first: string; last: string } | null;
+  bars: FlowBar[];
+  profile: FlowLevel[];
+  tape: FlowPrint[];
+}
+
+export function getOrderFlow(instrumentId: string, bucket: number, date: string | null, signal?: AbortSignal): Promise<OrderFlow> {
+  const params = new URLSearchParams({ bucket: String(bucket) });
+  if (date !== null) params.set("date", date);
+  return apiRequest<OrderFlow>(`/api/v1/market/orderflow/${encodeURIComponent(instrumentId)}?${params.toString()}`, { signal });
+}
+
+export interface TickRecording {
+  instrument_id: string;
+  symbol: string;
+  segment: string;
+  expiry_date: string | null;
+  has_token: boolean;
+  since: string;
+  ticks_today: number;
+  last_tick_at: string | null;
+}
+
+export interface TickRecordings {
+  recordings: TickRecording[];
+  cap: number;
+  feed_on: boolean;
+  feed_reason: string;
+  market_open: boolean;
+}
+
+export function getTickRecordings(signal?: AbortSignal): Promise<TickRecordings> {
+  return apiRequest<TickRecordings>("/api/v1/market/tick-recordings", { signal });
+}
+
+/** Owner only. */
+export function startTickRecording(instrumentId: string): Promise<TickRecordings> {
+  return apiRequest<TickRecordings>("/api/v1/market/tick-recordings", { method: "POST", body: JSON.stringify({ instrument_id: instrumentId }) });
+}
+
+/** Owner only. The stored trades are kept. */
+export function stopTickRecording(instrumentId: string): Promise<TickRecordings> {
+  return apiRequest<TickRecordings>(`/api/v1/market/tick-recordings/${encodeURIComponent(instrumentId)}`, { method: "DELETE" });
+}

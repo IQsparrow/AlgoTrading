@@ -311,15 +311,15 @@ order-path change is part of this task.
 | `fx-chart` | `#/forex/chart`, with broker and labelled offline sample sources |
 | `fx-tools` | `#/forex/tools/calculators` |
 | `fx-backtest` | `#/forex/backtests/fx` |
-| `mt5` | Forex market, `#/settings/connections/mt5` |
+| `mt5` | Forex market, `#/forex/settings/connections/mt5` |
 | `mt5-markets` | `#/forex/markets/symbols` |
 | `mt5-bots` | `#/forex/automation/bots` |
-| `connections` | `#/settings/connections/flattrade` |
-| `rates` | `#/settings/charges` |
-| `ai` | `#/settings/connections/ai` |
-| `alerts` | `#/settings/alerts` |
-| `users` | `#/settings/users` (owner only) |
-| `account` | `#/settings/account` |
+| `connections` | India market, `#/india/settings/connections/flattrade` |
+| `rates` | India market, `#/india/settings/charges` |
+| `ai` | `#/<market>/settings/connections/ai` |
+| `alerts` | `#/<market>/settings/alerts` |
+| `users` | `#/<market>/settings/users` (owner only) |
+| `account` | `#/<market>/settings/account` |
 | `#/mt5/chart?...` | Forex Chart inside the shell, retaining query context |
 | Broker `?flattrade` redirect | Settings > Connections > Flattrade |
 
@@ -753,3 +753,7 @@ P-1b (same day, owner: "all start and end at the edge"): the header rows, the me
 P-1c (2026-12-12, owner: "check all, no issue on UI"): an in-page check ran over all 32 screens and tabs at 1440, 1024 and 375 px (sideways scroll, text at the window edge, controls spilling out of their box, overlapping items, field heights outside 40-48 px, clipped text), then each screen was looked at. Fixed: the Trendline Breaker report under Backtests showed the whole Bots header (now its own title, no bots notice, no Back button) and its form was ragged (even grid, symbol search over two columns, buttons on their own row); instrument rows were centred like buttons (now left to right), the Markets watchlist page sits in a card with a normal search field; Charges calculator in a card with four columns; an empty Home equity card no longer takes two rows; MT5 symbol search at field height; Deals and Bot results got titled cards like Orders log; market calendar fields at field height; tab rows wrap on a phone; header rows fade at the edge on a phone; help pop-ups move back inside the screen; the "?" stays a 20 px circle. Final run: 0 issues at all three widths, no console errors.
 
 P-2 strategy builder (2026-12-16, owner: "strategy build is not easy ... unwanted indicators should be available only if I need them"). Causes: a new strategy opened with the first template's three indicators, the form could not add or remove an indicator, rules needed indicator ids typed into Left and Right, and every optional part was always open. Now: the editor starts blank (no indicators); indicators are added with "+ EMA" etc. and removed when no rule or ATR level uses them (the button says which rule does); ids are automatic (ema_20) and follow a period change together with the rules that use them; a rule is When / Condition / Compared to, picked from lists (prices, the added indicators, MACD outputs, or a number); compare and crossover share one condition list; "Also trade short" adds mirrored short rules (1.1); Trade options and More risk settings are folded unless in use; sizing and level methods have plain names; clicking a strategy opens its latest version. The rule document and the backend are unchanged. Helpers: `lib/strategyBuilder.ts` with tests.
+
+P-3 Settings per market (2026-12-25, owner: "why does Forex show the Indian things ... India separate, Forex separate, no confusion"). Cause: Settings was one shared screen with no market in its address, so Forex showed Flattrade, Indian charges, paper limits and the NSE calendar, and India showed MT5. Now each market has its own Settings (`#/india/settings/...`, `#/forex/settings/...`), titled "India settings" or "Forex settings". India: Flattrade, Telegram, AI; paper risk limits; Charges and margin; alerts with the NSE calendar. Forex: MT5, Telegram, AI; MT5 risk limits; alerts. Users and Account are in both. Switching the market while Settings is open moves to the same section of the other market, or to its first section when that one does not exist there. Old `#/settings/...` addresses still open, on the market in use. The Flattrade login redirect and the "Review rates" banner always open India's Settings. Frontend only; 1140 tests pass.
+
+P-4 Trendline Breaker on both charts (2026-12-25, owner: "available in both Indian and Forex ... set time ... remove line ... show all bars old to new"). The same panel is now on the Indian chart (side panel, Info) and the Forex chart. New options: From and To (IST), Show lines, Show markers, and an "All bars" button. The lines cover every loaded bar, oldest to newest (the 150-line limit is gone). Indian side is a chart overlay only. Details: `docs/29` section 14.4.

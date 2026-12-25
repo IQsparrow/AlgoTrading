@@ -125,6 +125,15 @@ class FlattradeFeed:
                     self.depth.discard(key)
                     self._queue("ud", key)
 
+    def unsubscribe_depth(self, keys: Iterable[tuple[str, str]]) -> None:
+        """Stop the order book of a contract and keep its quotes streaming (C-4)."""
+        with self._lock:
+            for exchange, token in keys:
+                key = subscription_key(exchange, token)
+                if key in self.depth:
+                    self.depth.discard(key)
+                    self._queue("ud", key)
+
     def subscription_count(self) -> int:
         return len(self.subscriptions) + len(self.depth)
 

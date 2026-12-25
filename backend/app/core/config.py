@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     # Feed and quote limits (D77)
     feed_stale_seconds: int = 10
     live_max_subscriptions: int = 100  # the feed's own cap is unknown (docs/20 s3 item 8)
+    live_max_depth_subscriptions: int = 5  # C-4: order books streamed at once
+    tick_max_recordings: int = 10  # C-5: instruments whose trades are recorded at once
     live_gap_force_exit_min: int = 5  # D89: held option with no usable quote for longer exits
     live_gap_force_exit_on: bool = True  # D89
     quote_max_age_option_seconds: int = 60

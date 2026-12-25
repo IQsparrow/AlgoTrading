@@ -620,6 +620,7 @@ def tlb_overlay(
     symbol: str = Query(max_length=64),
     timeframe: str = Query(max_length=3),
     to: AwareDatetime | None = None,
+    from_: AwareDatetime | None = Query(None, alias="from"),
     bars: int = Query(tlb.OVERLAY_BARS, ge=1, le=tlb.OVERLAY_BARS_MAX),
     swing_length: int = Query(5, ge=1, le=100),
     retest_bars: int = Query(20, ge=1, le=1000),
@@ -631,7 +632,8 @@ def tlb_overlay(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Lines and markers of the Trendline Breaker over closed bars up to `to`. The model runs
-    here, on the stored bars, never in the browser; nothing after `to` is read."""
+    here, on the stored bars, never in the browser; nothing after `to` is read. `from` leaves
+    out what happened before it; the model still runs over every bar read."""
     row = service.get_connection(db, user, connection_id)
     params = _tlb_params(
         swing_length, retest_bars, direction, stop_buffer_ticks, risk_reward, max_bars_in_trade
@@ -639,7 +641,9 @@ def tlb_overlay(
     if timeframe not in history.TIMEFRAMES:
         raise ValidationError(f"timeframe must be one of {', '.join(history.TIMEFRAMES)}")
     sym = symbols.get_symbol(db, row, symbol)
-    return tlb.overlay(db, row, sym, timeframe=timeframe, params=params, end=to, bars=bars)
+    return tlb.overlay(
+        db, row, sym, timeframe=timeframe, params=params, end=to, bars=bars, start=from_
+    )
 
 
 @router.get(MODEL + "/report")

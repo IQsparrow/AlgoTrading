@@ -39,6 +39,8 @@ export interface TabSpec {
   id: string;
   label: string;
   ownerOnly?: boolean;
+  /** Settings only: the one market this belongs to. Absent means both markets show it. */
+  market?: MarketId;
 }
 
 export const MARKETS: readonly { id: MarketId; label: string }[] = [
@@ -62,24 +64,32 @@ export const MENU_ITEMS: readonly { id: MenuId; label: string }[] = [
 export const SETTINGS_SECTIONS: readonly TabSpec[] = [
   { id: "connections", label: "Connections" },
   { id: "risk", label: "Risk limits" },
-  { id: "charges", label: "Charges and margin" },
+  { id: "charges", label: "Charges and margin", market: "india" },
   { id: "alerts", label: "Alerts and reminders" },
   { id: "users", label: "Users", ownerOnly: true },
   { id: "account", label: "Account" },
 ];
 
 export const CONNECTION_TABS: readonly TabSpec[] = [
-  { id: "flattrade", label: "Flattrade" },
-  { id: "mt5", label: "MT5" },
+  { id: "flattrade", label: "Flattrade", market: "india" },
+  { id: "mt5", label: "MT5", market: "forex" },
   { id: "telegram", label: "Telegram" },
   { id: "ai", label: "AI" },
 ];
+
+const inMarket = (market: MarketId) => (tab: TabSpec) => tab.market === undefined || tab.market === market;
+
+/** The connection tabs one market shows: India never lists MT5, Forex never lists Flattrade. Telegram and AI are in both. */
+export function connectionTabsFor(market: MarketId): TabSpec[] {
+  return CONNECTION_TABS.filter(inMarket(market));
+}
 
 const TABS: Record<string, readonly TabSpec[]> = {
   "india.markets": [
     { id: "chain", label: "Option chain" },
     { id: "watchlist", label: "Watchlist" },
     { id: "heatmap", label: "Heatmap" },
+    { id: "flow", label: "Depth and flow" },
     { id: "underlyings", label: "Underlyings" },
   ],
   "forex.markets": [{ id: "symbols", label: "Broker symbols" }],
@@ -121,9 +131,9 @@ export function isMenuId(value: unknown): value is MenuId {
   return MENU_ITEMS.some((item) => item.id === value);
 }
 
-/** Tabs a menu item shows: Settings sections for Settings, otherwise the market's own tabs. */
+/** Tabs a menu item shows: the market's own Settings sections for Settings, otherwise the market's own tabs. */
 export function tabsFor(market: MarketId, menu: MenuId, role: string | null): TabSpec[] {
-  const list = menu === "settings" ? SETTINGS_SECTIONS : TABS[`${market}.${menu}`] ?? [];
+  const list = menu === "settings" ? SETTINGS_SECTIONS.filter(inMarket(market)) : TABS[`${market}.${menu}`] ?? [];
   return list.filter((tab) => tab.ownerOnly !== true || role === "owner");
 }
 
@@ -133,7 +143,8 @@ export function resolvePlace(place: Partial<Place> & { menu: MenuId; market: Mar
   const tab = tabs.some((entry) => entry.id === place.tab) ? (place.tab as string) : tabs[0]?.id ?? "";
   let sub = "";
   if (place.menu === "settings" && tab === "connections") {
-    sub = CONNECTION_TABS.some((entry) => entry.id === place.sub) ? (place.sub as string) : CONNECTION_TABS[0].id;
+    const subs = connectionTabsFor(place.market);
+    sub = subs.some((entry) => entry.id === place.sub) ? (place.sub as string) : subs[0].id;
   }
   return { market: place.market, menu: place.menu, tab, sub };
 }
@@ -156,8 +167,8 @@ export const LEGACY_VIEWS: Record<ViewId, { market: MarketId | null; menu: MenuI
   mt5: { market: "forex", menu: "settings", tab: "connections", sub: "mt5" },
   "mt5-markets": { market: "forex", menu: "markets", tab: "symbols", sub: "" },
   "mt5-bots": { market: "forex", menu: "automation", tab: "bots", sub: "" },
-  connections: { market: null, menu: "settings", tab: "connections", sub: "flattrade" },
-  rates: { market: null, menu: "settings", tab: "charges", sub: "" },
+  connections: { market: "india", menu: "settings", tab: "connections", sub: "flattrade" },
+  rates: { market: "india", menu: "settings", tab: "charges", sub: "" },
   ai: { market: null, menu: "settings", tab: "connections", sub: "ai" },
   alerts: { market: null, menu: "settings", tab: "alerts", sub: "" },
   users: { market: null, menu: "settings", tab: "users", sub: "" },
@@ -174,9 +185,9 @@ export function placeForView(id: ViewId, currentMarket: MarketId, role: string |
   return resolvePlace({ market: target.market ?? currentMarket, menu: target.menu, tab: target.tab, sub: target.sub }, role);
 }
 
-/** The address of a place. Settings has no market in its address; the remembered market stays. */
+/** The address of a place. Every screen, Settings included, names its market (#/india/settings/...). */
 export function placeHash(place: Place): string {
-  const parts = place.menu === "settings" ? ["settings"] : [place.market, place.menu];
+  const parts: string[] = [place.market, place.menu];
   if (place.tab !== "") parts.push(place.tab);
   if (place.sub !== "") parts.push(place.sub);
   return `#/${parts.join("/")}`;
@@ -186,9 +197,10 @@ export function placeHash(place: Place): string {
 export function parsePlaceHash(hash: string, market: MarketId, role: string | null): Place | null {
   const parts = hash.replace(/^#\/?/, "").split("?")[0].split("/").filter((p) => p !== "");
   if (parts.length === 0) return null;
+  // Older address without a market: Settings of the market in use.
   if (parts[0] === "settings") return resolvePlace({ market, menu: "settings", tab: parts[1] ?? "", sub: parts[2] ?? "" }, role);
-  if (isMarketId(parts[0]) && isMenuId(parts[1]) && parts[1] !== "settings") {
-    return resolvePlace({ market: parts[0], menu: parts[1], tab: parts[2] ?? "" }, role);
+  if (isMarketId(parts[0]) && isMenuId(parts[1])) {
+    return resolvePlace({ market: parts[0], menu: parts[1], tab: parts[2] ?? "", sub: parts[1] === "settings" ? parts[3] ?? "" : "" }, role);
   }
   if (isViewId(parts[0])) return placeForView(parts[0], market, role);
   return null;
@@ -212,8 +224,9 @@ export function legacyStoredPlace(storage: ReadableStorage, market: MarketId, ro
 }
 
 /** The broker login redirect opens Settings > Connections > Flattrade. */
-export function redirectPlace(search: string, market: MarketId): Place | null {
-  return initialViewFor(search) === null ? null : placeOf(market, "settings", "connections", "flattrade");
+export function redirectPlace(search: string): Place | null {
+  // Flattrade lives in India's Settings, whatever market was in use when the login started.
+  return initialViewFor(search) === null ? null : placeOf("india", "settings", "connections", "flattrade");
 }
 
 export const DEFAULT_PLACE = (market: MarketId): Place => placeOf(market, "home");

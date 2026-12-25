@@ -28,6 +28,7 @@ import { SignalsPage } from "../SignalsPage";
 import { StrategyStudio } from "../StrategyStudio";
 import { TradingScreen } from "../TradingScreen";
 import { openOnChart } from "../../lib/chartLayout";
+import { MarketFlow } from "../MarketFlow";
 import { MarketHeatmap } from "../MarketHeatmap";
 import { UnderlyingsScreen } from "../UnderlyingsScreen";
 import { Watchlist } from "../Watchlist";
@@ -85,7 +86,7 @@ interface Drafts {
 export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   const first = useRef(readAddress("india", null));
   const [market, setMarket] = useState<MarketId>(first.current?.place.market ?? "india");
-  const [place, setPlace] = useState<Place>(first.current?.place ?? redirectPlace(window.location.search, "india") ?? DEFAULT_PLACE("india"));
+  const [place, setPlace] = useState<Place>(first.current?.place ?? redirectPlace(window.location.search) ?? DEFAULT_PLACE("india"));
   const [chartRoute, setChartRoute] = useState<ParsedRoute | null>(first.current?.chart ?? null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [status, setStatus] = useState<LiveStatus | null>(null);
@@ -141,7 +142,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
       return;
     }
     const saved = loadMarket(window.localStorage, user.id);
-    const target = redirectPlace(window.location.search, saved) ?? legacyStoredPlace(window.localStorage, saved, user.role) ?? DEFAULT_PLACE(saved);
+    const target = redirectPlace(window.location.search) ?? legacyStoredPlace(window.localStorage, saved, user.role) ?? DEFAULT_PLACE(saved);
     setMarket(target.market);
     go(resolvePlace(target, user.role));
   }, [user, go]);
@@ -274,6 +275,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
     }
     if (market === "india") {
       if (menu === "markets" && tab === "heatmap") return <MarketHeatmap role={role} onOpenChart={(instrument) => { openOnChart(window.localStorage, instrument); go(resolvePlace(placeOf("india", "chart"), role)); }} />;
+      if (menu === "markets" && tab === "flow") return <MarketFlow role={role} />;
       if (menu === "markets") return tab === "underlyings" ? <UnderlyingsScreen /> : tab === "watchlist" ? <Watchlist selectedId={selectedWatch ?? ""} onSelect={(instrument) => setSelectedWatch(instrument.id)} liveQuotes session={status} /> : <OptionChain session={status} onUseInStrategy={(right) => { setDraft({ optionHint: right }); go(resolvePlace(placeOf("india", "strategies"), role)); }} />;
       if (menu === "chart") return <TradingScreen role={role} />;
       if (menu === "backtests") {

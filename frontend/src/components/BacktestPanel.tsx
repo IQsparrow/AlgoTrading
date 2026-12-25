@@ -75,14 +75,27 @@ function orNa(value: string | null, render: (v: string) => React.ReactNode): Rea
   return value === null ? <span className="ui-number">n/a</span> : render(value);
 }
 
+export const BACKTEST_DATES_KEY = "ragent.backtest.dates";
+
+/** The dates typed last in this browser tab. The form is rebuilt when the strategy changes; the dates must survive that. */
+function savedDates(): { from: string; to: string } {
+  try {
+    const value: unknown = JSON.parse(window.sessionStorage.getItem(BACKTEST_DATES_KEY) ?? "null");
+    const dates = (value ?? {}) as { from?: unknown; to?: unknown };
+    return { from: typeof dates.from === "string" ? dates.from : "", to: typeof dates.to === "string" ? dates.to : "" };
+  } catch {
+    return { from: "", to: "" };
+  }
+}
+
 /** Backtest runner and report: KPIs, equity curve, itemized costs, exits by reason and trades. */
 export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpenAiSettings }: Props) {
   const [instrument, setInstrument] = useState<Instrument | null>(null);
   const [contractMode, setContractMode] = useState("specific");
   const [lots, setLots] = useState("");
   const [versionId, setVersionId] = useState(initialVersionId);
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
+  const [fromDate, setFromDate] = useState(() => savedDates().from);
+  const [toDate, setToDate] = useState(() => savedDates().to);
   const [capital, setCapital] = useState(DEFAULT_CAPITAL);
   const [slippage, setSlippage] = useState(DEFAULT_SLIPPAGE_BPS);
   const [busy, setBusy] = useState(false);
@@ -103,6 +116,14 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(BACKTEST_DATES_KEY, JSON.stringify({ from: fromDate, to: toDate }));
+    } catch {
+      // Storage is off (private mode): the dates then last only until the strategy changes.
+    }
+  }, [fromDate, toDate]);
 
   // Keep the current choice while it still exists; otherwise take the newest saved version.
   useEffect(() => {

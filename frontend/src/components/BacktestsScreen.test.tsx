@@ -57,9 +57,24 @@ beforeEach(() => {
     equity_curve: [{ ts: "2025-11-24T04:00:00Z", equity: "100000" }, { ts: "2025-11-24T05:00:00Z", equity: "101234.50" }],
   });
 });
-afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); window.sessionStorage.clear(); });
 
 describe("Backtests screen", () => {
+  it("keeps the dates when another strategy is chosen", async () => {
+    vi.mocked(listStrategies).mockResolvedValue([
+      { id: "s1", name: "My strategy", description: "", created_at: "" },
+      { id: "s2", name: "Other strategy", description: "", created_at: "" },
+    ]);
+    render(<BacktestsScreen />);
+    await screen.findByText("My strategy");
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2025-11-24" } });
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2025-11-25" } });
+    fireEvent.change(screen.getByLabelText("Strategy"), { target: { value: "s2" } });
+    await waitFor(() => expect(vi.mocked(listVersions)).toHaveBeenLastCalledWith("s2"));
+    expect((screen.getByLabelText("From date") as HTMLInputElement).value).toBe("2025-11-24");
+    expect((screen.getByLabelText("To date") as HTMLInputElement).value).toBe("2025-11-25");
+  });
+
   it("shows an empty state, then the full report with labels after a run", async () => {
     render(<BacktestsScreen />);
     expect(await screen.findByText(/then run a backtest/)).toBeTruthy();

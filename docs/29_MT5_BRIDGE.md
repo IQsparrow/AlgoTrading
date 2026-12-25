@@ -885,6 +885,13 @@ end of the range is counted as open, not in the results. Limits of the simulatio
 replacement and trade blocking in (b) and (c) still follow the indicator's own trade tracking, and a bar
 with no stored spread counts as zero spread (the report says so).
 
+**Added 2026-12-25 (owner: "available in both Indian and Forex, set the time, remove lines, show all bars old to new").**
+
+- **Indian chart.** `GET /api/v1/models/trendline-breaker?instrument_id=&timeframe=` (`backend/app/api/signal_models.py`) runs the same model on an instrument's stored bars: prices as stored (`"price": "last"`), tick size from the instrument, any chart timeframe. It shares `tlb.overlay_doc` with the MT5 route, so there is still one implementation. Overlay only: no report, no bot, no paper trade on the Indian side.
+- **`from`** (both routes): leaves out lines that ended, and markers and events that happened, before it. The model still runs over every bar read, so the result hash does not change with `from`. `from` not earlier than `to` is a `422`.
+- **`bars`** may now be up to 20,000 (was 5,000). The chart asks for as many bars as it has loaded (at least 1,500, in steps of 500), so the lines run from the oldest loaded bar to the newest. The first lines of a run depend on where the bars start, as before.
+- **Chart.** The settings gained From and To (IST), Show lines and Show markers. To never reaches past the replay cursor. All lines are drawn: lines of one side and style that do not overlap share one chart series (the jump between them is drawn transparent), so a long history needs a handful of series; the old limit of 150 lines is gone.
+
 ### 14.5 The bot (`backend/app/mt5/tlb_bot.py`, `engine.py`, `bots.py`)
 
 A TLB version is a deployment like any other (section 13): approval or auto mode, fixed lots or percent

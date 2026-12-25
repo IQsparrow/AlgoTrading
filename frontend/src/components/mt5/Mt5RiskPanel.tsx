@@ -76,7 +76,7 @@ export function Mt5LimitsInUse({ risk, error }: { risk: Mt5Risk | null; error: s
           {risk.effective_daily_loss_limit !== null ? `, daily loss ${risk.effective_daily_loss_limit}` : ""}{risk.require_stop ? ", a stop is required" : ""}.{" "}
         </>
       )}
-      <a href="#/settings/risk">Change them in Settings</a>
+      <a href="#/forex/settings/risk">Change them in Settings</a>
     </p>
   );
 }

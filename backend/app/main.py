@@ -33,8 +33,10 @@ from app.api import (
     live,
     market,
     mt5,
+    orderflow,
     paper,
     rates,
+    signal_models,
     signals,
     strategies,
     strategy_import,
@@ -201,9 +203,11 @@ app.include_router(auth.router, prefix="/api/v1")
 app.include_router(instruments.router, prefix="/api/v1")
 app.include_router(candles.router, prefix="/api/v1")
 app.include_router(indicators.router, prefix="/api/v1")
+app.include_router(signal_models.router, prefix="/api/v1")
 app.include_router(data.router, prefix="/api/v1")
 app.include_router(live.router, prefix="/api/v1")
 app.include_router(market.router, prefix="/api/v1")
+app.include_router(orderflow.router, prefix="/api/v1")
 app.include_router(mt5.router, prefix="/api/v1")
 app.include_router(strategies.router, prefix="/api/v1")
 app.include_router(strategy_import.router, prefix="/api/v1")

@@ -304,6 +304,22 @@ def test_the_overlay_in_replay_shows_nothing_from_later_bars(client, auth_header
     assert all(s["to_epoch"] <= series[500].time for s in part["segments"])
 
 
+def test_the_overlay_from_filter_keeps_the_run_and_drops_what_came_before(
+    client, auth_headers, xau
+):
+    base, series = xau
+    ask = {"symbol": "XAUUSD.m", "timeframe": "M1", "bars": 800}
+    everything = client.get(f"{base}{MODEL_PATH}", params=ask, headers=auth_headers).json()
+    start = datetime.fromtimestamp(series[400].time, UTC).isoformat()
+    part = client.get(
+        f"{base}{MODEL_PATH}", params={**ask, "from": start}, headers=auth_headers
+    ).json()
+    assert part["hash"] == everything["hash"] and part["from"] == start
+    assert part["markers"] == [m for m in everything["markers"] if m["epoch"] >= series[400].time]
+    assert all(s["to_epoch"] >= series[400].time for s in part["segments"])
+    assert len(part["segments"]) < len(everything["segments"])
+
+
 def test_the_overlay_checks_its_parameters_and_the_owner(client, auth_headers, xau, db):
     base, _ = xau
     ask = lambda **p: client.get(  # noqa: E731

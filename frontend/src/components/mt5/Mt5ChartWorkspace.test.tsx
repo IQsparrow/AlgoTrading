@@ -166,7 +166,7 @@ describe("Chart workspace: bars", () => {
     mount();
     await loaded();
     const line = await screen.findByText(/Limits in use: up to/);
-    expect(line.closest("p")?.querySelector("a")?.getAttribute("href")).toBe("#/settings/risk");
+    expect(line.closest("p")?.querySelector("a")?.getAttribute("href")).toBe("#/forex/settings/risk");
     expect(screen.queryByRole("table", { name: /Orders log/ })).toBeNull();
   });
 
@@ -675,6 +675,35 @@ describe("Chart workspace: Trendline Breaker overlay", () => {
     expect(lines.map((l) => l.dashed)).toEqual([true, false]);
     // The take-profit mark is on a bar that is not on screen, so it is not drawn.
     expect(chart.markers.map((m) => m.text)).toEqual(["B"]);
+  });
+
+  it("hides the lines or the markers on its own, and shows only from the From time", async () => {
+    vi.mocked(api.getMt5Tlb).mockImplementation(async () => answer());
+    mount({ tlb: "5,20,both,0,2,0" } as never);
+    await loaded();
+    openIndicators();
+    await waitFor(() => expect(chart.overlays.filter((o) => o.key.startsWith("tlb:")).length).toBe(2));
+    // Every loaded bar is asked for, so the lines run from the oldest bar to the newest.
+    expect(vi.mocked(api.getMt5Tlb).mock.calls[0][1].bars).toBeGreaterThanOrEqual(1500);
+    expect(vi.mocked(api.getMt5Tlb).mock.calls[0][1].from).toBeUndefined();
+
+    fireEvent.click(screen.getByLabelText("Show lines"));
+    await waitFor(() => expect(chart.overlays.filter((o) => o.key.startsWith("tlb:")).length).toBe(0));
+    expect(chart.markers.map((m) => m.text)).toEqual(["B"]);
+    fireEvent.click(screen.getByLabelText("Show markers"));
+    await waitFor(() => expect(chart.markers.map((m) => m.text)).toEqual([]));
+    fireEvent.click(screen.getByLabelText("Show lines"));
+    await waitFor(() => expect(chart.overlays.filter((o) => o.key.startsWith("tlb:")).length).toBe(2));
+
+    fireEvent.change(screen.getByLabelText("From (IST)"), { target: { value: "2020-01-01T09:15" } });
+    fireEvent.change(screen.getByLabelText("To (IST)"), { target: { value: "2019-01-01T09:15" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(await screen.findByText("From must be earlier than To.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("To (IST)"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(api.getMt5Tlb).toHaveBeenLastCalledWith("c1", expect.objectContaining({ from: "2020-01-01T03:45:00.000Z", to: isoZ(lastTime) })));
+    fireEvent.click(screen.getByRole("button", { name: "All bars" }));
+    await waitFor(() => expect(vi.mocked(api.getMt5Tlb).mock.lastCall?.[1].from).toBeUndefined());
   });
 
   it("opens with a bot's own settings from the address and refuses a bad setting", async () => {

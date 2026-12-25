@@ -33,7 +33,7 @@ from app.strategies.trendline_breaker import (
 )
 
 OVERLAY_BARS = 1500
-OVERLAY_BARS_MAX = 5000
+OVERLAY_BARS_MAX = 20_000  # every bar a chart has loaded, oldest to newest
 REPORT_BARS_MAX = 150_000
 WARMUP_BARS = 500
 TRADE_ROWS = 300
@@ -142,6 +142,67 @@ def _line_public(out: BarOutput | None, side: str, digits: int) -> dict[str, Any
     }
 
 
+def plain_bars(candles: list[Candle]) -> list[TlbBar]:
+    """Stored bars as they are (no spread): Indian instruments and any series without a bid."""
+    return [
+        TlbBar(int(as_utc(c.ts_utc).timestamp()), c.open, c.high, c.low, c.close) for c in candles
+    ]
+
+
+def overlay_doc(
+    series: list[TlbBar],
+    tick: Decimal,
+    digits: int,
+    params: TlbParams,
+    *,
+    symbol: str,
+    timeframe: str,
+    price: str,
+    start: datetime | None = None,
+) -> dict[str, Any]:
+    """The chart document of one model run. The model always runs over every bar given; `start`
+    only leaves out lines that ended, and markers and events that happened, before it. Shared by
+    the MT5 chart and the Indian chart: one implementation (signal-model recipe, step 7)."""
+    result = run(series, tick, params)
+    first = None if start is None else int(as_utc(start).timestamp())
+    events = [event_public(e, digits) for e in result.events() if first is None or e.time >= first]
+    last = result.bars[-1] if result.bars else None
+    return {
+        "model": "trendline_breaker",
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "price": price,
+        "params": params_public(params),
+        "bars": len(series),
+        "first": None if not series else iso(series[0].time),
+        "last": None if not series else iso(series[-1].time),
+        "from": None if first is None else iso(first),
+        "hash": result.digest(),
+        "segments": [
+            {
+                "side": s.side,
+                "from": iso(s.t1),
+                "from_epoch": s.t1,
+                "from_price": _price(s.p1, digits),
+                "to": iso(s.end_time),
+                "to_epoch": s.end_time,
+                "to_price": _price(s.end_price, digits),
+                "broken": s.broken,
+                "dashed": s.broken or s.ended in ("dropped", "used"),
+                "ended": s.ended,
+            }
+            for s in result.segments
+            if first is None or s.end_time >= first
+        ],
+        "markers": [e for e in events if e["marker"] is not None],
+        "events": events[-200:],
+        "now": {
+            "resistance": _line_public(last, "long", digits),
+            "support": _line_public(last, "short", digits),
+        },
+    }
+
+
 def overlay(
     db: Session,
     row: Mt5Connection,
@@ -151,50 +212,32 @@ def overlay(
     params: TlbParams,
     end: datetime | None,
     bars: int,
+    start: datetime | None = None,
 ) -> dict[str, Any]:
     """Lines and markers over the latest `bars` closed bars up to `end`. Nothing after `end` is
     read, so a replay that stops at a bar shows exactly what a full run showed there."""
     if not 1 <= bars <= OVERLAY_BARS_MAX:
         raise ValidationError(f"bars must be from 1 to {OVERLAY_BARS_MAX}")
+    check_range(start, end)
     candles = history.candle_rows(
         db, row, symbol=sym, timeframe=timeframe, start=None, end=end, limit=bars
     )
     series, _spreads = bid_bars(candles)
-    result = run(series, tick_of(sym), params)
-    events = [event_public(e, sym.digits) for e in result.events()]
-    last = result.bars[-1] if result.bars else None
-    return {
-        "model": "trendline_breaker",
-        "symbol": sym.name,
-        "timeframe": timeframe,
-        "price": "bid",
-        "params": params_public(params),
-        "bars": len(series),
-        "first": None if not series else iso(series[0].time),
-        "last": None if not series else iso(series[-1].time),
-        "hash": result.digest(),
-        "segments": [
-            {
-                "side": s.side,
-                "from": iso(s.t1),
-                "from_epoch": s.t1,
-                "from_price": _price(s.p1, sym.digits),
-                "to": iso(s.end_time),
-                "to_epoch": s.end_time,
-                "to_price": _price(s.end_price, sym.digits),
-                "broken": s.broken,
-                "dashed": s.broken or s.ended in ("dropped", "used"),
-                "ended": s.ended,
-            }
-            for s in result.segments
-        ],
-        "markers": [e for e in events if e["marker"] is not None],
-        "events": events[-200:],
-        "now": {
-            "resistance": _line_public(last, "long", sym.digits),
-            "support": _line_public(last, "short", sym.digits),
-        },
-    }
+    return overlay_doc(
+        series,
+        tick_of(sym),
+        sym.digits,
+        params,
+        symbol=sym.name,
+        timeframe=timeframe,
+        price="bid",
+        start=start,
+    )
+
+
+def check_range(start: datetime | None, end: datetime | None) -> None:
+    if start is not None and end is not None and as_utc(start) >= as_utc(end):
+        raise ValidationError("from must be earlier than to")
 
 
 def params_public(p: TlbParams) -> dict[str, Any]:

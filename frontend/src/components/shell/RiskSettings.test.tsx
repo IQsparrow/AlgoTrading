@@ -22,7 +22,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("Settings > Risk limits, account kill switch", () => {
   it("turns the account switch on only after the confirmation, through the account API", async () => {
-    render(<RiskSettings userId="u1" />);
+    render(<RiskSettings userId="u1" market="india" />);
     fireEvent.click(await screen.findByRole("button", { name: "Account kill switch" }));
     expect(paper.setKillSwitch).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole("button", { name: /^(Turn|Confirm|Yes)/ }));

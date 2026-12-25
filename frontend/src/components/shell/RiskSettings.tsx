@@ -4,6 +4,7 @@ import type { PaperAccount, PaperAccountView } from "../../api/types";
 import { errorMessage, } from "../../api/client";
 import { listMt5Connections, type Mt5Connection } from "../../api/mt5";
 import { lastConnectionKey } from "../../lib/mt5Chart";
+import type { MarketId } from "../../lib/nav";
 import { Mt5RiskPanel } from "../mt5/Mt5RiskPanel";
 import { useMt5Risk } from "../mt5/useMt5Orders";
 import { RiskLimitsForm } from "../RiskLimitsForm";
@@ -158,12 +159,7 @@ function Mt5Limits({ userId }: { userId: string | null }) {
   );
 }
 
-/** Settings > Risk limits: the paper limits, and the limits of each MT5 connection. */
-export function RiskSettings({ userId }: { userId: string | null }) {
-  return (
-    <div className="settings-stack">
-      <PaperLimits />
-      <Mt5Limits userId={userId} />
-    </div>
-  );
+/** Settings > Risk limits of one market: India's paper accounts, or Forex's MT5 connections. */
+export function RiskSettings({ userId, market }: { userId: string | null; market: MarketId }) {
+  return <div className="settings-stack">{market === "india" ? <PaperLimits /> : <Mt5Limits userId={userId} />}</div>;
 }

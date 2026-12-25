@@ -3,6 +3,7 @@ import {
   LEGACY_VIEWS,
   MENU_ITEMS,
   SETTINGS_SECTIONS,
+  connectionTabsFor,
   isViewId,
   legacyStoredPlace,
   loadMarket,
@@ -29,7 +30,7 @@ describe("menu", () => {
   });
 
   it.each<[MarketId, string, string[]]>([
-    ["india", "markets", ["chain", "watchlist", "heatmap", "underlyings"]],
+    ["india", "markets", ["chain", "watchlist", "heatmap", "flow", "underlyings"]],
     ["india", "automation", ["deployments", "signals"]],
     ["india", "activity", ["journal", "summary"]],
     ["forex", "backtests", ["fx", "tlb"]],
@@ -41,9 +42,21 @@ describe("menu", () => {
 
   it("shows the Users section to the owner only, in Settings", () => {
     expect(tabsFor("india", "settings", "owner").map((t) => t.id)).toEqual(SETTINGS_SECTIONS.map((s) => s.id));
+    expect(tabsFor("forex", "settings", "owner").map((t) => t.id)).toEqual(["connections", "risk", "alerts", "users", "account"]);
     const member = tabsFor("forex", "settings", "member").map((t) => t.id);
     expect(member).not.toContain("users");
-    expect(member).toEqual(["connections", "risk", "charges", "alerts", "account"]);
+    expect(member).toEqual(["connections", "risk", "alerts", "account"]);
+  });
+
+  it("keeps each market's Settings to its own sections and connections", () => {
+    expect(tabsFor("india", "settings", "owner").map((t) => t.id)).toContain("charges");
+    expect(tabsFor("forex", "settings", "owner").map((t) => t.id)).not.toContain("charges");
+    expect(connectionTabsFor("india").map((t) => t.id)).toEqual(["flattrade", "telegram", "ai"]);
+    expect(connectionTabsFor("forex").map((t) => t.id)).toEqual(["mt5", "telegram", "ai"]);
+    // A Forex address for an India-only part falls back to the first part of Forex Settings.
+    expect(resolvePlace({ market: "forex", menu: "settings", tab: "charges" }, "owner").tab).toBe("connections");
+    expect(resolvePlace({ market: "forex", menu: "settings", tab: "connections", sub: "flattrade" }, "owner").sub).toBe("mt5");
+    expect(resolvePlace({ market: "india", menu: "settings", tab: "connections", sub: "mt5" }, "owner").sub).toBe("flattrade");
   });
 
   it("sends a member who opens the Users address to the first section", () => {
@@ -66,15 +79,15 @@ describe("legacy screen ids", () => {
     "fx-chart": "#/forex/chart",
     "fx-tools": "#/forex/tools/calculators",
     "fx-backtest": "#/forex/backtests/fx",
-    mt5: "#/settings/connections/mt5",
+    mt5: "#/forex/settings/connections/mt5",
     "mt5-markets": "#/forex/markets/symbols",
     "mt5-bots": "#/forex/automation/bots",
-    connections: "#/settings/connections/flattrade",
-    rates: "#/settings/charges",
-    ai: "#/settings/connections/ai",
-    alerts: "#/settings/alerts",
-    users: "#/settings/users",
-    account: "#/settings/account",
+    connections: "#/india/settings/connections/flattrade",
+    rates: "#/india/settings/charges",
+    ai: "#/forex/settings/connections/ai",
+    alerts: "#/forex/settings/alerts",
+    users: "#/forex/settings/users",
+    account: "#/forex/settings/account",
   };
 
   it("maps every old id to its new address", () => {
@@ -102,20 +115,21 @@ describe("legacy screen ids", () => {
 
 describe("addresses", () => {
   it("round-trips a place through its address", () => {
-    for (const hash of ["#/india/markets/watchlist", "#/forex/backtests/tlb", "#/settings/risk", "#/settings/connections/telegram"]) {
+    for (const hash of ["#/india/markets/watchlist", "#/forex/backtests/tlb", "#/india/settings/risk", "#/india/settings/connections/telegram", "#/forex/settings/connections/mt5"]) {
       expect(placeHash(parsePlaceHash(hash, "india", "owner")!)).toBe(hash);
     }
   });
 
-  it("keeps the remembered market for Settings and ignores unknown addresses", () => {
+  it("reads an old Settings address on the market in use, and ignores unknown addresses", () => {
     expect(parsePlaceHash("#/settings/alerts", "forex", "owner")?.market).toBe("forex");
+    expect(parsePlaceHash("#/settings/connections/telegram", "india", "owner")).toMatchObject({ market: "india", tab: "connections", sub: "telegram" });
     expect(parsePlaceHash("#/nowhere", "india", "owner")).toBeNull();
     expect(parsePlaceHash("", "india", "owner")).toBeNull();
   });
 
-  it("opens Flattrade connections after the broker login redirect", () => {
-    expect(placeHash(redirectPlace("?flattrade=ok", "forex")!)).toBe("#/settings/connections/flattrade");
-    expect(redirectPlace("", "india")).toBeNull();
+  it("opens India's Flattrade connections after the broker login redirect, from either market", () => {
+    expect(placeHash(redirectPlace("?flattrade=ok")!)).toBe("#/india/settings/connections/flattrade");
+    expect(redirectPlace("")).toBeNull();
   });
 });
 

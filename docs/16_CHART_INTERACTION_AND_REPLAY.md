@@ -131,3 +131,50 @@ Acceptance:
 - [ ] Heatmap and movers show the imported date for each universe; changes add up from close and previous close.
 - [ ] Volume profile follows scrolling and zooming; point of control and value area are correct on a worked example.
 - [ ] Lint, types, all tests and the build pass; checked in a browser at 1440 and 390 px.
+
+## 9. C-4: market depth (2026-12-25, D133)
+
+Goal: the order book of one instrument (five best bids and asks), as a trading terminal shows it, from the broker session the owner already has. No paid data.
+
+**Source.** Flattrade streams five levels per side on a depth subscription (`{"t":"d"}`; acknowledgement `dk`, updates `df`; docs/20 section 2.3). Its REST quote (`GetQuotes`) carries the same five levels and is the fallback.
+- The quote book keeps, per instrument: five bids and five asks (price, quantity, number of orders), total bid and ask quantity (`tbq`, `tsq`) and the last trade's size (`ltq`). A zero price means "no level" and is stored as none. A partial update changes only the fields it names.
+- At most `LIVE_MAX_DEPTH_SUBSCRIPTIONS` (5) books stream at once: the ones looked at last. An older book is stopped with `ud`; its quotes keep streaming.
+- When the stream has sent no levels within `FEED_STALE_SECONDS`, the route asks for one REST quote, at most once every 5 seconds per book.
+- An index has no order book and is refused. Market data only: nothing here can place an order (D75).
+
+**Route.** `GET /market/depth/{instrument_id}` returns the levels, the totals, the last price and a state: `live` (levels arrived within the stale limit), `stale` (a book that stopped updating: market closed or feed away) or `empty` (no book at all), with the reason in words (feed not started, not logged in).
+
+**Screen.** Markets > Depth and flow, left panel: a ladder (orders, quantity, bid | ask, quantity, orders) with a bar behind each quantity as wide as its share of the largest quantity shown, the total quantity waiting to buy and to sell with one balance bar, and the state. Refreshes every 1.5 seconds while the page is visible. An empty book shows its reason, never an empty table.
+
+Acceptance:
+- [ ] Five levels are read from a depth frame and from the REST quote; a partial update keeps the other levels (tested).
+- [ ] Only the books looked at last stream; an older one is stopped and its quotes keep streaming (tested).
+- [ ] The screen says why there is no book (feed off, not logged in, index) instead of an empty table.
+- [ ] Checked against the real feed in market hours (owner session; pending: the field names `bo1..5`, `so1..5`, `tbq`, `tsq`, `ltq` are from the broker's documentation and have not met a live frame yet).
+
+## 10. C-5: tick recorder and order flow (2026-12-25, D134)
+
+Goal: order flow (buy and sell volume, delta, footprint) as a trading terminal shows it. The broker gives no trade-by-trade history, so the app records what the feed sends, for the instruments the owner chooses, and builds order flow from that. No paid data.
+
+**Recorder.** Runs with the live feed (`LIVE_FEED_ENABLED` or the live runner), inside the cash session only (09:15 to 15:30 IST on a trading day).
+- The owner picks the instruments on Markets > Depth and flow (at most `TICK_MAX_RECORDINGS`, 10). An index cannot be recorded; an instrument needs a broker token. The recorder holds a quote subscription for each.
+- The feed sends updates, not every trade. Each time an instrument's day volume grows, the growth is one stored print: time (when the update arrived, UTC), last price, quantity (the growth), side, and the best bid and ask that stood before the update.
+- Side is an estimate: at or above the ask before it = buy; at or below the bid before it = sell; between them, a price above the last print = buy, below = sell, equal = the last print's side; `N` when nothing is known yet.
+- The first update after start, a volume that fell (a new day) and the first update after 60 seconds without any frame (feed away) only set the starting volume: no print is stored for volume whose time is unknown.
+- Prints are written every 2 seconds to `market_ticks` (migration 0027); the list of recorded instruments is `tick_recordings`. Stopping a recording keeps its prints. Prints never become chart bars (D63): candles keep their one source.
+- No function in `app/live` is named for an order (the safety test of D75 still holds); the recorder only reads quotes.
+
+**Order flow.** `GET /market/orderflow/{instrument_id}?date=&bucket=` reads one IST day of prints (the latest by default).
+- Bars of 1, 3, 5, 15, 30 or 60 minutes from 09:15 IST: open, high, low, close, buy and sell volume, delta (buy minus sell), the running delta of the day, total volume.
+- Footprint: per bar, buy and sell volume at each price row, and the row with the most volume (POC). Day profile: the same per price row over the whole day.
+- Price rows are the smallest step of 1, 2 or 5 (times ten) ticks that keeps the day's range within 40 rows.
+- Prints of unknown side count in volume and on neither side. The latest 60 prints are listed (the tape).
+
+**Screen.** Markets > Depth and flow, right panel: recording state with the owner's start and stop button, the day's totals, a chart (delta of each bar; the running delta below), the bars as a table (pick a bar), the footprint of the picked bar, the day profile, the tape, and one line saying that buy and sell are estimates and how. Below both panels: the recorded instruments with today's print count. Refreshes every 5 seconds.
+
+Acceptance:
+- [ ] A volume rise is stored as one print against the bid and ask before it; a gap, a new day and anything outside the session store nothing (tested).
+- [ ] Delta, running delta, footprint, profile and tape add up on a worked example (tested).
+- [ ] Only the owner starts or stops a recording; the cap and the index rule are enforced (tested).
+- [ ] Recorded on the real feed for one session and compared with the exchange's day volume (owner session; pending).
+- [ ] Lint, types, all tests and the build pass; checked in a browser at 1440 and 375 px.

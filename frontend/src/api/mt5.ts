@@ -641,8 +641,12 @@ export interface Mt5TlbEvent {
 export interface Mt5TlbOverlay {
   model: "trendline_breaker";
   symbol: string;
-  timeframe: Mt5Timeframe;
-  price: "bid";
+  /** An MT5 timeframe on the Forex chart, a chart timeframe on the Indian chart. */
+  timeframe: string;
+  /** "bid" on the MT5 chart; "last" (the stored bar prices) on the Indian chart. */
+  price: "bid" | "last";
+  /** The From time in use, or null when everything read is shown. */
+  from?: string | null;
   params: Mt5TlbParams;
   bars: number;
   first: string | null;
@@ -714,6 +718,8 @@ export type Mt5TlbQuery = {
   symbol: string;
   timeframe: Mt5Timeframe;
   to?: string;
+  /** Leaves out lines, markers and events before this time; the model still runs over every bar read. */
+  from?: string;
   bars?: number;
   swing_length: number;
   retest_bars: number;

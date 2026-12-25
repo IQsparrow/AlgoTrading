@@ -6,7 +6,7 @@ used as a fill price. A field absent from a partial update leaves the stored val
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
@@ -19,7 +19,25 @@ if TYPE_CHECKING:
 
 QUOTE_KINDS = frozenset({"tk", "tf", "dk", "df"})
 PRICE_FIELDS = {"lp": "ltp", "bp1": "bid", "sp1": "ask", "c": "prev_close"}
-QTY_FIELDS = {"bq1": "bid_qty", "sq1": "ask_qty", "v": "volume"}
+QTY_FIELDS = {
+    "bq1": "bid_qty",
+    "sq1": "ask_qty",
+    "v": "volume",
+    "ltq": "last_qty",
+    "tbq": "total_bid_qty",
+    "tsq": "total_ask_qty",
+}
+DEPTH_LEVELS = 5
+DEPTH_KINDS = frozenset({"dk", "df"})
+# Wire field prefix -> (side, attribute) for level n: "bp3" is the third best bid price.
+DEPTH_FIELDS = {
+    "bp": ("bids", "price"),
+    "bq": ("bids", "qty"),
+    "bo": ("bids", "orders"),
+    "sp": ("asks", "price"),
+    "sq": ("asks", "qty"),
+    "so": ("asks", "orders"),
+}
 
 
 def _number(value: Any) -> Decimal | None:
@@ -29,6 +47,19 @@ def _number(value: Any) -> Decimal | None:
         return Decimal(str(value))
     except InvalidOperation:
         return None
+
+
+@dataclass
+class DepthLevel:
+    """One row of the order book (C-4). A zero price or an absent field is None."""
+
+    price: Decimal | None = None
+    qty: Decimal | None = None
+    orders: Decimal | None = None
+
+
+def _levels() -> list[DepthLevel]:
+    return [DepthLevel() for _ in range(DEPTH_LEVELS)]
 
 
 @dataclass
@@ -46,6 +77,13 @@ class Quote:
     open_interest: Decimal | None = None
     prev_open_interest: Decimal | None = None  # Flattrade "poi": OI at the previous close
     exchange_ts: datetime | None = None
+    # C-4: the five best bids and asks, best first. Level 1 repeats bid/ask above.
+    bids: list[DepthLevel] = field(default_factory=_levels)
+    asks: list[DepthLevel] = field(default_factory=_levels)
+    total_bid_qty: Decimal | None = None  # Flattrade "tbq"
+    total_ask_qty: Decimal | None = None  # Flattrade "tsq"
+    last_qty: Decimal | None = None  # Flattrade "ltq": size of the last trade
+    depth_at: datetime | None = None  # when levels beyond the first last arrived
 
 
 class QuoteBook:
@@ -67,6 +105,20 @@ class QuoteBook:
         for field_name, attr in QTY_FIELDS.items():
             if field_name in data:
                 setattr(quote, attr, _number(data[field_name]))
+        deep = frame.kind in DEPTH_KINDS
+        for prefix, (side, attr) in DEPTH_FIELDS.items():
+            levels = getattr(quote, side)
+            for level in range(1, DEPTH_LEVELS + 1):
+                name = f"{prefix}{level}"
+                if name not in data:
+                    continue
+                value = _number(data[name])
+                if attr == "price" and (value is None or value <= 0):
+                    value = None
+                setattr(levels[level - 1], attr, value)
+                deep = deep or level > 1
+        if deep:
+            quote.depth_at = now
         if "oi" in data:
             quote.open_interest = _number(data["oi"])
         if "poi" in data:

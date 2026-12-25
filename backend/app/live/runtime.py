@@ -20,8 +20,9 @@ from app.core.config import Settings, get_settings
 from app.core.errors import ValidationError
 from app.core.time import now_utc
 from app.db import base as db_base
-from app.live.quotes import QuoteBook, rules_from_settings
+from app.live.quotes import Quote, QuoteBook, rules_from_settings
 from app.live.runner import LiveRunner
+from app.live.tick_recorder import get_tick_log, run_tick_log
 
 DEFAULT_BROKER = "flattrade"
 
@@ -98,6 +99,12 @@ def set_live(broker_id: str | None, credentials: BrokerCredentials | None) -> No
         _runtime.sessions.clear()
 
 
+def _on_quote(runner: LiveRunner, quote: Quote) -> None:
+    """Every stored quote goes to the runner, then to the tick recorder (C-5)."""
+    runner.on_quote_applied(quote)
+    get_tick_log().on_quote(quote)
+
+
 def _session() -> Session:
     session: Session = db_base.SessionLocal()
     return session
@@ -120,7 +127,7 @@ def get_runtime() -> LiveRuntime:
                 quotes=quotes,
                 clock=now_utc,
                 credentials=_live_credentials_now,
-                on_quote=lambda quote: runner_box[0].on_quote_applied(quote),
+                on_quote=lambda quote: _on_quote(runner_box[0], quote),
             )
         )
         runner = LiveRunner(
@@ -190,6 +197,7 @@ async def run_feed_supervisor(stop: asyncio.Event) -> None:
     """
     global feed_supervised
     feed_supervised = True
+    recorder = asyncio.create_task(run_tick_log(stop, _session))  # C-5: runs with the feed
     try:
         while not stop.is_set():
             runtime = get_runtime()
@@ -204,3 +212,6 @@ async def run_feed_supervisor(stop: asyncio.Event) -> None:
             await asyncio.gather(task, return_exceptions=True)
     finally:
         feed_supervised = False
+        if not stop.is_set():
+            recorder.cancel()  # the supervisor ended on its own: do not wait for `stop`
+        await asyncio.gather(recorder, return_exceptions=True)

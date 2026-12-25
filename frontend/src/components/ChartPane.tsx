@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest, errorMessage } from "../api/client";
 import { fetchIndicator } from "../api/indicators";
+import { fetchTlbOverlay } from "../api/signalModels";
 import { fetchSignals } from "../api/strategies";
 import type { CandleRow, ChartTimeframe, IndicatorResponse, Instrument, LiveResponse, StrategySignal } from "../api/types";
 import { atBarCap, BAR_CAP_NOTE, formatIst, istDateEndIso, istDateStartIso, isIntraday, mergeBars, timeframeSeconds, type Bar } from "../lib/candles";
@@ -10,6 +11,7 @@ import { formatAsOf, sourceLabel } from "../lib/market";
 import { buildOverlays, buildPane, OVERLAYS, PANES, type PaneDef } from "../lib/indicators";
 import { nextBarFromIso, replayIntervalMs, stepBackBars, type ReplaySpeed } from "../lib/replay";
 import { buildSignalMarkers } from "../lib/signals";
+import { INDIA_TLB_KEY, loadTlb, saveTlb, tlbLines, tlbMarkers, type TlbSettings } from "../lib/mt5Tlb";
 import { displayBars } from "../lib/chartPresentation";
 import { isStoredTimeframe } from "../lib/chartTimeframes";
 import type { ChartStyle } from "../lib/chartStyle";
@@ -19,6 +21,8 @@ import { Banner } from "./ui/Banner";
 import { EmptyState } from "./ui/EmptyState";
 import { Money } from "./ui/Money";
 import { ChartFocusArea, WorkspaceSlot } from "./chart/ChartWorkspace";
+import { useTlbOverlay } from "./chart/useTlbOverlay";
+import { Mt5TlbPanel } from "./mt5/Mt5TlbPanel";
 import { DataTable } from "./ui/DataTable";
 import { ChartPanel, type ChartView } from "./ChartPanel";
 import { DrawingToolbar } from "./DrawingToolbar";
@@ -90,6 +94,7 @@ export function ChartPane({
   const [overlayTf, setOverlayTf] = useState<ChartTimeframe | null>(null);
   const [stepping, setStepping] = useState(false);
   const [capped, setCapped] = useState(false);
+  const [tlb, setTlb] = useState<TlbSettings>(() => loadTlb(window.localStorage, INDIA_TLB_KEY));
 
   const anchorRef = useRef<number | null>(null);
   const modeRef = useRef<Mode>("latest");
@@ -343,7 +348,14 @@ export function ChartPane({
     };
   }, [instrumentId, timeframe, htf, enabledOverlays, paneId, cursorIso]);
 
-  const overlays = useMemo(() => buildOverlays(enabledOverlays, indicatorData, bars, timeframe), [enabledOverlays, indicatorData, bars, timeframe]);
+  // Trendline Breaker: the same server model as the Forex chart, read up to the last loaded bar (the replay cursor
+  // when replaying) and over every loaded bar. Chart only: it places no order and no paper trade.
+  useEffect(() => saveTlb(window.localStorage, INDIA_TLB_KEY, tlb), [tlb]);
+  const tlbState = useTlbOverlay(instrumentId ? `${instrumentId}|${timeframe}` : "", cursorIso ?? "", bars.length, tlb, (request) => fetchTlbOverlay(instrumentId ?? "", timeframe, request));
+  const overlays = useMemo(
+    () => [...buildOverlays(enabledOverlays, indicatorData, bars, timeframe), ...(tlb.lines ? tlbLines(tlbState.overlay, bars) : [])],
+    [enabledOverlays, indicatorData, bars, timeframe, tlb.lines, tlbState.overlay],
+  );
   const pane = useMemo(() => buildPane(paneId, paneId ? indicatorData[`pane:${paneId}`] : undefined, bars), [paneId, indicatorData, bars]);
   const panes = useMemo(() => (pane ? [pane] : []), [pane]);
 
@@ -385,7 +397,10 @@ export function ChartPane({
     return handleKey(action);
   }
 
-  const signalMarkers = useMemo(() => buildSignalMarkers(contextSignals, bars), [contextSignals, bars]);
+  const signalMarkers = useMemo(
+    () => [...buildSignalMarkers(contextSignals, bars), ...(tlb.markers ? tlbMarkers(tlbState.overlay, bars) : [])].sort((a, b) => a.time - b.time),
+    [contextSignals, bars, tlb.markers, tlbState.overlay],
+  );
 
   const intraday = isIntraday(timeframe);
   const first = bars[0];
@@ -505,6 +520,7 @@ export function ChartPane({
             <dt>Updated</dt><dd className="ui-number">{replay ? "Replay cursor" : live ? formatAsOf(live.asOf) : "--"}</dd>
           </dl>
         </section>
+        <Mt5TlbPanel settings={tlb} onChange={setTlb} overlay={tlbState.overlay} error={tlbState.error} prices="bar" />
         <section className="cw-info" aria-label="Strategy signals">
           <h3>Strategy signals</h3>
           <StrategyBar chartTimeframe={timeframe} onChange={setStrategyPick} />
