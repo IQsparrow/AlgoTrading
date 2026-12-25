@@ -8,24 +8,31 @@
 #   - no seed: scripts.seed creates owner@local with a known dev password, so it never runs here
 #   - only the static frontend is published, on loopback; put a TLS reverse proxy on the host in front
 #   - db, redis and backend are not published; they are reachable on the compose network only
+#   - every service comes back by itself after a reboot or a crash (restart: unless-stopped); the
+#     OrderFlow feed and its recording then resume, as the owner left them (docs/orderflow/DEPLOYMENT.md)
 services:
   db:
+    restart: unless-stopped
     ports: !reset []
 
   redis:
+    restart: unless-stopped
     ports: !reset []
 
   backend:
+    restart: unless-stopped
     ports: !reset []
     volumes: !override
       - parquetdata:/data/parquet
       - ../data/csv:/data/csv
       - ../data/fno:/data/fno
+      - ../data/orderflow:/data/orderflow  # the recordings; without this they die with the container
     command: >
       sh -c "alembic upgrade head &&
-             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+             exec uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
   frontend:
+    restart: unless-stopped
     build:
       context: ../frontend
       dockerfile: Dockerfile.prod

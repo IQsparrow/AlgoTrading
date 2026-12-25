@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -28,12 +29,23 @@ from app.api import (
     fx,
     health,
     home,
+    india_orderflow,
+    india_orderflow_ws,
     indicators,
     instruments,
     live,
     market,
     mt5,
     orderflow,
+    orderflow_analysis,
+    orderflow_feed,
+    orderflow_history,
+    orderflow_paper,
+    orderflow_profile,
+    orderflow_replay,
+    orderflow_strategy,
+    orderflow_walls,
+    orderflow_ws,
     paper,
     rates,
     signal_models,
@@ -48,6 +60,9 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.logging import configure_logging, set_correlation_id
 from app.core.production_guard import assert_production_ready, is_production
+from app.india_orderflow.service import get_service as get_india_flow_service
+from app.orderflow.replay import replays
+from app.orderflow.service import get_service as get_orderflow_service
 
 settings = get_settings()
 configure_logging(logging.DEBUG if settings.debug else logging.INFO)
@@ -104,13 +119,96 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         from app.live.login_reminder import run_login_reminder
 
         tasks.append(asyncio.create_task(run_login_reminder(stop, settings)))
+    if settings.orderflow_enabled:
+        await _resume_orderflow()
+        tasks.append(asyncio.create_task(_clean_orderflow(stop)))
+    if settings.indian_orderflow_enabled:
+        await _resume_india_orderflow()
     try:
         yield
     finally:
         stop.set()
+        # The OrderFlow feed and its recording, if the owner started them.
+        replays.close_all()
+        orderflow_service = get_orderflow_service()
+        orderflow_service.backtests.close()
+        await orderflow_service.stop("the server was stopped")
+        await orderflow_service.paper.flush()
+        await get_india_flow_service().stop()
         await asyncio.gather(*tasks, return_exceptions=True)
         for unlock in release:
             unlock()
+
+
+async def _resume_orderflow() -> None:
+    """Close recordings a stopped server left open, then start the OrderFlow feed again if the
+    owner left it running (OF-202). Public data only."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.db.base import SessionLocal
+    from app.orderflow import preference
+    from app.orderflow.alerts import Rules
+    from app.orderflow.recorder import Limits, recover
+    from app.orderflow.service import ADAPTERS
+    from app.orderflow.strategy_alert import watched
+
+    service = get_orderflow_service()
+    try:
+        with SessionLocal() as db:
+            wanted = preference.load(db)
+            service.recording = preference.load_recording(db)
+            service.alerts.rules = Rules.read(preference.load_alerts(db))
+            service.paper.resume(db)
+            version_id = preference.load_strategy(db)
+            if version_id is not None:
+                try:
+                    service.strategy.watch(watched(db, version_id))
+                except (LookupError, ValueError, AppError):
+                    logging.getLogger(__name__).warning("the watched strategy cannot be checked")
+        await asyncio.to_thread(recover, SessionLocal, Limits.of(settings).folder)
+    except SQLAlchemyError:
+        logging.getLogger(__name__).warning("OrderFlow not resumed; the database is not ready")
+        return
+    if wanted is not None and wanted[0] in ADAPTERS:
+        await service.start(*wanted)
+
+
+async def _resume_india_orderflow() -> None:
+    """Start the Indian order-flow feed again if the owner left it running."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.db.base import SessionLocal
+    from app.india_orderflow import preference
+    from app.india_orderflow.service import SOURCES
+
+    try:
+        with SessionLocal() as db:
+            wanted = preference.load(db)
+    except SQLAlchemyError:
+        logging.getLogger(__name__).warning("Indian order flow not resumed: no database yet")
+        return
+    if wanted is not None and wanted[0] in SOURCES:
+        await get_india_flow_service().start(*wanted)
+
+
+async def _clean_orderflow(stop: asyncio.Event) -> None:
+    """Delete OrderFlow recordings past their time: a minute after the start, then every hour."""
+    from app.core.time import now_utc
+    from app.db.base import SessionLocal
+    from app.orderflow.recorder import Keep, Limits, purge
+
+    wait = 60.0
+    while True:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), wait)
+        if stop.is_set():
+            return
+        try:
+            folder = Limits.of(settings).folder
+            await asyncio.to_thread(purge, SessionLocal, folder, Keep.of(settings), now_utc())
+        except Exception:  # tried again in an hour
+            logging.getLogger(__name__).exception("OrderFlow clean-up failed")
+        wait = 3600.0
 
 
 def _recover_bots() -> None:
@@ -207,7 +305,18 @@ app.include_router(signal_models.router, prefix="/api/v1")
 app.include_router(data.router, prefix="/api/v1")
 app.include_router(live.router, prefix="/api/v1")
 app.include_router(market.router, prefix="/api/v1")
+app.include_router(india_orderflow.router, prefix="/api/v1")
+app.include_router(india_orderflow_ws.router, prefix="/api/v1")
 app.include_router(orderflow.router, prefix="/api/v1")
+app.include_router(orderflow_analysis.router, prefix="/api/v1")
+app.include_router(orderflow_feed.router, prefix="/api/v1")
+app.include_router(orderflow_history.router, prefix="/api/v1")
+app.include_router(orderflow_paper.router, prefix="/api/v1")
+app.include_router(orderflow_replay.router, prefix="/api/v1")
+app.include_router(orderflow_profile.router, prefix="/api/v1")
+app.include_router(orderflow_walls.router, prefix="/api/v1")
+app.include_router(orderflow_strategy.router, prefix="/api/v1")
+app.include_router(orderflow_ws.router, prefix="/api/v1")
 app.include_router(mt5.router, prefix="/api/v1")
 app.include_router(strategies.router, prefix="/api/v1")
 app.include_router(strategy_import.router, prefix="/api/v1")

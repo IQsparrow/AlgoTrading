@@ -29,7 +29,6 @@ def descriptors() -> list[BrokerDescriptor]:
 
 
 def _load_builtin() -> None:
-    """Import the built-in integrations once. Each module registers itself."""
-    if _REGISTRY:
-        return
-    from app.brokers import flattrade  # noqa: F401
+    """Import the built-in integrations; each module registers itself, once. Always all of them:
+    one may have been imported alone before (the Indian order flow imports Upstox)."""
+    from app.brokers import flattrade, upstox  # noqa: F401

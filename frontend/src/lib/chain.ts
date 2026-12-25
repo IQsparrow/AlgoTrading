@@ -62,7 +62,7 @@ export function oiCell(value: string | null | undefined): string {
 
 /** SYNTHETIC for generated data, REAL for anything stored from a real source. */
 export function dataSourceLabel(source: string): "SYNTHETIC" | "REAL" {
-  return source.toLowerCase() === "synthetic" ? "SYNTHETIC" : "REAL";
+  return ["synthetic", "fx_synthetic"].includes(source.toLowerCase()) ? "SYNTHETIC" : "REAL";
 }
 
 export function ivSourceLabel(chain: Pick<OptionChain, "iv_source">): string {

@@ -13,6 +13,8 @@ Operands are either a reference string or a constant:
 
 from __future__ import annotations
 
+import json
+from collections.abc import Iterator
 from datetime import time
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -35,7 +37,8 @@ DSL_SCHEMA_VERSION_TIME_EXIT = "1.3"
 DSL_SCHEMA_VERSION_FX_SESSIONS = "1.4"
 DSL_SCHEMA_VERSION_PARTIAL_MULTILEG = "1.5"  # partial exits and multi-leg options (D111)
 DSL_SCHEMA_VERSION_SIGNAL_MODEL = "1.6"  # built-in signal models, MT5 bots only (D117)
-VERSIONS_FROM_15 = ("1.5", "1.6")
+DSL_SCHEMA_VERSION_ORDERFLOW = "1.7"  # order-flow conditions, OrderFlow only (D148)
+VERSIONS_FROM_15 = ("1.5", "1.6", "1.7")
 MAX_PARTIAL_STEPS = 3
 MIN_OPTION_LEGS = 2
 MAX_OPTION_LEGS = 4
@@ -166,7 +169,23 @@ class Group(StrictModel):
     conditions: list[Condition] = Field(min_length=1, max_length=MAX_CONDITIONS_PER_GROUP)
 
 
-Condition = Annotated[Compare | Crossover | Group, Field(discriminator="type")]
+class OrderFlow(StrictModel):
+    """v1.7: a figure of the order flow at the end of a bar, compared with a number, or a yes or no
+    one (without `op` and `value`). `app/strategies/orderflow.py` lists the metrics."""
+
+    type: Literal["orderflow"]
+    metric: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z_]{0,39}$")]
+    params: dict[str, Annotated[int, Field(strict=True)] | str] = Field(default_factory=dict)
+    op: CompareOp | None = None
+    value: DecimalValue | None = None
+
+    @property
+    def key(self) -> str:
+        """The same for two conditions that read the same figure."""
+        return f"{self.metric} {json.dumps(self.params, sort_keys=True)}"
+
+
+Condition = Annotated[Compare | Crossover | OrderFlow | Group, Field(discriminator="type")]
 Group.model_rebuild()
 
 
@@ -289,9 +308,10 @@ class StrategyDSL(StrictModel):
     """v1.0 is long-only. v1.1 adds shorts. v1.2 adds an option selector. v1.3 adds a time exit
     (and may use shorts and the option selector). v1.4 adds Forex market sessions (and may use
     everything before it). v1.5 adds partial exits and a list of option legs, for the Indian
-    backtest only (docs/28). Older documents stay valid."""
+    backtest only (docs/28). v1.6 adds built-in signal models. v1.7 adds order-flow conditions.
+    Older documents stay valid."""
 
-    dsl_schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"]
+    dsl_schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"]
     meta: Meta
     context: Context
     indicators: list[IndicatorSpec] = Field(default_factory=list, max_length=MAX_INDICATORS)
@@ -323,6 +343,7 @@ class StrategyDSL(StrictModel):
             "1.4",
             "1.5",
             "1.6",
+            "1.7",
         ):
             raise ValueError(
                 "option selector requires dsl_schema_version 1.2; stored 1.0 and 1.1 documents "
@@ -333,12 +354,14 @@ class StrategyDSL(StrictModel):
             "1.4",
             "1.5",
             "1.6",
+            "1.7",
         ):
             raise ValueError("exit_time requires dsl_schema_version 1.3")
         if self.context.market_sessions is not None and self.dsl_schema_version not in (
             "1.4",
             "1.5",
             "1.6",
+            "1.7",
         ):
             raise ValueError("market_sessions requires dsl_schema_version 1.4")
         if self.dsl_schema_version not in VERSIONS_FROM_15:
@@ -350,4 +373,17 @@ class StrategyDSL(StrictModel):
             DSL_SCHEMA_VERSION_SIGNAL_MODEL
         ):
             raise ValueError("signal_model requires dsl_schema_version 1.6")
+        groups = (self.entry, self.exit, self.short_entry, self.short_exit)
+        if self.dsl_schema_version != DSL_SCHEMA_VERSION_ORDERFLOW and any(
+            isinstance(cond, OrderFlow) for group in groups if group for cond in _leaves(group)
+        ):
+            raise ValueError("order-flow conditions require dsl_schema_version 1.7")
         return self
+
+
+def _leaves(group: Group) -> Iterator[Compare | Crossover | OrderFlow]:
+    for cond in group.conditions:
+        if isinstance(cond, Group):
+            yield from _leaves(cond)
+        else:
+            yield cond

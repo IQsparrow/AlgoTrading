@@ -344,6 +344,13 @@ function Recordings({ data, owner, busy, onOpen, onStop }: { data: TickRecording
         <Badge variant={data.feed_on && data.market_open ? "real" : "status"}>{!data.feed_on ? "Feed off" : data.market_open ? "Recording" : "Market closed"}</Badge>
       </header>
       {!data.feed_on && <p className="ui-field-hint">{data.feed_reason} Trades are stored only while the feed runs.</p>}
+      {data.recorder.not_streaming > 0 && (
+        <p className="ui-field-error" role="alert">
+          {data.recorder.not_streaming} recorded instrument{data.recorder.not_streaming === 1 ? "" : "s"} not streaming: every live quote subscription is in use. Close other screens.
+        </p>
+      )}
+      {data.recorder.last_error !== "" && <p className="ui-field-error" role="alert">The recorder could not save or read ({data.recorder.last_error}). It tries again every few seconds.</p>}
+      <p className="ui-field-hint">{data.keep_days > 0 ? `Recorded trades are kept for ${data.keep_days} days.` : "Recorded trades are kept until you delete them."}</p>
       {data.recordings.length === 0 ? <p className="ui-field-hint">Nothing is recorded yet.{owner ? " Choose an instrument above and press Record trades." : ""}</p> : (
         <div className="ui-table-box">
           <table className="ui-table">

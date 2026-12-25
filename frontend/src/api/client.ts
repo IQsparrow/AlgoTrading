@@ -87,6 +87,9 @@ async function currentToken(path: string, now = Date.now()): Promise<string | nu
   return getToken();
 }
 
+/** The token for a connection that is not a request (a WebSocket), renewed first when it is about to expire. */
+export const freshToken = (): Promise<string | null> => currentToken("");
+
 /** A new access token from the session cookie. Calls made at the same time share one renewal. */
 export function renewSession(): Promise<boolean> {
   if (renewing !== null) return renewing;

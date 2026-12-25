@@ -20,7 +20,7 @@ import {
 import type { ResultMatch } from "../lib/backtest";
 import { dataSourceLabel } from "../lib/chain";
 import { premiumBadge } from "../lib/sweep";
-import { featureSkips, positionsSummary } from "../lib/positions";
+import { featureSkips, positionsSummary, skipReasons } from "../lib/positions";
 import { PositionsTable } from "./PositionsTable";
 import { exitReasonLabel, formatPercent } from "../lib/format";
 import { instrumentsUrl } from "../lib/market";
@@ -201,15 +201,17 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
 
   const run = result?.run;
   const badges = run ? rateBadges(run.cost_model) : null;
-  const source = result?.instrument?.data_source;
+  // Where the run's bars came from. The instrument's own tag can say "real" over generated bars.
+  const barSource = run?.data_snapshot.bar_source;
+  const source = typeof barSource === "string" && barSource ? barSource : result?.instrument?.data_source;
   const intraday = run ? isIntraday(run.timeframe) : false;
   const symbol = result?.instrument?.symbol ?? "Instrument unavailable";
   const premium = premiumBadge(run?.premium_source ?? result?.report.premium_source);
-  // A real-premium run priced from stored contract candles; the assumed-IV note describes model runs only.
+  // The assumed-IV note is about modelled option premiums only, not futures runs on the same cost model.
   const positions = result?.report.positions ?? [];
   const multiLeg = result?.report.multi_leg;
   const skips = result ? featureSkips(result.report.skipped) : [];
-  const note = run && !premium?.real ? ivNote(run.cost_model.model_id) : null;
+  const note = run && premium && !premium.real ? ivNote(run.cost_model.model_id) : null;
 
   return (
     <div className="bt">
@@ -292,6 +294,14 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
               ]} />
             </section>
           </div>
+
+          {result.trades.length === 0 && result.report.skipped.length > 0 && (
+            <section className="bt-card-block" aria-label="Why there are no trades">
+              <h3>Why there are no trades</h3>
+              <ul>{skipReasons(result.report.skipped).map((k) => <li key={k.reason}>{k.reason} ({k.count} signals)</li>)}</ul>
+              <p className="ui-field-hint">For a size or lot reason, raise the initial capital, or set the strategy's quantity to a whole number of lots.</p>
+            </section>
+          )}
 
           {skips.length > 0 && (
             <section className="bt-card-block" aria-label="Skipped steps">

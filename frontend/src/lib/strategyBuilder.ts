@@ -1,5 +1,6 @@
-import type { RuleCondition, RuleGroup, RuleOperand, StrategyDsl, StrategyIndicator } from "../api/types";
-import { bumpVersion, cloneDsl, setIn, type Section } from "./strategyForm";
+import type { CompareCondition, OrderFlowCondition, RuleCondition, RuleGroup, RuleOperand, StrategyDsl, StrategyIndicator } from "../api/types";
+import { nodeAt } from "./ruleTree";
+import { bumpVersion, cloneDsl, setIn, type Path, type Section } from "./strategyForm";
 
 /**
  * Helpers behind the strategy form: indicators are added only when a rule needs one, rules are
@@ -88,6 +89,7 @@ export function indicatorUses(dsl: StrategyDsl, index: number): string[] {
     const group = dsl[section];
     if (!group) continue;
     walk(group.conditions, (c, i) => {
+      if (c.type === "orderflow") return;
       if (refersTo(c.left, ind.id) || refersTo(c.right, ind.id)) uses.push(`${SECTION_NAMES[section]} ${i + 1}`);
     });
   }
@@ -113,9 +115,10 @@ function renameOperand(operand: RuleOperand, from: string, to: string): RuleOper
 }
 
 function renameIn(conditions: RuleCondition[], from: string, to: string): RuleCondition[] {
-  return conditions.map((c) => (c.type === "group"
-    ? { ...c, conditions: renameIn(c.conditions, from, to) }
-    : { ...c, left: renameOperand(c.left, from, to), right: renameOperand(c.right, from, to) }));
+  return conditions.map((c) => {
+    if (c.type === "group") return { ...c, conditions: renameIn(c.conditions, from, to) };
+    return c.type === "orderflow" ? c : { ...c, left: renameOperand(c.left, from, to), right: renameOperand(c.right, from, to) };
+  });
 }
 
 /**
@@ -183,41 +186,55 @@ export const CONDITIONS = [
   { value: "cross_below", label: "crosses below" },
 ];
 
-export function conditionOf(c: Exclude<RuleCondition, RuleGroup>): string {
+export function conditionOf(c: Exclude<RuleCondition, RuleGroup | OrderFlowCondition>): string {
   return c.type === "crossover" ? `cross_${c.direction}` : c.op;
 }
 
 /** One list for compare and crossover: picking a cross turns the rule into a crossover and back. */
-export function setCondition(dsl: StrategyDsl, section: Section, index: number, value: string): StrategyDsl {
-  const current = dsl[section]?.conditions[index];
-  if (current === undefined || current.type === "group") return dsl;
+export function setCondition(dsl: StrategyDsl, path: Path, value: string): StrategyDsl {
+  const current = nodeAt(dsl, path);
+  if (current === null || current.type === "group" || current.type === "orderflow") return dsl;
   const replacement: RuleCondition = value.startsWith("cross_")
     ? { type: "crossover", left: current.left, right: current.right, direction: value === "cross_above" ? "above" : "below" }
-    : { type: "compare", left: current.left, op: value as ">" | ">=" | "<" | "<=" | "==", right: current.right };
-  return setIn(dsl, [section, "conditions", index], replacement);
+    : { type: "compare", left: current.left, op: value as CompareCondition["op"], right: current.right };
+  return setIn(dsl, path, replacement);
 }
 
-export function setOperand(dsl: StrategyDsl, section: Section, index: number, side: "left" | "right", operand: RuleOperand): StrategyDsl {
-  const current = dsl[section]?.conditions[index];
-  if (current === undefined || current.type === "group") return dsl;
-  return setIn(dsl, [section, "conditions", index, side], operand);
+export function setOperand(dsl: StrategyDsl, path: Path, side: "left" | "right", operand: RuleOperand): StrategyDsl {
+  const current = nodeAt(dsl, path);
+  if (current === null || current.type === "group" || current.type === "orderflow") return dsl;
+  return setIn(dsl, [...path, side], operand);
 }
 
 /** A new rule starts on the last indicator added (or the close) against a number to fill in. */
-export function addRuleRow(dsl: StrategyDsl, section: Section): StrategyDsl {
-  const group = dsl[section];
-  if (!group) return dsl;
+export function newRule(dsl: StrategyDsl): RuleCondition {
   const last = operandChoices(dsl).filter((c) => c.group === "Indicators").pop();
-  return setIn(dsl, [section, "conditions", group.conditions.length], {
-    type: "compare", left: last?.value ?? "close", op: ">", right: { const: "" },
-  });
+  return { type: "compare", left: last?.value ?? "close", op: ">", right: { const: "" } };
 }
 
-const MIRROR: Record<string, ">" | ">=" | "<" | "<=" | "=="> = { ">": "<", ">=": "<=", "<": ">", "<=": ">=", "==": "==" };
+const MIRROR: Record<CompareCondition["op"], CompareCondition["op"]> = { ">": "<", ">=": "<=", "<": ">", "<=": ">=", "==": "==" };
+
+/** Figures whose sign says which side: for a short, the same distance on the other side of zero. */
+const SIGNED = ["delta", "delta_percent", "delta_streak", "cvd_session", "cvd_change", "dom_imbalance", "vwap_distance", "poc_distance", "vah_distance", "val_distance"];
+const OPPOSITE: Record<string, string> = { BUY: "SELL", SELL: "BUY", BID: "ASK", ASK: "BID", UP: "DOWN", DOWN: "UP" };
+const OTHER_LEVEL: Record<string, string> = { vah_distance: "val_distance", val_distance: "vah_distance" };
+
+function negate(value: string): string {
+  if (Number(value) === 0 || value === "") return value;
+  return value.startsWith("-") ? value.slice(1) : `-${value.replace(/^\+/, "")}`;
+}
+
+function mirrorFlow(c: OrderFlowCondition): OrderFlowCondition {
+  const params = Object.fromEntries(Object.entries(c.params).map(([key, value]) => [key, OPPOSITE[value] ?? value]));
+  const next = { ...c, metric: OTHER_LEVEL[c.metric] ?? c.metric, params };
+  if (!SIGNED.includes(c.metric) || c.op == null) return next;
+  return { ...next, op: MIRROR[c.op], value: negate(c.value ?? "") };
+}
 
 function mirror(conditions: RuleCondition[]): RuleCondition[] {
   return conditions.map((c) => {
     if (c.type === "group") return { ...c, conditions: mirror(c.conditions) };
+    if (c.type === "orderflow") return mirrorFlow(c);
     if (c.type === "crossover") return { ...c, direction: c.direction === "above" ? "below" : "above" };
     return { ...c, op: MIRROR[c.op] };
   });
@@ -239,13 +256,13 @@ export function setShortRules(dsl: StrategyDsl, on: boolean): StrategyDsl {
   return next;
 }
 
-/** A new strategy: no indicators, one rule each to fill in, and a 1 % stop. */
-export function blankDsl(name = "New strategy"): StrategyDsl {
+/** A new strategy: no indicators, one rule each to fill in, and a 1 % stop. `allDay`: for markets that do not keep Indian hours. */
+export function blankDsl(name = "New strategy", allDay = false): StrategyDsl {
   const rule = (op: ">" | "<"): RuleCondition => ({ type: "compare", left: "close", op, right: { const: "" } });
   return {
     dsl_schema_version: "1.0",
     meta: { name },
-    context: { timeframe: "15m", session_filter: { start: "09:15", end: "15:15" } },
+    context: { timeframe: "15m", session_filter: allDay ? null : { start: "09:15", end: "15:15" } },
     indicators: [],
     entry: { type: "group", op: "AND", conditions: [rule(">")] },
     exit: { type: "group", op: "OR", conditions: [rule("<")] },

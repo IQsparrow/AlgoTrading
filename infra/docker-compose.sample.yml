@@ -1,0 +1,65 @@
+# A second copy of the app on sample data only, for trying backtests (F&O included):
+#
+#   make sample-up      then open http://127.0.0.1:5175
+#   make sample-down    stops it; its data is kept
+#
+# It has its own database and Redis, reads no .env (so it holds no broker keys) and never downloads
+# the contract files: once those are imported, sample futures and options are no longer used.
+# Every result in it is SYNTHETIC.
+name: algo-sample
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: algo
+      POSTGRES_PASSWORD: algo
+      POSTGRES_DB: algo
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U algo"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+
+  backend:
+    build: ../backend
+    environment:
+      FNO_MASTER_REFRESH_ENABLED: "false"
+      # Empty addresses also stop the "Refresh now" button from bringing in real contracts.
+      FNO_MASTER_URL_NFO_INDEX: ""
+      FNO_MASTER_URL_NFO_STOCK: ""
+      FNO_MASTER_URL_BFO_INDEX: ""
+      FNO_MASTER_URL_NSE_LIST: ""
+      FNO_MASTER_URL_BSE_LIST: ""
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - ../backend:/app:ro
+      - parquetdata:/data/parquet
+    command: >
+      sh -c "alembic upgrade head &&
+             python -m scripts.seed &&
+             exec uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile.prod
+    depends_on:
+      - backend
+    ports:
+      # 127.0.0.1, not localhost: browsers share cookies between ports of one host name, so this
+      # keeps the two copies' sign-ins apart.
+      - "127.0.0.1:5175:80"
+
+volumes:
+  pgdata:
+  parquetdata:

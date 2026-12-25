@@ -64,6 +64,7 @@ from app.signals import service as signal_service
 from app.strategies.checks_v15 import refuse_backtest_only, refuse_signal_model
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
+from app.strategies.orderflow import refuse_orderflow
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,7 @@ def validate_live_deployment(
     today = today or to_ist(now_utc()).date()
     refuse_backtest_only(dsl, "live paper trading")
     refuse_signal_model(dsl, "live paper trading")
+    refuse_orderflow(dsl, "live paper trading")
     if contract_mode != "specific":
         raise ValidationError("live deployments trade a specific contract; continuous is not built")
     if dsl.option is not None:
@@ -259,6 +261,7 @@ def step_live(
     dsl = StrategyDSL.model_validate(version.dsl_json)
     refuse_backtest_only(dsl, "live paper trading")
     refuse_signal_model(dsl, "live paper trading")
+    refuse_orderflow(dsl, "live paper trading")
     profile = _profile(db, account.id)
     day_loss = account_day_loss_halt(db, account, profile, now)
     chosen = halt or (LiveHalt(*day_loss) if day_loss else None)

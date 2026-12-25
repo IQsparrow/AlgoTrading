@@ -25,12 +25,14 @@ function memory(initial: Record<string, string> = {}) {
 }
 
 describe("menu", () => {
-  it("has the same nine pills in the same order for both markets, Home first", () => {
-    expect(MENU_ITEMS.map((m) => m.label)).toEqual(["Home", "Markets", "Chart", "Strategies", "Backtests", "Automation", "Activity", "Tools", "Settings"]);
+  it("has the same ten pills in the same order for both markets, Home first", () => {
+    expect(MENU_ITEMS.map((m) => m.label)).toEqual(["Home", "Markets", "Chart", "OrderFlow", "Strategies", "Backtests", "Automation", "Activity", "Tools", "Settings"]);
   });
 
   it.each<[MarketId, string, string[]]>([
     ["india", "markets", ["chain", "watchlist", "heatmap", "flow", "underlyings"]],
+    ["india", "orderflow", ["dom", "heatmap", "watch", "health"]],
+    ["forex", "orderflow", ["overview", "heatmap", "footprint", "dom", "delta", "profile", "walls", "strategy", "replay", "analyst", "paper", "health"]],
     ["india", "automation", ["deployments", "signals"]],
     ["india", "activity", ["journal", "summary"]],
     ["forex", "backtests", ["fx", "tlb"]],

@@ -155,3 +155,12 @@ export function istDateStartIso(date: string): string {
 export function istDateEndIso(date: string): string {
   return `${date}T23:59:59${IST_OFFSET}`;
 }
+
+/**
+ * Whether a chart following the newest bar has to move when new data arrives. Space opened to the right of
+ * that bar (a pan, or room made for a position drawing) is kept while the bar is still well inside the view.
+ */
+export function needsScrollToNewest(range: { from: number; to: number } | null, last: number): boolean {
+  if (!range) return true;
+  return range.to < last || last < range.from + (range.to - range.from) / 4;
+}

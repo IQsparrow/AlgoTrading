@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -15,13 +17,15 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import ValidationError
 from app.core.security import create_access_token
-from app.db.models import Instrument, MarketTick, User
+from app.db.models import Instrument, MarketTick, TickRecording, User
 from app.live import runtime as live_runtime
+from app.live import tick_recorder
 from app.live.depth import PULL_EVERY_SECONDS, DepthSubscriptions
 from app.live.errors import TokenMissing
 from app.live.feed import FlattradeFeed, Frame
+from app.live.quote_subscriptions import get_quote_subscription_manager
 from app.live.quotes import Quote, QuoteBook
-from app.live.tick_recorder import GAP_SECONDS, TickRecorder, classify
+from app.live.tick_recorder import GAP_SECONDS, TickRecorder, classify, purge_old_ticks
 from app.market.orderflow import order_flow, row_size
 
 # Monday 28 Dec 2026, 10:00 IST: inside the cash session.
@@ -212,6 +216,86 @@ def test_the_recorder_skips_a_feed_gap_and_anything_outside_the_session(db: Sess
     recorder.set_targets({})
     recorder.on_quote(_quote(evening, "1", "99999"))
     assert recorder.drain() == []
+
+
+def test_a_quiet_contract_keeps_its_trade_while_the_feed_stays_alive(db: Session):
+    inst = _future(db)
+    recorder = TickRecorder()
+    recorder.set_targets({KEY: inst.id})
+    recorder.on_quote(_quote(NOW, "100.05", "1000"))
+    # Other instruments keep streaming for two minutes; this one says nothing.
+    for seconds in range(10, 121, 10):
+        other = _quote(NOW + timedelta(seconds=seconds), "50", "1")
+        other.token = "99999"
+        recorder.on_quote(other)
+    recorder.on_quote(_quote(NOW + timedelta(seconds=121), "100.10", "1075"))
+    assert [r["qty"] for r in recorder.drain()] == [75]
+    assert recorder.gaps == 0
+
+
+def test_a_failed_write_keeps_the_prints_for_the_next_flush(db: Session):
+    inst = _future(db)
+    recorder = TickRecorder()
+    recorder.set_targets({KEY: inst.id})
+    recorder.on_quote(_quote(NOW, "100.05", "1000"))
+    recorder.on_quote(_quote(NOW + timedelta(seconds=1), "100.10", "1075"))
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("database away")
+
+    broken = SimpleNamespace(execute=fail, commit=fail, rollback=lambda: None)
+    with pytest.raises(RuntimeError):
+        recorder.flush(broken)
+    assert recorder.flush(db) == 1
+    assert db.scalar(select(func.sum(MarketTick.qty))) == 75
+
+
+def test_old_prints_are_deleted_by_ist_day_and_zero_keeps_everything(db: Session):
+    inst = _future(db)
+    midnight = datetime(2026, 11, 27, 18, 30, tzinfo=UTC)  # 28 Nov 00:00 IST, 30 days before NOW
+    for at in (midnight - timedelta(seconds=1), midnight, NOW):
+        db.add(MarketTick(instrument_id=inst.id, ts_utc=at, price=Decimal("1"), qty=1, side="B"))
+    db.commit()
+    assert purge_old_ticks(db, 0, NOW) == 0
+    assert purge_old_ticks(db, 30, NOW) == 1  # only the print of the day before the oldest kept day
+    assert db.scalar(select(func.count(MarketTick.id))) == 2
+
+
+def test_the_recorder_says_when_it_cannot_stream_and_cleans_up_once_a_day(db: Session, monkeypatch):
+    inst = _future(db)
+    db.add(TickRecording(instrument_id=inst.id))
+    db.add(
+        MarketTick(
+            instrument_id=inst.id,
+            ts_utc=datetime(2020, 1, 1, tzinfo=UTC),
+            price=Decimal("1"),
+            qty=1,
+            side="B",
+        )
+    )
+    db.commit()
+    feed = SimpleNamespace()
+    runtime = SimpleNamespace(
+        stack=SimpleNamespace(exchange_of=lambda _: "NFO"),
+        settings=SimpleNamespace(live_max_subscriptions=1, tick_keep_days=30),
+        feed=feed,
+    )
+    monkeypatch.setattr(live_runtime, "get_runtime", lambda: runtime)
+    get_quote_subscription_manager(1, feed).hold("a screen", [("NSE", "1")])  # the only slot
+    recorder = TickRecorder()
+    monkeypatch.setattr(tick_recorder, "_recorder", recorder)
+
+    async def once() -> None:
+        stop = asyncio.Event()
+        task = asyncio.create_task(tick_recorder.run_tick_log(stop, lambda: nullcontext(db)))
+        await asyncio.sleep(0.2)
+        stop.set()
+        await task
+
+    asyncio.run(once())
+    assert recorder.status()["not_streaming"] == 1
+    assert recorder.status()["last_error"] == ""
+    assert db.scalar(select(func.count(MarketTick.id))) == 0
 
 
 # --- C-5: order flow from the ticks

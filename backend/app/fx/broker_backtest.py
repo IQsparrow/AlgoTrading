@@ -40,6 +40,7 @@ from app.mt5 import MT5_EXCHANGE, MT5_SOURCE
 from app.mt5.history import TIMEFRAMES
 from app.strategies.checks_v15 import refuse_backtest_only, refuse_signal_model
 from app.strategies.dsl import StrategyDSL
+from app.strategies.orderflow import refuse_orderflow
 
 BROKER_BADGE = "MT5-BROKER-DATA"
 # A conversion bar older than this (a weekend plus a day) is too stale to use: the run is refused.
@@ -250,6 +251,7 @@ def prepare_broker_backtest(
 ) -> PreparedRun:
     refuse_backtest_only(dsl, "the Forex simulator")
     refuse_signal_model(dsl, "the Forex simulator")
+    refuse_orderflow(dsl, "the Forex simulator")
     row, symbol = series_of(db, user, instrument)
     account = row.account_json or {}
     deposit = str(account.get("currency") or "").upper()

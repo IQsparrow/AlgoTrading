@@ -4,16 +4,17 @@ refusals, ownership."""
 from __future__ import annotations
 
 import copy
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.backtest.service import BacktestParams, run_backtest
 from app.core.security import create_access_token
 from app.data.sample import synthetic_bars, write_csv
-from app.db.models import Candle, Instrument, User
+from app.db.models import BacktestRun, Candle, IngestionJob, Instrument, User
 
 API = "/api/v1"
 STRATEGIES = f"{API}/strategies"
@@ -249,3 +250,66 @@ def test_range_must_be_forward(client, auth_headers, instrument, csv_dir):
 
 def test_backtests_require_auth(client: TestClient):
     assert client.get(BACKTESTS).status_code == 401
+
+
+def test_a_run_on_generated_bars_says_so_whatever_the_instrument_is_tagged(
+    client: TestClient, auth_headers, instrument, csv_dir, db: Session
+):
+    first = _run(client, auth_headers, instrument, csv_dir)
+    assert first["data_snapshot"]["bar_source"] == "csv"
+
+    # Sample bars in the series, then the contract files tag the instrument as real.
+    db.add(
+        IngestionJob(
+            instrument_id=instrument.id,
+            source="synthetic",
+            timeframe="15m",
+            from_ts=datetime(2025, 11, 24, tzinfo=UTC),
+            to_ts=datetime(2025, 12, 8, tzinfo=UTC),
+            status="SUCCEEDED",
+            rows_ingested=1,
+        )
+    )
+    db.get(Instrument, instrument.id).data_source = "scrip_master"
+    db.commit()
+    again = client.post(
+        BACKTESTS, json=_body(first["strategy_version_id"], instrument), headers=auth_headers
+    ).json()
+    assert again["data_snapshot"]["bar_source"] == "synthetic"
+    # The label is not part of the hashed report: the same bars give the same result.
+    assert again["result_sha256"] == first["result_sha256"]
+
+    # A run stored before the label existed is labelled from the series when it is read.
+    stored = db.get(BacktestRun, again["id"])
+    stored.data_snapshot_json = {
+        k: v for k, v in stored.data_snapshot_json.items() if k != "bar_source"
+    }
+    db.commit()
+    read = client.get(f"{BACKTESTS}/{again['id']}", headers=auth_headers).json()
+    assert read["data_snapshot"]["bar_source"] == "synthetic"
+
+
+def test_the_fingerprint_does_not_depend_on_how_the_tick_size_was_read(
+    client: TestClient, auth_headers, instrument, csv_dir, db: Session
+):
+    first = _run(client, auth_headers, instrument, csv_dir)
+    stored = db.get(BacktestRun, first["id"])
+    user = db.get(User, stored.user_id)
+    # A contract row refreshed in the same request holds 0.05; a loaded one holds 0.050000.
+    db.get(Instrument, instrument.id).tick_size = Decimal("0.05")
+
+    again = run_backtest(
+        db,
+        user,
+        BacktestParams(
+            strategy_version_id=first["strategy_version_id"],
+            instrument_id=instrument.id,
+            from_ts=datetime.fromisoformat(FROM),
+            to_ts=datetime.fromisoformat(TO),
+            initial_capital=Decimal("100000"),
+            slippage_bps=Decimal("5"),
+            cost_model_id="in_equity_intraday_v1",
+        ),
+    )
+
+    assert again.result_sha256 == first["result_sha256"]

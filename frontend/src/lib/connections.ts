@@ -177,6 +177,11 @@ export function configRows(
     .map(([name, value]) => ({ label: labels.get(name) ?? name, value }));
 }
 
+/** Only a broker with live quotes can be the live one. Upstox gives order-flow data only; the server refuses it too. */
+export function canBeLive(connection: BrokerConnection, broker: BrokerInfo | undefined): boolean {
+  return connection.is_live || broker === undefined || broker.capabilities.includes("live_quotes");
+}
+
 /** Connect (the broker login redirect) is offered only on the live connection that needs it. */
 export function canConnect(connection: BrokerConnection, broker: BrokerInfo | undefined): boolean {
   return connection.is_live && broker?.auth === "redirect";

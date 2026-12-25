@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CandleRow } from "../api/types";
 import {
+  needsScrollToNewest,
   atBarCap,
   type Bar,
   formatAxisTime,
@@ -125,5 +126,14 @@ describe("mergeBars on long series", () => {
     expect(atBarCap(merged, 10)).toBe(true);
     expect(atBarCap(run(0, 9), 10)).toBe(false);
     expect(MAX_SERIES_BARS).toBe(50_000);
+  });
+});
+
+describe("needsScrollToNewest", () => {
+  it("keeps the room to the right of the newest bar, and moves when that bar has left the view", () => {
+    expect(needsScrollToNewest({ from: 20, to: 120 }, 99)).toBe(false); // newest visible, room beside it
+    expect(needsScrollToNewest({ from: 0, to: 98.5 }, 99)).toBe(true); // a new bar past the right edge
+    expect(needsScrollToNewest({ from: 90, to: 190 }, 99)).toBe(true); // mostly empty space: back to the bars
+    expect(needsScrollToNewest(null, 99)).toBe(true);
   });
 });

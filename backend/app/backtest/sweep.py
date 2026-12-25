@@ -32,6 +32,7 @@ from app.backtest.service import (
 from app.core.errors import ValidationError
 from app.core.money import money
 from app.core.time import IST, as_utc, now_utc, to_ist
+from app.data.broker_history import SYNTHETIC_SOURCES
 from app.db.models import BacktestSweep, User
 from app.strategies.validator import validate_dsl
 
@@ -478,7 +479,15 @@ def run_sweep(db: Session, user: User, params: SweepParams) -> BacktestSweep:
         "instrument_id": instrument.id,
         "symbol": instrument.symbol,
         "timeframe": in_sample.timeframe,
-        "instrument_data_source": instrument.data_source,
+        # Where the bars of both halves came from; "synthetic" if either was generated.
+        "instrument_data_source": next(
+            (
+                s
+                for s in (in_sample.bar_source, out_of_sample.bar_source)
+                if s in SYNTHETIC_SOURCES
+            ),
+            in_sample.bar_source,
+        ),
         "premium_source": in_sample.premium_source,
         "config": {
             "from_ts": as_utc(base.from_ts),

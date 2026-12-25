@@ -290,6 +290,20 @@ def series_sources(db: Session, instrument_id: str, timeframe: str) -> set[str]:
     )
 
 
+def bar_source(db: Session, instrument_ids: Iterable[str], timeframe: str, fallback: str) -> str:
+    """Where the stored bars of these series came from, for labelling a result. A generated source
+    ("synthetic", "fx_synthetic") wins over any other, whatever the instrument is tagged: a sample
+    series keeps its bars after the contract files tag the instrument as real. `fallback` when no
+    load recorded a source."""
+    sources: set[str] = set()
+    for instrument_id in instrument_ids:
+        sources |= series_sources(db, instrument_id, timeframe)
+    generated = sources & SYNTHETIC_SOURCES
+    if generated:
+        return sorted(generated)[0]
+    return sorted(sources)[0] if sources else fallback
+
+
 def _covered(db: Session, instrument_id: str, timeframe: str) -> list[tuple[datetime, datetime]]:
     """Spans of this series the broker has already answered for, merged."""
     rows = db.execute(

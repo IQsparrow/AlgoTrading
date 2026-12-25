@@ -11,24 +11,39 @@ import asyncio
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import insert, select
+from sqlalchemy import CursorResult, delete, insert, select
 from sqlalchemy.orm import Session
 
 from app.core import sessions
+from app.core.time import IST, now_utc
 from app.db.models import Instrument, MarketTick, TickRecording
 from app.live.quotes import Quote
 
 FLUSH_SECONDS = 2.0
 TARGET_REFRESH_SECONDS = 10.0
-GAP_SECONDS = 60  # no update at all for this long: the next volume jump has no usable time
+GAP_SECONDS = 60  # nothing at all from the feed for this long: later volume has no usable time
+MAX_WAITING = 100_000  # prints kept while the database is away; the oldest go first
 HOLDER = "tick-recorder"
 BUY, SELL, UNKNOWN = "B", "S", "N"
 
 Key = tuple[str, str]  # (broker exchange code, broker instrument token)
+
+
+def purge_old_ticks(db: Session, keep_days: int, now: datetime) -> int:
+    """Delete prints from before the IST day that is `keep_days` days ago. 0 keeps everything."""
+    if keep_days <= 0:
+        return 0
+    oldest_kept = now.astimezone(IST).date() - timedelta(days=keep_days)
+    before = IST.localize(datetime.combine(oldest_kept, time(0, 0))).astimezone(UTC)
+    removed = cast(
+        CursorResult[Any], db.execute(delete(MarketTick).where(MarketTick.ts_utc < before))
+    )
+    db.commit()
+    return int(removed.rowcount)
 
 
 def classify(
@@ -59,7 +74,6 @@ class _Last:
     bid: Decimal | None
     ask: Decimal | None
     side: str
-    seen_at: datetime
 
 
 class TickRecorder:
@@ -69,8 +83,10 @@ class TickRecorder:
         self._targets: dict[Key, str] = {}  # feed key -> instrument id
         self._last: dict[Key, _Last] = {}
         self._buffer: list[dict[str, Any]] = []
+        self._feed_seen_at: datetime | None = None
         self.recorded = 0
         self.gaps = 0
+        self.not_streaming = 0  # recorded instruments the full subscription list left out
         self.last_tick_at: datetime | None = None
         self.last_error = ""
 
@@ -87,20 +103,22 @@ class TickRecorder:
     def on_quote(self, quote: Quote) -> None:
         """Called after every stored quote. Cheap for instruments that are not recorded."""
         key = (quote.exchange, quote.token)
-        instrument_id = self._targets.get(key)
-        if instrument_id is None:
-            return
         now = quote.received_at
         with self._lock:
+            # The feed as a whole, not one instrument: a quiet contract has missed nothing.
+            seen, self._feed_seen_at = self._feed_seen_at, now
+            if seen is not None and (now - seen).total_seconds() > GAP_SECONDS and self._last:
+                self.gaps += 1  # the feed was away: every instrument starts again
+                self._last.clear()
+            instrument_id = self._targets.get(key)
+            if instrument_id is None:
+                return
             last = self._last.get(key)
-            fresh = _Last(quote.volume, quote.ltp, quote.bid, quote.ask, UNKNOWN, now)
+            fresh = _Last(quote.volume, quote.ltp, quote.bid, quote.ask, UNKNOWN)
             if last is not None:
                 fresh.side = last.side
             self._last[key] = fresh
             if last is None or last.volume is None or quote.volume is None or quote.ltp is None:
-                return
-            if (now - last.seen_at).total_seconds() > GAP_SECONDS:
-                self.gaps += 1  # the feed was away: start again from this volume
                 return
             grown = quote.volume - last.volume
             if grown <= 0 or not self._is_open(now):
@@ -128,8 +146,14 @@ class TickRecorder:
     def flush(self, db: Session) -> int:
         rows = self.drain()
         if rows:
-            db.execute(insert(MarketTick), rows)
-            db.commit()
+            try:
+                db.execute(insert(MarketTick), rows)
+                db.commit()
+            except Exception:
+                db.rollback()
+                with self._lock:  # keep them, in order, for the next flush
+                    self._buffer = (rows + self._buffer)[-MAX_WAITING:]
+                raise
         return len(rows)
 
     def status(self) -> dict[str, Any]:
@@ -138,6 +162,7 @@ class TickRecorder:
                 "instruments": len(self._targets),
                 "recorded": self.recorded,
                 "gaps": self.gaps,
+                "not_streaming": self.not_streaming,
                 "last_tick_at": None
                 if self.last_tick_at is None
                 else self.last_tick_at.isoformat(),
@@ -170,8 +195,10 @@ async def run_tick_log(stop: asyncio.Event, session_factory: Callable[[], Sessio
     from app.live.runtime import get_runtime
 
     recorder = get_tick_log()
+    purged_on: date | None = None
 
     def step(refresh: bool) -> None:
+        nonlocal purged_on
         with session_factory() as db:
             if refresh:
                 runtime = get_runtime()
@@ -181,7 +208,12 @@ async def run_tick_log(stop: asyncio.Event, session_factory: Callable[[], Sessio
                 manager = get_quote_subscription_manager(
                     runtime.settings.live_max_subscriptions, runtime.feed
                 )
-                manager.hold(HOLDER, sorted(targets))
+                _, refused = manager.hold(HOLDER, sorted(targets))
+                recorder.not_streaming = len(refused)
+                today = now_utc().astimezone(IST).date()
+                if today != purged_on:
+                    purge_old_ticks(db, runtime.settings.tick_keep_days, now_utc())
+                    purged_on = today
             recorder.flush(db)
 
     since_refresh = TARGET_REFRESH_SECONDS

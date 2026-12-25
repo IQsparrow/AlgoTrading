@@ -96,6 +96,26 @@ describe("Backtests screen", () => {
     expect(within(screen.getByRole("region", { name: "Trade list" })).getAllByRole("row")).toHaveLength(5);
   });
 
+  it("labels the run by where its bars came from, not by the instrument's tag", async () => {
+    vi.mocked(bt.createBacktest).mockResolvedValue(run({ data_snapshot: { bar_source: "flattrade" } }));
+    render(<BacktestsScreen />);
+    await runIt();
+    const labels = await screen.findByLabelText("Result labels");
+    expect(within(labels).getByText("REAL")).toBeTruthy(); // the instrument in this test is tagged synthetic
+    expect(within(labels).queryByText("SYNTHETIC")).toBeNull();
+  });
+
+  it("says why a run made no trades", async () => {
+    const skipped = [1, 2].map((n) => ({ ts: `2025-11-24T0${n}:00:00Z`, reason: "size below one lot or insufficient cash" }));
+    const made = await vi.mocked(bt.getBacktestReport)("r1");
+    vi.mocked(bt.getBacktestReport).mockResolvedValue({ ...made, skipped });
+    vi.mocked(bt.getBacktestTrades).mockResolvedValue([]);
+    render(<BacktestsScreen />);
+    await runIt();
+    const why = await screen.findByRole("region", { name: "Why there are no trades" });
+    expect(within(why).getByText("size below one lot or insufficient cash (2 signals)")).toBeTruthy();
+  });
+
   it("says Built-in rates and RATES REVIEWED when the run has no owner rate set", async () => {
     vi.mocked(bt.createBacktest).mockResolvedValue(run({ cost_model: { model_id: "in_fno_v1", rates_status: "REVIEWED" } }));
     render(<BacktestsScreen />);
@@ -110,6 +130,8 @@ describe("Backtests screen", () => {
     await runIt();
     const labels = await screen.findByLabelText("Result labels");
     expect(within(labels).queryByText(/PREMIUMS/)).toBeNull();
+    // A futures run is on the F&O cost model too, but no option premium was modelled.
+    expect(screen.queryByText(/assumed implied volatility/)).toBeNull();
   });
 
   it("labels a model-premium option run and says model prices are not exchange prices", async () => {

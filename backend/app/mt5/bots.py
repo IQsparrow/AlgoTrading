@@ -39,6 +39,8 @@ from app.mt5 import clean, history, risk, service, symbols
 from app.mt5 import orders as order_flow
 from app.strategies.checks_v15 import refuse_backtest_only
 from app.strategies.dsl import StrategyDSL
+from app.strategies.engine import lookback
+from app.strategies.orderflow import refuse_orderflow
 
 MODES = ("approval", "auto")
 SIZINGS = ("fixed_lots", "risk_percent")
@@ -153,6 +155,7 @@ def load_strategy(
         raise NotFoundError("strategy version not found", details={"id": version_id})
     dsl = StrategyDSL.model_validate(version.dsl_json)
     refuse_backtest_only(dsl, "an MT5 bot")
+    refuse_orderflow(dsl, "an MT5 bot")
     if dsl.option is not None:
         raise ValidationError("an option selector is for Indian options; an MT5 bot cannot use it")
     if dsl.signal_model is not None:  # the model decides entries, stops and targets (section 14)
@@ -175,23 +178,6 @@ def check_model_account(dsl: StrategyDSL, row: Mt5Connection) -> None:
             f"this is a {mode} account, which holds one position per symbol: the model's "
             'direction "both" is refused here; use "long" or "short"'
         )
-
-
-def lookback(dsl: StrategyDSL) -> int:
-    """Bars an indicator needs before its value can be trusted: the period for a plain average,
-    three times the period for a smoothed one."""
-    from app.indicators.registry import normalize_params
-
-    needs = [2]
-    for ind in dsl.indicators:
-        p = normalize_params(ind.type, ind.params)
-        if ind.type == "SMA":
-            needs.append(p["period"])
-        elif ind.type == "MACD":
-            needs.append(3 * p["slow"] + p["signal"])
-        elif ind.type in ("EMA", "RSI", "ATR"):
-            needs.append(3 * p["period"])
-    return max(needs)
 
 
 def bars_needed(dsl: StrategyDSL) -> int:
@@ -387,6 +373,7 @@ def _start_locked(
     assert version is not None
     dsl = StrategyDSL.model_validate(version.dsl_json)
     refuse_backtest_only(dsl, "an MT5 bot")
+    refuse_orderflow(dsl, "an MT5 bot")
     check_model_account(dsl, row)
     sym = db.scalar(
         select(Mt5Symbol).where(Mt5Symbol.connection_id == row.id, Mt5Symbol.name == dep.symbol)

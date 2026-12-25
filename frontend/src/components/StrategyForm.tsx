@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { FlowMetric } from "../api/orderflowStrategy";
 import type { StrategyDsl, ValidationIssue } from "../api/types";
 import { TIMEFRAMES } from "../api/types";
 import {
@@ -8,11 +9,9 @@ import {
   issuesFor,
   pathOf,
   removeOptionSelector,
-  removeRule,
-  rulesView,
-  operandText,
   MARKET_SESSIONS,
   marketSessionsOf,
+  setEntryTime,
   setExitTime,
   setIn,
   setMarketSessions,
@@ -25,9 +24,11 @@ import {
   removeLeg, removePartialStep, setLeg, setLegs, setMoveStopToEntry, setPartialEnabled, setPartialStep, usesVersion15,
 } from "../lib/legs";
 import {
-  CONDITIONS, INDICATOR_KINDS, addIndicator, addRuleRow, canAddIndicator, hasShortRules as shortRulesOn, indicatorLabel, indicatorUses,
-  kindOf, operandChoices, removeIndicator, setCondition, setIndicatorParam, setOperand, setShortRules, type OperandChoice,
+  INDICATOR_KINDS, addIndicator, canAddIndicator, hasShortRules as shortRulesOn, indicatorLabel, indicatorUses,
+  kindOf, removeIndicator, setIndicatorParam, setShortRules,
 } from "../lib/strategyBuilder";
+import { usesOrderFlow } from "../lib/orderflowRules";
+import { RuleGroupEditor } from "./RuleGroupEditor";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { FormField } from "./ui/FormField";
@@ -37,6 +38,9 @@ interface Props {
   dsl: StrategyDsl;
   issues: ValidationIssue[];
   onChange: (next: StrategyDsl) => void;
+  /** The figures an order-flow rule may use, null while they are not known. */
+  metrics?: FlowMetric[] | null;
+  offerFlow?: boolean;
 }
 
 const SECTION_TITLES: Record<Section, string> = {
@@ -45,8 +49,6 @@ const SECTION_TITLES: Record<Section, string> = {
   short_entry: "Short entry rules",
   short_exit: "Short exit rules",
 };
-
-const NUMBER = "__number__";
 
 const SIZING = [
   { value: "fixed_qty", label: "Fixed quantity" },
@@ -59,30 +61,6 @@ const SIZING_HINT: Record<string, string> = {
   risk_per_trade: "Rupees you accept to lose if the stop is hit; quantity follows from the stop.",
 };
 const LEVELS = [{ value: "percent", label: "Percent" }, { value: "points", label: "Points" }, { value: "atr", label: "ATR multiple" }];
-
-/** A rule side: a price or an indicator from the list, or a number typed in. */
-function OperandPicker({ id, label, value, choices, allowNumber, error, onChange }: {
-  id?: string; label: string; value: string | { const: string }; choices: OperandChoice[]; allowNumber: boolean; error?: string;
-  onChange: (next: string | { const: string }) => void;
-}) {
-  const isNumber = typeof value !== "string";
-  const known = typeof value === "string" && choices.some((c) => c.value === value);
-  const options = [
-    ...choices.map((c) => ({ value: c.value, label: c.group === "Price" ? c.label : `${c.label}` })),
-    ...(typeof value === "string" && !known ? [{ value, label: value === "" ? "Choose..." : `${value} (not defined)` }] : []),
-    ...(allowNumber || isNumber ? [{ value: NUMBER, label: "A number..." }] : []),
-  ];
-  return (
-    <div className="studio-operand">
-      <SelectField id={isNumber ? undefined : id} label={label} value={isNumber ? NUMBER : value} options={options} error={isNumber ? undefined : error}
-        onValueChange={(v) => onChange(v === NUMBER ? { const: isNumber ? value.const : "" } : v)} />
-      {isNumber && (
-        <FormField id={id} label={`${label} number`} value={value.const} inputMode="decimal" error={error}
-          placeholder="e.g. 50" onValueChange={(v) => onChange({ const: v.trim() })} />
-      )}
-    </div>
-  );
-}
 
 function text(value: unknown): string {
   return value === undefined || value === null ? "" : String(value);
@@ -116,7 +94,7 @@ function PeriodField({ id, label, value, error, onCommit }: {
 }
 
 /** The strategy as a form. Every edit rewrites the DSL; the JSON editor shows the same document. */
-export function StrategyForm({ dsl, issues, onChange }: Props) {
+export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow = false }: Props) {
   const err = (path: string) => issuesFor(issues, path).join(" ") || undefined;
   const id = (path: string) => fieldId(path);
   // A block's own message, not those of the fields inside it, which show at their fields.
@@ -130,54 +108,11 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
   const hasShortRules = dsl.short_entry != null || dsl.short_exit != null;
   const levelMethods = legs ? [{ value: "percent", label: "percent of net premium" }, { value: "points", label: "points of net premium" }] : null;
 
-  const choices = operandChoices(dsl);
-  const rules = (section: Section) => {
-    const view = rulesView(dsl, section);
-    const group = dsl[section];
-    if (view === null || !group) {
-      return null;
-    }
-    return (
-      <section className="studio-section" key={section} aria-label={SECTION_TITLES[section]}>
-        <div className="studio-section-head">
-          <h3>{SECTION_TITLES[section]}</h3>
-          <SelectField
-            id={id(pathOf(section, "op"))}
-            label="Match"
-            value={view.op}
-            options={[{ value: "AND", label: "All of these" }, { value: "OR", label: "Any of these" }]}
-            onValueChange={(v) => onChange(setIn(dsl, [section, "op"], v))}
-            error={err(pathOf(section, "op"))}
-          />
-        </div>
-        {view.rows.map((row) => {
-          const base = pathOf(section, "conditions", row.index);
-          const condition = group.conditions[row.index];
-          if (condition.type === "group") return null;
-          const opPath = `${base}.${condition.type === "compare" ? "op" : "direction"}`;
-          return (
-            <div className="studio-rule" key={row.index} role="group" aria-label={`${SECTION_TITLES[section]} rule ${row.index + 1}`}>
-              <OperandPicker id={id(`${base}.left`)} label="When" value={condition.left} choices={choices} allowNumber={false}
-                error={err(`${base}.left`)} onChange={(v) => onChange(setOperand(dsl, section, row.index, "left", v))} />
-              <SelectField id={id(opPath)} label="Condition" value={row.type === "crossover" ? `cross_${row.op}` : row.op}
-                options={CONDITIONS} error={err(opPath)}
-                onValueChange={(v) => onChange(setCondition(dsl, section, row.index, v))} />
-              <OperandPicker id={id(`${base}.right`)} label="Compared to" value={condition.right} choices={choices} allowNumber
-                error={err(`${base}.right`) ?? (typeof condition.right !== "string" && operandText(condition.right) === "" ? "Type a number." : undefined)}
-                onChange={(v) => onChange(setOperand(dsl, section, row.index, "right", v))} />
-              <Button variant="ghost" aria-label={`Remove ${SECTION_TITLES[section]} rule ${row.index + 1}`}
-                disabled={view.rows.length + view.groups <= 1} onClick={() => onChange(removeRule(dsl, section, row.index))}>
-                Remove
-              </Button>
-            </div>
-          );
-        })}
-        {own(pathOf(section, "conditions", 0)) && <p className="ui-field-error" role="alert">{own(pathOf(section, "conditions", 0))}</p>}
-        {view.groups > 0 && <p className="ui-field-hint">{view.groups} nested group(s): edit them in the JSON tab.</p>}
-        <div className="studio-leg-actions"><Button onClick={() => onChange(addRuleRow(dsl, section))}>Add rule</Button></div>
-      </section>
-    );
-  };
+  const rules = (section: Section) => dsl[section] != null && (
+    <section className="studio-section" key={section} aria-label={SECTION_TITLES[section]}>
+      <RuleGroupEditor dsl={dsl} path={[section]} title={SECTION_TITLES[section]} issues={issues} metrics={metrics} offerFlow={offerFlow} onChange={onChange} />
+    </section>
+  );
 
   return (
     <div className="studio-form">
@@ -189,12 +124,12 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
           options={TIMEFRAMES.map((value) => ({ value }))} error={err("context.timeframe")}
           onValueChange={(v) => onChange(setIn(dsl, ["context", "timeframe"], v))} />
         <div className="studio-pair">
-          <FormField id={id("context.session_filter.start")} label="Entry session start" hint="HH:MM IST"
+          <FormField id={id("context.session_filter.start")} label="Entry session start" hint="HH:MM IST; empty for all day"
             value={dsl.context.session_filter?.start ?? ""} error={err("context.session_filter.start")}
-            onValueChange={(v) => onChange(setIn(dsl, ["context", "session_filter"], { start: v, end: dsl.context.session_filter?.end ?? "15:15" }))} />
-          <FormField id={id("context.session_filter.end")} label="Entry session end" hint="HH:MM IST"
+            onValueChange={(v) => onChange(setEntryTime(dsl, "start", v))} />
+          <FormField id={id("context.session_filter.end")} label="Entry session end" hint="HH:MM IST; empty for all day"
             value={dsl.context.session_filter?.end ?? ""} error={err("context.session_filter.end")}
-            onValueChange={(v) => onChange(setIn(dsl, ["context", "session_filter"], { start: dsl.context.session_filter?.start ?? "09:15", end: v }))} />
+            onValueChange={(v) => onChange(setEntryTime(dsl, "end", v))} />
         </div>
         <FormField id={id("context.exit_time")} label="Exit all positions at" placeholder="15:15"
           hint="HH:MM IST, optional. Filling it sets the DSL to version 1.3."
@@ -216,7 +151,7 @@ export function StrategyForm({ dsl, issues, onChange }: Props) {
           {err("context.market_sessions") && <p className="ui-field-error" role="alert">{err("context.market_sessions")}</p>}
         </fieldset>
         </details>
-        <p className="ui-field-hint studio-version">DSL version <Badge variant="status">{dsl.dsl_schema_version}</Badge>{usesVersion15(dsl) && <> <Badge variant="review">Backtest only</Badge></>}</p>
+        <p className="ui-field-hint studio-version">DSL version <Badge variant="status">{dsl.dsl_schema_version}</Badge>{usesVersion15(dsl) && <> <Badge variant="review">Backtest only</Badge></>}{usesOrderFlow(dsl) && <> <Badge variant="review">OrderFlow only</Badge> Rules with order flow are checked in OrderFlow, on a gold perpetual. Backtests, paper trading and bots refuse them.</>}</p>
       </section>
 
       <section className="studio-section" aria-label="Indicators">

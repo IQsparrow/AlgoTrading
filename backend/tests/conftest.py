@@ -20,6 +20,17 @@ from app.fno.underlyings import ensure_sample_underlyings
 from app.main import app
 
 
+@pytest.fixture(autouse=True)
+def _no_feed_at_startup(monkeypatch):
+    """A test that runs the app's start-up must never open the owner's real OrderFlow feed."""
+
+    async def stay_off() -> None:
+        return None
+
+    monkeypatch.setattr("app.main._resume_orderflow", stay_off)
+    monkeypatch.setattr("app.main._resume_india_orderflow", stay_off)
+
+
 @pytest.fixture
 def engine():
     eng = create_engine(

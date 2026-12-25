@@ -133,7 +133,7 @@ describe("time and price conversion", () => {
   it("writes a chart price as a string of 2 to 4 decimals", () => {
     expect(priceString(24000.5)).toBe("24000.50");
     expect(priceString(100)).toBe("100.00");
-    expect(priceString(1.23456)).toBe("1.2346");
+    expect(priceString(1.234567)).toBe("1.23457"); // a currency pair keeps its fifth decimal
     expect(priceString(0.1 + 0.2)).toBe("0.30");
     expect(priceString(-5.1)).toBe("-5.10");
   });

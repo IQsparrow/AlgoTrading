@@ -24,7 +24,7 @@ export type ViewId =
   | "account";
 
 export type MarketId = "india" | "forex";
-export type MenuId = "home" | "markets" | "chart" | "strategies" | "backtests" | "automation" | "activity" | "tools" | "settings";
+export type MenuId = "home" | "markets" | "chart" | "orderflow" | "strategies" | "backtests" | "automation" | "activity" | "tools" | "settings";
 
 export interface Place {
   market: MarketId;
@@ -48,11 +48,12 @@ export const MARKETS: readonly { id: MarketId; label: string }[] = [
   { id: "forex", label: "Forex" },
 ];
 
-/** The same nine pills for both markets; Home is the first screen of each (UX-1b). */
+/** The same ten pills for both markets; Home is the first screen of each (UX-1b). */
 export const MENU_ITEMS: readonly { id: MenuId; label: string }[] = [
   { id: "home", label: "Home" },
   { id: "markets", label: "Markets" },
   { id: "chart", label: "Chart" },
+  { id: "orderflow", label: "OrderFlow" },
   { id: "strategies", label: "Strategies" },
   { id: "backtests", label: "Backtests" },
   { id: "automation", label: "Automation" },
@@ -71,7 +72,7 @@ export const SETTINGS_SECTIONS: readonly TabSpec[] = [
 ];
 
 export const CONNECTION_TABS: readonly TabSpec[] = [
-  { id: "flattrade", label: "Flattrade", market: "india" },
+  { id: "flattrade", label: "Brokers", market: "india" }, // Flattrade and Upstox; the id stays for old addresses
   { id: "mt5", label: "MT5", market: "forex" },
   { id: "telegram", label: "Telegram" },
   { id: "ai", label: "AI" },
@@ -84,6 +85,22 @@ export function connectionTabsFor(market: MarketId): TabSpec[] {
   return CONNECTION_TABS.filter(inMarket(market));
 }
 
+/** The gold OrderFlow, under Forex only. A tab is added when its phase is built (docs/orderflow). */
+const ORDERFLOW_TABS: readonly TabSpec[] = [
+  { id: "overview", label: "Overview" },
+  { id: "heatmap", label: "Heatmap" },
+  { id: "footprint", label: "Footprint" },
+  { id: "dom", label: "DOM" },
+  { id: "delta", label: "Delta and CVD" },
+  { id: "profile", label: "Volume profile" },
+  { id: "walls", label: "Walls and gaps" },
+  { id: "strategy", label: "Strategy check" },
+  { id: "replay", label: "Replay" },
+  { id: "analyst", label: "AI analyst" },
+  { id: "paper", label: "Paper trading" },
+  { id: "health", label: "Data health" },
+];
+
 const TABS: Record<string, readonly TabSpec[]> = {
   "india.markets": [
     { id: "chain", label: "Option chain" },
@@ -92,6 +109,9 @@ const TABS: Record<string, readonly TabSpec[]> = {
     { id: "flow", label: "Depth and flow" },
     { id: "underlyings", label: "Underlyings" },
   ],
+  // Its own feed and its own tabs, never the gold ones. A tab is added when its phase is built (docs/indian-orderflow).
+  "india.orderflow": [{ id: "dom", label: "DOM" }, { id: "heatmap", label: "Heatmap" }, { id: "watch", label: "Watch list" }, { id: "health", label: "Feed health" }],
+  "forex.orderflow": ORDERFLOW_TABS,
   "forex.markets": [{ id: "symbols", label: "Broker symbols" }],
   "india.backtests": [{ id: "runs", label: "Backtests" }],
   "forex.backtests": [
@@ -223,7 +243,7 @@ export function legacyStoredPlace(storage: ReadableStorage, market: MarketId, ro
   return isViewId(raw) ? placeForView(raw, market, role) : null;
 }
 
-/** The broker login redirect opens Settings > Connections > Flattrade. */
+/** The broker login redirect opens Settings > Connections > Brokers. */
 export function redirectPlace(search: string): Place | null {
   // Flattrade lives in India's Settings, whatever market was in use when the login started.
   return initialViewFor(search) === null ? null : placeOf("india", "settings", "connections", "flattrade");

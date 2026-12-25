@@ -45,7 +45,7 @@ const FLOW: OrderFlow = {
   tape: [{ time: "2026-12-28T03:56:07+00:00", price: "24010.00", qty: 10, side: "S" }],
 };
 const NO_FLOW: OrderFlow = { ...FLOW, recording: false, dates: [], date: null, row_size: null, summary: null, bars: [], profile: [], tape: [] };
-const recordings = (over: Partial<TickRecordings> = {}): TickRecordings => ({ recordings: [], cap: 10, feed_on: true, feed_reason: "", market_open: true, ...over });
+const recordings = (over: Partial<TickRecordings> = {}): TickRecordings => ({ recordings: [], cap: 10, feed_on: true, feed_reason: "", market_open: true, keep_days: 30, recorder: { not_streaming: 0, last_error: "" }, ...over });
 const RECORDED = recordings({
   recordings: [{ instrument_id: "fut-1", symbol: "NIFTY26DECFUT", segment: "FUT", expiry_date: "2026-12-31", has_token: true, since: "2026-12-25T10:00:00+00:00", ticks_today: 1234, last_tick_at: "2026-12-28T03:56:07+00:00" }],
 });
@@ -73,6 +73,15 @@ async function open(role = "member") {
 }
 
 describe("Depth and order flow", () => {
+  it("says how long trades are kept, and when a recorded instrument is not streaming", async () => {
+    api.getTickRecordings.mockResolvedValue(recordings({ recordings: RECORDED.recordings, recorder: { not_streaming: 1, last_error: "OperationalError" } }));
+    await open();
+    expect(screen.getByText("Recorded trades are kept for 30 days.")).toBeTruthy();
+    const alerts = screen.getAllByRole("alert").map((a) => a.textContent);
+    expect(alerts.join(" ")).toContain("1 recorded instrument not streaming");
+    expect(alerts.join(" ")).toContain("OperationalError");
+  });
+
   it("asks for an instrument first, and explains that an index has no order book", async () => {
     render(<MarketFlow role="member" />);
     await flush();

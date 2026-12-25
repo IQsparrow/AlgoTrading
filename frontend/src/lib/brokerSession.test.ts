@@ -40,7 +40,7 @@ describe("sessionState", () => {
     expect(sessionMissing(status({ connected: false, issued_at: null, expires_at: null }), NOW)).toBe(true);
   });
 
-  it("links to Settings > Connections > Flattrade", () => {
+  it("links to Settings > Connections > Brokers", () => {
     expect(CONNECTIONS_HASH).toBe("#/india/settings/connections/flattrade");
   });
 });

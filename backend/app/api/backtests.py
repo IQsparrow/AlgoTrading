@@ -15,6 +15,7 @@ from app.api.deps import get_current_user
 from app.backtest.service import BacktestParams, run_backtest
 from app.core.errors import NotFoundError
 from app.core.time import as_utc
+from app.data.broker_history import bar_source
 from app.db.base import get_db
 from app.db.models import BacktestMetric, BacktestRun, BacktestTrade, User
 
@@ -38,7 +39,12 @@ class BacktestCreate(BaseModel):
     fx: dict[str, Any] | None = None
 
 
-def _run_out(run: BacktestRun) -> dict[str, Any]:
+def _run_out(db: Session, run: BacktestRun) -> dict[str, Any]:
+    snapshot = run.data_snapshot_json
+    # Stored before runs recorded it: read the series as it is now.
+    if not snapshot.get("bar_source"):
+        source = bar_source(db, {run.instrument_id}, run.timeframe, "")
+        snapshot = {**snapshot, "bar_source": source} if source else snapshot
     return {
         "id": run.id,
         "strategy_version_id": run.strategy_version_id,
@@ -49,7 +55,7 @@ def _run_out(run: BacktestRun) -> dict[str, Any]:
         "status": run.status,
         "cost_model": run.cost_model_json,
         "config": run.config_json,
-        "data_snapshot": run.data_snapshot_json,
+        "data_snapshot": snapshot,
         "result_sha256": run.result_sha256,
         # Option runs: {"source": "MODEL" | "REAL", "label", ...}; null for every other run (D108).
         "premium_source": run.premium_source_json,
@@ -89,7 +95,7 @@ def create_backtest(
             fx=body.fx,
         ),
     )
-    return _run_out(run)
+    return _run_out(db, run)
 
 
 @router.get("/backtests")
@@ -101,14 +107,14 @@ def list_backtests(
         .where(BacktestRun.user_id == user.id)
         .order_by(BacktestRun.created_at.desc())
     ).all()
-    return [_run_out(r) for r in rows]
+    return [_run_out(db, r) for r in rows]
 
 
 @router.get("/backtests/{run_id}")
 def get_backtest(
     run_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
-    return _run_out(_owned_run(db, user, run_id))
+    return _run_out(db, _owned_run(db, user, run_id))
 
 
 @router.get("/backtests/{run_id}/trades")

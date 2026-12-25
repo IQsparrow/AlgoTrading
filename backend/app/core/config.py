@@ -77,6 +77,7 @@ class Settings(BaseSettings):
     live_max_subscriptions: int = 100  # the feed's own cap is unknown (docs/20 s3 item 8)
     live_max_depth_subscriptions: int = 5  # C-4: order books streamed at once
     tick_max_recordings: int = 10  # C-5: instruments whose trades are recorded at once
+    tick_keep_days: int = 30  # C-5: recorded trades older than this are deleted; 0 keeps them
     live_gap_force_exit_min: int = 5  # D89: held option with no usable quote for longer exits
     live_gap_force_exit_on: bool = True  # D89
     quote_max_age_option_seconds: int = 60
@@ -84,6 +85,19 @@ class Settings(BaseSettings):
     spread_max_pct: Decimal = Decimal("2")
     spread_min_ticks: int = 2
     entry_cutoff_ist: str = "15:00"  # D84
+    # OrderFlow gold feed (docs/orderflow). Nothing connects until the owner presses Start.
+    orderflow_enabled: bool = True
+    # Recording of that feed (D144). It runs only while the owner has it switched on.
+    orderflow_data_dir: str = "/data/orderflow"
+    orderflow_raw_keep_days: int = 14  # raw events; 0 keeps them. A pinned recording is kept
+    orderflow_heatmap_keep_days: int = 7  # the heatmap by the second; by the minute it stays longer
+    orderflow_totals_keep_days: int = 365  # minutes of trades and of the heatmap
+    orderflow_disk_warn_gb: float = 10
+    orderflow_disk_stop_gb: float = 5  # with less free space the recording ends
+    # Indian OrderFlow (docs/indian-orderflow). Nothing connects until the owner presses Start.
+    indian_orderflow_enabled: bool = True
+    indian_orderflow_max_instruments: int = 20  # contracts streamed at once
+    indian_orderflow_stale_seconds: int = 5  # silence in market hours before a book is stale
     live_runner_enabled: bool = False  # D80
     live_feed_enabled: bool = False  # I-2: market data only; never starts the live runner
     login_reminder_enabled: bool = False

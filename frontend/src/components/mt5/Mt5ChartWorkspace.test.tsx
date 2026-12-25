@@ -175,7 +175,7 @@ describe("Chart workspace: bars", () => {
     await loaded();
     const review = screen.getByRole("button", { name: "Review order" }) as HTMLButtonElement;
     expect(review.disabled).toBe(true);
-    expect(screen.getAllByText(/read only/).length).toBeGreaterThan(0); // the connection's own note says why
+    expect((await screen.findAllByText(/read only/)).length).toBeGreaterThan(0); // the connection's own note says why; it loads apart from the bars
     expect(screen.queryByRole("button", { name: "Kill switch" })).toBeNull(); // the one switch lives in the header
     expect(api.createMt5Order).not.toHaveBeenCalled();
     expect(JSON.stringify({ ...window.localStorage })).not.toMatch(/token/i);
@@ -242,10 +242,9 @@ describe("Chart workspace: one chart", () => {
 describe("Chart workspace: history requests", () => {
   it("creates a request when the store has no bars, shows its progress and loads the bars when it is done", async () => {
     stored = [];
-    let reports = 0;
+    let finished = false; // set once the running state was seen, so a slow machine cannot skip it
     vi.mocked(api.listMt5HistoryRequests).mockImplementation(async () => {
-      reports += 1;
-      if (reports === 1) return { items: [request({ status: "running", bars_received: 200, chunks_received: 1 })] };
+      if (!finished) return { items: [request({ status: "running", bars_received: 200, chunks_received: 1 })] };
       serve(LAST_CLOSED - 299 * HOUR, LAST_CLOSED);
       return { items: [request({ status: "done", bars_received: 300, bars_stored: 300, chunks_received: 2 })] };
     });
@@ -256,6 +255,7 @@ describe("Chart workspace: history requests", () => {
     const progress = await screen.findByRole("status", { name: "History loading" });
     expect(progress.textContent).toMatch(/Waiting for the bridge|bars received/);
     await waitFor(() => expect(screen.getByRole("status", { name: "History loading" }).textContent).toContain("Loading XAUUSD.m H1: 200 bars received."));
+    finished = true;
     await waitFor(() => expect(chart.bars.length).toBe(300));
     await waitFor(() => expect(screen.queryByRole("status", { name: "History loading" })).toBeNull());
     expect(barTimes()[barTimes().length - 1]).toBe(LAST_CLOSED);
@@ -574,7 +574,8 @@ describe("Chart workspace: saved layout", () => {
     mount();
     await loaded();
     expect(screen.getByRole("toolbar", { name: "Drawing tools" })).toBeTruthy();
-    expect(screen.getByLabelText("Horizontal price line")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Line tools" }));
+    expect(screen.getByRole("menuitemradio", { name: "Horizontal price line" })).toBeTruthy();
   });
 });
 

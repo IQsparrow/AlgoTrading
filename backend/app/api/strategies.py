@@ -23,6 +23,7 @@ from app.db.base import get_db
 from app.db.models import Candle, Instrument, Strategy, StrategyVersion, User
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar, evaluate
+from app.strategies.orderflow import refuse_orderflow
 from app.strategies.templates import list_templates
 from app.strategies.validator import validate_dsl
 
@@ -194,6 +195,7 @@ def get_signals(
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": instrument_id})
     dsl = StrategyDSL.model_validate(version.dsl_json)
+    refuse_orderflow(dsl, "this chart")
     timeframe = dsl.context.timeframe
     ensure_market_data(db, instrument, now_utc())
 

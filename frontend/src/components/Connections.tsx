@@ -23,6 +23,7 @@ import { feedReason, pickCurrentFuture, sessionState, wireExchange } from "../li
 import { DEFAULT_UNDERLYING, todayIst } from "../lib/chain";
 import { callbackNotice, STATUS_POLL_MS } from "../lib/live";
 import {
+  canBeLive,
   canConnect,
   checkOutcome,
   configRows,
@@ -263,9 +264,11 @@ export function Connections({ role = null }: { role?: string | null }) {
                 </h3>
                 <div className="connections-actions">
                   <Button onClick={() => void onTest(c)} disabled={busy}>Test</Button>
-                  <Button onClick={() => void onSetLive(c, !c.is_live)} disabled={busy || gate.disabled} title={gate.hint ?? undefined}>
-                    {c.is_live ? "Stop live" : "Set live"}
-                  </Button>
+                  {canBeLive(c, broker) && (
+                    <Button onClick={() => void onSetLive(c, !c.is_live)} disabled={busy || gate.disabled} title={gate.hint ?? undefined}>
+                      {c.is_live ? "Stop live" : "Set live"}
+                    </Button>
+                  )}
                   {canConnect(c, broker) && (
                     <Button onClick={() => void onConnect(c)} disabled={busy || gate.disabled} title={gate.hint ?? undefined}>
                       Connect

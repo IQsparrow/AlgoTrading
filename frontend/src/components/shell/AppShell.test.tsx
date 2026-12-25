@@ -22,6 +22,8 @@ vi.mock("../StrategyStudio", () => ({ StrategyStudio: () => <div>screen:Strategy
 vi.mock("../TradingScreen", () => ({ TradingScreen: () => <div>screen:TradingScreen</div> }));
 vi.mock("../OptionChain", () => ({ OptionChain: () => <div>screen:OptionChain</div> }));
 vi.mock("../HomeScreen", () => ({ HomeScreen: ({ market }: { market: string }) => <div>screen:Home {market}</div> }));
+vi.mock("../orderflow/OrderFlowPanel", () => ({ OrderFlowPanel: () => <div>screen:OrderFlow</div> }));
+vi.mock("../india-orderflow/IndiaFlowPanel", () => ({ IndiaFlowPanel: () => <div>screen:IndiaFlow</div> }));
 vi.mock("../PaperPanel", () => ({ PaperPanel: () => <div>screen:PaperPanel</div> }));
 vi.mock("../DailySummary", () => ({ DailySummary: () => <div>screen:DailySummary</div> }));
 vi.mock("../fx/FxBacktestScreen", () => ({ FxBacktestScreen: () => <div>screen:FxBacktestScreen</div> }));
@@ -65,11 +67,11 @@ async function mount() {
 const pill = (name: string) => screen.getByRole("button", { name });
 
 describe("Shell menu", () => {
-  it("shows the same nine pills in order for India and for Forex, Home first", async () => {
+  it("shows the same ten pills in order for India and for Forex, Home first", async () => {
     await mount();
     const names = () => within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("button").map((b) => b.textContent);
     const india = names();
-    expect(india).toEqual(["Home", "Markets", "Chart", "Strategies", "Backtests", "Automation", "Activity", "Tools", "Settings"]);
+    expect(india).toEqual(["Home", "Markets", "Chart", "OrderFlow", "Strategies", "Backtests", "Automation", "Activity", "Tools", "Settings"]);
     fireEvent.click(screen.getByRole("button", { name: "Forex" }));
     expect(names()).toEqual(india);
   });
@@ -81,6 +83,8 @@ describe("Shell menu", () => {
     expect(screen.getByText("screen:OptionChain")).toBeTruthy();
     fireEvent.click(pill("Chart"));
     expect(screen.getByText("screen:TradingScreen")).toBeTruthy();
+    fireEvent.click(pill("OrderFlow"));
+    expect(screen.getByText("screen:IndiaFlow")).toBeTruthy(); // India never shows the gold feed
     fireEvent.click(pill("Automation"));
     expect(screen.getByText("screen:PaperPanel")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Signals" }));

@@ -2,23 +2,17 @@ import { describe, expect, it } from "vitest";
 import type { StrategyDsl } from "../api/types";
 import {
   addOptionSelector,
-  addRule,
   atrTrailingAvailable,
   bumpVersion,
   fieldId,
   focusTarget,
   issuesFor,
-  operandFromText,
   pathOf,
-  removeRule,
-  rulesView,
   marketSessionsOf,
+  setEntryTime,
   setExitTime,
   setIn,
   setMarketSessions,
-  setPeriod,
-  setRule,
-  setRuleKind,
   setTrailing,
   trailingOf,
 } from "./strategyForm";
@@ -103,45 +97,19 @@ describe("trailing stop", () => {
   });
 });
 
-describe("rules", () => {
-  it("lists compare and crossover rows with their operators", () => {
-    const view = rulesView(BASE, "entry");
-    expect(view?.op).toBe("AND");
-    expect(view?.rows.map((r) => [r.left, r.op, r.right])).toEqual([["ema_fast", "above", "ema_slow"], ["rsi14", ">", "50"]]);
-    expect(rulesView(BASE, "short_entry")).toBeNull();
+describe("entry times", () => {
+  it("clears the filter only when both ends are empty, and fills the other end of a new one", () => {
+    const open = setIn(BASE, ["context", "session_filter"], { start: "09:20", end: "15:00" });
+    const half = setEntryTime(open, "start", "");
+    expect(half.context.session_filter).toEqual({ start: "", end: "15:00" });
+    const none = setEntryTime(half, "end", "");
+    expect("session_filter" in none.context).toBe(false);
+    expect(setEntryTime(none, "start", "10:00").context.session_filter).toEqual({ start: "10:00", end: "15:15" });
   });
+});
 
-  it("reads numbers as constants and names as references", () => {
-    expect(operandFromText("55")).toEqual({ const: "55" });
-    expect(operandFromText("-0.5")).toEqual({ const: "-0.5" });
-    expect(operandFromText(" ema_slow ")).toBe("ema_slow");
-    expect(operandFromText("1e5")).toBe("1e5");
-  });
-
-  it("edits one row at a time", () => {
-    const next = setRule(BASE, "entry", 1, { right: "55", op: ">=" });
-    expect(next.entry.conditions[1]).toEqual({ type: "compare", left: "rsi14", op: ">=", right: { const: "55" } });
-    const cross = setRule(BASE, "entry", 0, { op: "below" });
-    expect(cross.entry.conditions[0]).toMatchObject({ type: "crossover", direction: "below" });
-    expect(next.entry.conditions[0]).toEqual(BASE.entry.conditions[0]);
-  });
-
-  it("switches a row between compare and crossover, adds and removes rows but keeps one", () => {
-    expect(setRuleKind(BASE, "entry", 1, "crossover").entry.conditions[1]).toMatchObject({ type: "crossover", direction: "above" });
-    expect(setRuleKind(BASE, "entry", 0, "compare").entry.conditions[0]).toMatchObject({ type: "compare", op: ">" });
-    expect(addRule(BASE, "exit").exit.conditions).toHaveLength(2);
-    expect(removeRule(BASE, "entry", 0).entry.conditions).toHaveLength(1);
-    expect(removeRule(BASE, "exit", 0).exit.conditions).toHaveLength(1);
-  });
-
-  it("counts nested groups instead of showing them", () => {
-    const nested = setIn(BASE, ["entry", "conditions", 2], { type: "group", op: "OR", conditions: [] });
-    expect(rulesView(nested, "entry")).toMatchObject({ groups: 1 });
-    expect(rulesView(nested, "entry")?.rows).toHaveLength(2);
-  });
-
-  it("changes an indicator period and adds an option selector at 1.2", () => {
-    expect(setPeriod(BASE, 0, 5).indicators[0].params.period).toBe(5);
+describe("option selector", () => {
+  it("adds an option selector at 1.2", () => {
     const opt = addOptionSelector(BASE, "PE");
     expect(opt.option).toEqual({ right: "PE", moneyness: "ATM", expiry: "CURRENT_WEEK" });
     expect(opt.dsl_schema_version).toBe("1.2");

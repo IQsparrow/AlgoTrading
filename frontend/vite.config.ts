@@ -11,6 +11,9 @@ export default defineConfig({
     host: true,
     port: 5173,
     proxy: {
+      // Keeps the page's own Host, which the server compares with the Origin. It must stand before "/api".
+      "/api/v1/orderflow/ws": { target: api, ws: true },
+      "/api/v1/india-orderflow/ws": { target: api, ws: true },
       "/api": { target: api, changeOrigin: true },
       "/health": { target: api, changeOrigin: true },
     },

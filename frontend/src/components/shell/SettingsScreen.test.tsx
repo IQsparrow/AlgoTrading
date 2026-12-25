@@ -48,7 +48,7 @@ describe("Settings", () => {
   it("shows only the market's own connections: Flattrade in India, MT5 in Forex, Telegram and AI in both", () => {
     mount(placeOf("india", "settings", "connections", "telegram"), "owner");
     const tabs = () => within(screen.getByRole("tablist", { name: "Connections" })).getAllByRole("tab").map((t) => t.textContent);
-    expect(tabs()).toEqual(["Flattrade", "Telegram", "AI"]);
+    expect(tabs()).toEqual(["Brokers", "Telegram", "AI"]);
     expect(screen.getByText("part:telegram")).toBeTruthy();
     cleanup();
     mount(placeOf("forex", "settings", "connections", "mt5"), "owner");

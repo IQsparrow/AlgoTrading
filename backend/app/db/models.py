@@ -20,6 +20,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -1081,3 +1082,233 @@ class LoginReminderSend(UUIDMixin, Base):
     day: Mapped[date] = mapped_column(Date)  # IST trading day
     slot: Mapped[str] = mapped_column(String(16))  # "HH:MM" (IST) or "connected"
     sent_at_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+OF_PRICE = Numeric(24, 8)
+OF_QTY = Numeric(28, 8)
+
+
+class OfInstrument(UUIDMixin, Base):
+    """A contract the OrderFlow feed recorded. Stored figures are whole ticks and lot steps, so a
+    contract whose tick or step size changes gets a new row and old figures keep their meaning."""
+
+    __tablename__ = "of_instruments"
+    __table_args__ = (
+        UniqueConstraint(
+            "venue", "symbol", "tick_size", "step_size", name="uq_of_instruments_grid"
+        ),
+    )
+    venue: Mapped[str] = mapped_column(String(32))
+    symbol: Mapped[str] = mapped_column(String(32))
+    instrument_type: Mapped[str] = mapped_column(String(16))
+    base_asset: Mapped[str] = mapped_column(String(16))
+    quote_asset: Mapped[str] = mapped_column(String(16))
+    tick_size: Mapped[Decimal] = mapped_column(OF_PRICE)
+    step_size: Mapped[Decimal] = mapped_column(OF_QTY)
+    contract_multiplier: Mapped[Decimal] = mapped_column(OF_QTY)
+    data_source: Mapped[str] = mapped_column(String(32))
+    simulated: Mapped[bool] = mapped_column(Boolean)
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class OfRecording(UUIDMixin, Base):
+    """One unbroken run of the recorder. `interrupted`: the server stopped without closing it."""
+
+    __tablename__ = "of_recording_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('recording', 'ended', 'interrupted', 'failed')",
+            name="ck_of_recording_sessions_status",
+        ),
+        Index("ix_of_recording_sessions_instrument", "instrument_id", "started_at"),
+    )
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("of_instruments.id"))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(12), default="recording")
+    end_reason: Mapped[str] = mapped_column(String(200), default="")
+    format_version: Mapped[int] = mapped_column(Integer)
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False)  # clean-up leaves it alone
+
+
+class OfFile(UUIDMixin, Base):
+    """One Parquet file of raw events. `complete` is false for a file saved after a crash."""
+
+    __tablename__ = "of_files"
+    __table_args__ = (
+        CheckConstraint("kind IN ('depth', 'trade', 'snapshot')", name="ck_of_files_kind"),
+        UniqueConstraint("path", name="uq_of_files_path"),
+        Index("ix_of_files_session", "session_id", "kind", "first_ms"),
+    )
+    session_id: Mapped[str] = mapped_column(ForeignKey("of_recording_sessions.id"))
+    kind: Mapped[str] = mapped_column(String(10))
+    path: Mapped[str] = mapped_column(String(255))  # below the data folder
+    first_ms: Mapped[int] = mapped_column(BigInteger)  # exchange time, UTC ms
+    last_ms: Mapped[int] = mapped_column(BigInteger)
+    first_id: Mapped[int] = mapped_column(BigInteger)
+    last_id: Mapped[int] = mapped_column(BigInteger)
+    rows: Mapped[int] = mapped_column(Integer)
+    bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(String(64))
+    complete: Mapped[bool] = mapped_column(Boolean)
+
+
+class OfMinute(Base):
+    """Trades of one minute, in all and per price. A minute without a trade has no row. The venue
+    numbers its trades, so `first_id` and `last_id` show whether any are missing."""
+
+    __tablename__ = "of_minutes"
+    __table_args__ = (Index("ix_of_minutes_session", "session_id"),)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("of_instruments.id"), primary_key=True)
+    start_ms: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("of_recording_sessions.id"), primary_key=True
+    )
+    open: Mapped[int] = mapped_column(BigInteger)  # prices in ticks
+    high: Mapped[int] = mapped_column(BigInteger)
+    low: Mapped[int] = mapped_column(BigInteger)
+    close: Mapped[int] = mapped_column(BigInteger)
+    buy: Mapped[int] = mapped_column(BigInteger)  # quantities in lot steps
+    sell: Mapped[int] = mapped_column(BigInteger)
+    trades: Mapped[int] = mapped_column(Integer)
+    first_id: Mapped[int] = mapped_column(BigInteger)
+    last_id: Mapped[int] = mapped_column(BigInteger)
+    levels: Mapped[bytes] = mapped_column(LargeBinary)  # (tick, bought, sold) as 64-bit integers
+
+
+class OfHeatmapMinute(Base):
+    """Resting quantity of one minute, packed (app/orderflow/packing.py)."""
+
+    __tablename__ = "of_heatmap_minutes"
+    __table_args__ = (Index("ix_of_heatmap_minutes_session", "session_id"),)
+    instrument_id: Mapped[str] = mapped_column(ForeignKey("of_instruments.id"), primary_key=True)
+    start_ms: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("of_recording_sessions.id"), primary_key=True
+    )
+    known_seconds: Mapped[int] = mapped_column(Integer)  # of 60; the others had no proven book
+    seconds: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # dropped first
+    summary: Mapped[bytes] = mapped_column(LargeBinary)  # average and largest over the minute
+
+
+class OfQualityEvent(Base):
+    """A fault of the feed or the recorder during a recording."""
+
+    __tablename__ = "of_quality_events"
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("of_recording_sessions.id"), primary_key=True
+    )
+    number: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    kind: Mapped[str] = mapped_column(String(24))
+    detail: Mapped[str] = mapped_column(String(300))
+    state: Mapped[str] = mapped_column(String(10))
+    started_ms: Mapped[int] = mapped_column(BigInteger)
+    ended_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    from_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    to_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    repeats: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class OfRun(UUIDMixin, TimestampMixin, Base):
+    """Paper trades of one strategy version on order flow (D151): live, or over a recorded time.
+    Its money is the contract's quote currency, apart from every INR account."""
+
+    __tablename__ = "of_runs"
+    __table_args__ = (
+        CheckConstraint("kind IN ('paper', 'backtest')", name="ck_of_runs_kind"),
+        CheckConstraint(
+            "status IN ('running', 'closing', 'ended', 'cancelled', 'failed')",
+            name="ck_of_runs_status",
+        ),
+        Index("ix_of_runs_user", "user_id", "created_at"),
+    )
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("strategy_versions.id"))
+    kind: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(10), default="running")
+    message: Mapped[str] = mapped_column(String(300), default="")
+    instrument_id: Mapped[str] = mapped_column(String(80))  # venue:symbol
+    contract: Mapped[dict[str, Any]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql")
+    )  # as it was at the start: tick, lot step, currency, simulated or not
+    settings: Mapped[dict[str, Any]] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    from_ms: Mapped[int] = mapped_column(BigInteger)
+    to_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    done_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # a backtest's progress
+    state: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True
+    )  # app/orderflow/paper.py State
+    result: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class OfRunTrade(Base):
+    """A finished paper trade. One bar can open only one, so a signal is never traded twice."""
+
+    __tablename__ = "of_run_trades"
+    __table_args__ = (UniqueConstraint("run_id", "signal_ms", name="uq_of_run_trades_signal"),)
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("of_runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    side: Mapped[str] = mapped_column(String(5))
+    qty: Mapped[Decimal] = mapped_column(OF_QTY)
+    signal_ms: Mapped[int] = mapped_column(BigInteger)  # the end of the bar that decided
+    entry_ms: Mapped[int] = mapped_column(BigInteger)
+    entry_price: Mapped[Decimal] = mapped_column(OF_PRICE)
+    exit_ms: Mapped[int] = mapped_column(BigInteger)
+    exit_price: Mapped[Decimal] = mapped_column(OF_PRICE)
+    exit_reason: Mapped[str] = mapped_column(String(100))
+    stop: Mapped[Decimal] = mapped_column(OF_PRICE)
+    target: Mapped[Decimal | None] = mapped_column(OF_PRICE, nullable=True)
+    gross: Mapped[Decimal] = mapped_column(OF_QTY)
+    fees: Mapped[Decimal] = mapped_column(OF_QTY)
+    funding: Mapped[Decimal] = mapped_column(OF_QTY)
+    net: Mapped[Decimal] = mapped_column(OF_QTY)
+    spread_cost: Mapped[Decimal] = mapped_column(OF_QTY)
+    slippage_cost: Mapped[Decimal] = mapped_column(OF_QTY)
+    worst: Mapped[Decimal] = mapped_column(OF_QTY)
+    best: Mapped[Decimal] = mapped_column(OF_QTY)
+    unseen_ms: Mapped[int] = mapped_column(BigInteger)
+    entry_features: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql")
+    )
+    exit_features: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql")
+    )
+
+
+class OfRunNote(Base):
+    """An entry the risk check refused, or something about the data of a run."""
+
+    __tablename__ = "of_run_notes"
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("of_runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    at_ms: Mapped[int] = mapped_column(BigInteger)
+    rule: Mapped[str] = mapped_column(String(40))
+    detail: Mapped[str] = mapped_column(String(300))
+
+
+class IndiaOrderflowWatch(Base):
+    """One name on an owner's Indian order-flow watch list (IOF-034). No contract is stored: which
+    future and strikes it means is worked out each day."""
+
+    __tablename__ = "india_orderflow_watch"
+    __table_args__ = (
+        CheckConstraint("exchange IN ('NSE', 'BSE')", name="ck_india_of_watch_exchange"),
+        CheckConstraint("strikes_around BETWEEN 0 AND 5", name="ck_india_of_watch_strikes"),
+        CheckConstraint("option_expiries BETWEEN 1 AND 3", name="ck_india_of_watch_expiries"),
+    )
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    underlying: Mapped[str] = mapped_column(String(50), primary_key=True)
+    exchange: Mapped[str] = mapped_column(String(4))
+    position: Mapped[int] = mapped_column(Integer)
+    future: Mapped[bool] = mapped_column(Boolean)
+    next_future: Mapped[bool] = mapped_column(Boolean)
+    strikes_around: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None: no options
+    option_expiries: Mapped[int] = mapped_column(Integer)

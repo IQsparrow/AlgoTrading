@@ -63,6 +63,7 @@ from app.paper.trades import pair_fills
 from app.strategies.checks_v15 import refuse_backtest_only, refuse_signal_model
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
+from app.strategies.orderflow import refuse_orderflow
 from app.strategies.validator import shorts_rejected
 
 if TYPE_CHECKING:
@@ -548,6 +549,7 @@ def create_deployment(
     dsl = StrategyDSL.model_validate(version.dsl_json)
     refuse_backtest_only(dsl, "live paper trading" if mode == LIVE_MODE else "paper trading")
     refuse_signal_model(dsl, "live paper trading" if mode == LIVE_MODE else "paper trading")
+    refuse_orderflow(dsl, "live paper trading" if mode == LIVE_MODE else "paper trading")
     timeframe = dsl.context.timeframe
     if timeframe == "1d":
         raise ValidationError(
@@ -885,6 +887,7 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
     dsl = StrategyDSL.model_validate(version.dsl_json)
     refuse_backtest_only(dsl, "paper trading")
     refuse_signal_model(dsl, "paper trading")
+    refuse_orderflow(dsl, "paper trading")
     instrument = db.get(Instrument, dep.instrument_id)
     if instrument is None:
         raise NotFoundError("instrument not found", details={"instrument_id": dep.instrument_id})

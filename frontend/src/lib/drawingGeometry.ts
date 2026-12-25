@@ -1,4 +1,6 @@
-/* Pixel geometry for chart drawings. Stored prices are never computed with: they come from, and go back to, the chart's own scales. */
+/* Pixel geometry for chart drawings. Stored prices come from, and go back to, the chart's own scales; nothing
+ * trades on them. */
+import type { PointKind } from "./drawingsStore";
 
 export interface Pt {
   x: number;
@@ -14,13 +16,183 @@ export type Shape =
   | { kind: "hline"; y: number }
   | { kind: "vline"; x: number }
   | { kind: "trend"; a: Pt; b: Pt }
-  | { kind: "rect"; a: Pt; b: Pt };
+  | { kind: "rect"; a: Pt; b: Pt }
+  | PointShape;
+
+/** A drawing made of points (docs/16 section 11). `labels`, `rows` and `text` are words to write, already worked out. */
+export interface PointShape {
+  kind: PointKind | "measure";
+  pts: Pt[];
+  labels?: string[];
+  rows?: { y: number; label: string }[];
+  text?: string;
+}
+
+export type Tone = "plain" | "up" | "down";
+
+export type Mark =
+  | { type: "line"; x1: number; y1: number; x2: number; y2: number; tone?: Tone; dashed?: boolean }
+  | { type: "rect"; x: number; y: number; width: number; height: number; tone?: Tone }
+  | { type: "path"; points: Pt[]; closed?: boolean; dashed?: boolean }
+  | { type: "text"; x: number; y: number; text: string; anchor?: "start" | "middle" | "end"; tone?: Tone; big?: boolean };
+
+export function isPointShape(shape: Shape): shape is PointShape {
+  return "pts" in shape;
+}
+
+/** The line from `a` through `b`, run on to the edge of the bounds (both ways when `back`). */
+function runOn(a: Pt, b: Pt, bounds: Bounds, back: boolean): [Pt, Pt] {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  if (dx === 0 && dy === 0) return [a, b];
+  const far = (bounds.width + bounds.height) * 4;
+  const scale = far / Math.hypot(dx, dy);
+  const end = { x: a.x + dx * scale, y: a.y + dy * scale };
+  return [back ? { x: a.x - dx * scale, y: a.y - dy * scale } : a, end];
+}
+
+const line = (a: Pt, b: Pt, extra: { tone?: Tone; dashed?: boolean } = {}): Mark => ({ type: "line", x1: a.x, y1: a.y, x2: b.x, y2: b.y, ...extra });
+
+/** What a point drawing paints, in pixels. */
+export function marksOf(shape: PointShape, bounds: Bounds): Mark[] {
+  const [a, b, c] = shape.pts;
+  if (!a) return [];
+  switch (shape.kind) {
+    case "ray": return b ? [line(...runOn(a, b, bounds, false))] : [];
+    case "extended": return b ? [line(...runOn(a, b, bounds, true))] : [];
+    case "hray": return [line(a, { x: bounds.width, y: a.y }), ...words(shape.labels?.[0], { x: a.x + 4, y: a.y - 4 }, "start")];
+    case "channel": {
+      if (!b) return [];
+      if (!c) return [line(a, b)];
+      const slope = b.x === a.x ? 0 : (b.y - a.y) / (b.x - a.x);
+      const offset = c.y - (a.y + slope * (c.x - a.x));
+      const a2 = { x: a.x, y: a.y + offset };
+      const b2 = { x: b.x, y: b.y + offset };
+      return [
+        { type: "path", points: [a, b, b2, a2], closed: true },
+        line({ x: a.x, y: a.y + offset / 2 }, { x: b.x, y: b.y + offset / 2 }, { dashed: true }),
+      ];
+    }
+    case "fib":
+    case "fibext": {
+      const anchors = shape.pts.slice(1).map((p, i) => line(shape.pts[i], p, { dashed: true }));
+      const xs = shape.pts.map((p) => p.x);
+      const left = shape.kind === "fibext" ? xs[xs.length - 1] : Math.min(...xs);
+      const right = shape.kind === "fibext" ? left + Math.max(120, Math.max(...xs) - Math.min(...xs)) : Math.max(...xs);
+      const levels = (shape.rows ?? []).flatMap((row): Mark[] => [
+        line({ x: left, y: row.y }, { x: right, y: row.y }),
+        { type: "text", x: left + 4, y: row.y - 3, text: row.label, anchor: "start" },
+      ]);
+      return [...anchors, ...levels];
+    }
+    case "abcd":
+    case "xabcd":
+    case "shoulders": {
+      const out: Mark[] = [{ type: "path", points: shape.pts }];
+      if (shape.kind === "xabcd" && shape.pts.length === 5) out.push({ type: "path", points: [shape.pts[0], shape.pts[2], shape.pts[4]], dashed: true });
+      if (shape.kind === "shoulders" && shape.pts.length === 7) out.push(line(...runOn(shape.pts[2], shape.pts[4], bounds, true), { dashed: true }));
+      shape.pts.forEach((p, i) => {
+        const above = i === 0 ? (shape.pts[1]?.y ?? p.y) > p.y : (shape.pts[i - 1]?.y ?? p.y) > p.y;
+        out.push(...words(shape.labels?.[i], { x: p.x, y: above ? p.y - 8 : p.y + 16 }, "middle"));
+      });
+      return out;
+    }
+    case "long":
+    case "short": {
+      // Points are entry, target, stop; the second and third carry the right edge.
+      if (!b || !c) return [];
+      const left = a.x;
+      const width = Math.max(1, b.x - a.x);
+      const box = (y1: number, y2: number, tone: Tone): Mark => ({ type: "rect", x: left, y: Math.min(y1, y2), width, height: Math.abs(y2 - y1), tone });
+      return [
+        box(a.y, b.y, "up"),
+        box(a.y, c.y, "down"),
+        line(a, { x: b.x, y: a.y }),
+        ...words(shape.labels?.[0], { x: left + 4, y: a.y - 4 }, "start"),
+        ...words(shape.labels?.[1], { x: left + 4, y: b.y < a.y ? b.y - 4 : b.y + 13 }, "start", "up"),
+        ...words(shape.labels?.[2], { x: left + 4, y: c.y > a.y ? c.y + 13 : c.y - 4 }, "start", "down"),
+      ];
+    }
+    case "brush": return [{ type: "path", points: shape.pts }];
+    case "text": return [{ type: "text", x: a.x, y: a.y, text: shape.text ?? "", anchor: "start", big: true }];
+    case "stamp": return [{ type: "text", x: a.x, y: a.y + 8, text: shape.text ?? "", anchor: "middle", big: true }];
+    case "measure": {
+      if (!b) return [];
+      const tone: Tone = b.y <= a.y ? "up" : "down";
+      const r = normalizeRect(a, b);
+      return [
+        { type: "rect", ...r, tone },
+        line({ x: r.x, y: (a.y + b.y) / 2 }, { x: r.x + r.width, y: (a.y + b.y) / 2 }, { dashed: true }),
+        ...words(shape.labels?.[0], { x: r.x + r.width / 2, y: b.y <= a.y ? r.y - 6 : r.y + r.height + 14 }, "middle", tone),
+      ];
+    }
+  }
+}
+
+function words(text: string | undefined, at: Pt, anchor: "start" | "middle" | "end", tone: Tone = "plain"): Mark[] {
+  return text ? [{ type: "text", x: at.x, y: at.y, text, anchor, tone }] : [];
+}
+
+function hitMark(mark: Mark, p: Pt, tolerance: number): boolean {
+  switch (mark.type) {
+    case "line": return distanceToSegment(p, { x: mark.x1, y: mark.y1 }, { x: mark.x2, y: mark.y2 }) <= tolerance;
+    case "rect": return p.x >= mark.x - tolerance && p.x <= mark.x + mark.width + tolerance && p.y >= mark.y - tolerance && p.y <= mark.y + mark.height + tolerance;
+    case "path": {
+      const points = mark.closed ? [...mark.points, mark.points[0]] : mark.points;
+      return points.some((point, i) => i > 0 && distanceToSegment(p, points[i - 1], point) <= tolerance);
+    }
+    case "text": {
+      const height = mark.big ? 22 : 14;
+      const width = Math.max(height, [...mark.text].length * (mark.big ? 9 : 6.5));
+      const left = mark.anchor === "middle" ? mark.x - width / 2 : mark.anchor === "end" ? mark.x - width : mark.x;
+      return p.x >= left - tolerance && p.x <= left + width + tolerance && p.y >= mark.y - height - tolerance && p.y <= mark.y + tolerance;
+    }
+  }
+}
+
+/** The dots a selected drawing can be reshaped by. A position: entry, target, stop, right edge. */
+export function handlesOf(shape: Shape): Pt[] {
+  if (shape.kind === "trend" || shape.kind === "rect") return "a" in shape ? [shape.a, shape.b] : [];
+  if (!isPointShape(shape) || shape.kind === "brush" || shape.kind === "measure") return [];
+  if (shape.kind === "long" || shape.kind === "short") {
+    const [entry, target, stop] = shape.pts;
+    return [entry, { x: entry.x, y: target.y }, { x: entry.x, y: stop.y }, { x: target.x, y: entry.y }];
+  }
+  return shape.pts;
+}
+
+const MIN_WIDTH = 24;
+
+/** The shape with one dot dragged to `p`. A position keeps its target on the winning side and its stop on the other. */
+export function reshape(shape: Shape, index: number, p: Pt): Shape {
+  if ((shape.kind === "trend" || shape.kind === "rect") && "a" in shape) return { ...shape, [index === 0 ? "a" : "b"]: p };
+  if (!isPointShape(shape)) return shape;
+  if (shape.kind !== "long" && shape.kind !== "short") return { ...shape, pts: shape.pts.map((q, i) => (i === index ? p : q)) };
+  const [entry, target, stop] = shape.pts;
+  const up = shape.kind === "long" ? -1 : 1; // the screen direction of the target
+  const beyond = (y: number, direction: number) => (direction < 0 ? Math.min(y, entry.y - 2) : Math.max(y, entry.y + 2));
+  if (index === 1) return { ...shape, pts: [entry, { x: target.x, y: beyond(p.y, up) }, stop] };
+  if (index === 2) return { ...shape, pts: [entry, target, { x: stop.x, y: beyond(p.y, -up) }] };
+  if (index === 3) {
+    const x = Math.max(p.x, entry.x + MIN_WIDTH);
+    return { ...shape, pts: [entry, { x, y: target.y }, { x, y: stop.y }] };
+  }
+  const y = clamp(p.y, Math.min(target.y, stop.y) + 2, Math.max(target.y, stop.y) - 2);
+  return { ...shape, pts: [{ x: Math.min(p.x, target.x - MIN_WIDTH), y }, target, stop] };
+}
 
 export type Primitive =
   | { type: "line"; x1: number; y1: number; x2: number; y2: number }
   | { type: "rect"; x: number; y: number; width: number; height: number };
 
 export const HIT_TOLERANCE = 6;
+export const MAGNET_REACH = 30;
+
+/** The magnet: the nearest of a candle's open, high, low and close (`ys`, at column `x`), when one is within reach. */
+export function snapPoint(p: Pt, x: number, ys: number[], reach = MAGNET_REACH): Pt {
+  const near = ys.reduce<number | null>((best, y) => (best === null || Math.abs(y - p.y) < Math.abs(best - p.y) ? y : best), null);
+  return near !== null && Math.abs(near - p.y) <= reach ? { x, y: near } : p;
+}
 
 export function distance(a: Pt, b: Pt): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -40,7 +212,8 @@ export function normalizeRect(a: Pt, b: Pt): { x: number; y: number; width: numb
 }
 
 /** A rectangle is hit anywhere inside it or within the tolerance of its edge. */
-export function hitTest(shape: Shape, p: Pt, tolerance = HIT_TOLERANCE): boolean {
+export function hitTest(shape: Shape, p: Pt, tolerance = HIT_TOLERANCE, bounds: Bounds = { width: 4000, height: 4000 }): boolean {
+  if (isPointShape(shape)) return marksOf(shape, bounds).some((mark) => hitMark(mark, p, tolerance));
   switch (shape.kind) {
     case "hline": return Math.abs(p.y - shape.y) <= tolerance;
     case "vline": return Math.abs(p.x - shape.x) <= tolerance;
@@ -53,10 +226,10 @@ export function hitTest(shape: Shape, p: Pt, tolerance = HIT_TOLERANCE): boolean
 }
 
 /** The topmost (last) shape under the point, or null. */
-export function pickShape<T extends { shape: Shape }>(items: T[], p: Pt, tolerance = HIT_TOLERANCE): T | null {
+export function pickShape<T extends { shape: Shape }>(items: T[], p: Pt, tolerance = HIT_TOLERANCE, bounds?: Bounds): T | null {
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i];
-    if (item && hitTest(item.shape, p, tolerance)) return item;
+    if (item && hitTest(item.shape, p, tolerance, bounds)) return item;
   }
   return null;
 }
@@ -69,7 +242,7 @@ export function clampPoint(p: Pt, bounds: Bounds): Pt {
   return { x: clamp(p.x, 0, bounds.width), y: clamp(p.y, 0, bounds.height) };
 }
 
-function extent(shape: Shape): { minX: number; maxX: number; minY: number; maxY: number } {
+function extent(shape: Exclude<Shape, PointShape>): { minX: number; maxX: number; minY: number; maxY: number } {
   switch (shape.kind) {
     case "hline": return { minX: 0, maxX: 0, minY: shape.y, maxY: shape.y };
     case "vline": return { minX: shape.x, maxX: shape.x, minY: 0, maxY: 0 };
@@ -79,6 +252,10 @@ function extent(shape: Shape): { minX: number; maxX: number; minY: number; maxY:
 
 /** Moves a shape without deforming it; the move stops where the shape would leave the bounds. */
 export function translateShape(shape: Shape, dx: number, dy: number, bounds: Bounds): Shape {
+  // A point drawing may run past the edges (into future bars), so it moves freely.
+  if (isPointShape(shape)) {
+    return { ...shape, pts: shape.pts.map((p) => ({ x: p.x + dx, y: p.y + dy })), rows: shape.rows?.map((r) => ({ ...r, y: r.y + dy })) };
+  }
   const e = extent(shape);
   const mx = shape.kind === "hline" ? 0 : clamp(dx, -e.minX, bounds.width - e.maxX);
   const my = shape.kind === "vline" ? 0 : clamp(dy, -e.minY, bounds.height - e.maxY);
@@ -93,7 +270,7 @@ export function translateShape(shape: Shape, dx: number, dy: number, bounds: Bou
  * What to paint. With `maxX` (the replay cursor) nothing is drawn to its right, so a drawing never
  * reaches into bars the user has not reached yet.
  */
-export function toPrimitive(shape: Shape, bounds: Bounds, maxX?: number): Primitive | null {
+export function toPrimitive(shape: Exclude<Shape, PointShape>, bounds: Bounds, maxX?: number): Primitive | null {
   const limit = maxX === undefined ? bounds.width : Math.min(bounds.width, maxX);
   switch (shape.kind) {
     case "hline": return limit < 0 ? null : { type: "line", x1: 0, y1: shape.y, x2: limit, y2: shape.y };
@@ -156,9 +333,9 @@ export function barStepSeconds(times: number[], fallback = 60): number {
   return step > 0 ? step : fallback;
 }
 
-/** A price read off the chart as a string, at most 4 decimals and at least 2. */
+/** A price read off the chart as a string, at most 5 decimals (a currency pair's) and at least 2. */
 export function priceString(value: number): string {
-  const text = value.toFixed(4).replace(/0+$/, "");
+  const text = value.toFixed(5).replace(/0+$/, "");
   const [whole = "0", frac = ""] = text.split(".");
   return `${whole}.${frac.padEnd(2, "0")}`;
 }

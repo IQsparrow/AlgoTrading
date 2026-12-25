@@ -6,17 +6,20 @@ the live-paper path and the Forex simulator refuse them (`backtest_only_features
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any
 
 from app.core.errors import ValidationError
-from app.strategies.dsl import StrategyDSL
+from app.strategies.dsl import MAX_GROUP_DEPTH, StrategyDSL
 from app.strategies.issues import ValidationIssue
 
 HUNDRED = Decimal(100)
 MAX_NET_STOP_PERCENT = Decimal(1000)
 VERSION_GATE_TEXT = "requires dsl_schema_version 1.5"
 SIGNAL_GATE = "requires dsl_schema_version 1.6"
+ORDERFLOW_GATE = "dsl_schema_version 1.7"
+GATE_TEXTS = (VERSION_GATE_TEXT, ORDERFLOW_GATE)
 PARTIAL_EXITS = "partial exits"
 MULTI_LEG = "multi-leg options"
 
@@ -64,13 +67,19 @@ def refuse_signal_model(dsl: StrategyDSL, where: str) -> None:
 
 
 def version_gate_issues(raw: Any) -> list[ValidationIssue]:
-    """Path-named findings for a 1.5 or 1.6 feature in an older document, read from the raw JSON."""
+    """Path-named findings for a newer feature in an older document, read from the raw JSON."""
     if not isinstance(raw, dict):
         return []
     issues: list[ValidationIssue] = []
     if raw.get("dsl_schema_version") != "1.6" and raw.get("signal_model") is not None:
         issues.append(ValidationIssue("signal_model", f"a signal model {SIGNAL_GATE}"))
-    if raw.get("dsl_schema_version") in ("1.5", "1.6"):
+    if raw.get("dsl_schema_version") != "1.7":
+        for name in ("entry", "exit", "short_entry", "short_exit"):
+            issues.extend(
+                ValidationIssue(path, f"an order-flow condition requires {ORDERFLOW_GATE}")
+                for path in _orderflow_paths(raw.get(name), name)
+            )
+    if raw.get("dsl_schema_version") in ("1.5", "1.6", "1.7"):
         return issues
     risk = raw.get("risk")
     if isinstance(risk, dict) and risk.get("partial_exits") is not None:
@@ -78,6 +87,18 @@ def version_gate_issues(raw: Any) -> list[ValidationIssue]:
     if raw.get("options") is not None:
         issues.append(ValidationIssue("options", f"a list of option legs {VERSION_GATE_TEXT}"))
     return issues
+
+
+def _orderflow_paths(group: Any, path: str, depth: int = 1) -> Iterator[str]:
+    listed = group.get("conditions") if isinstance(group, dict) else None
+    if not isinstance(listed, list) or depth > MAX_GROUP_DEPTH:
+        return
+    for i, cond in enumerate(listed):
+        at = f"{path}.conditions[{i}]"
+        if isinstance(cond, dict) and cond.get("type") == "orderflow":
+            yield at
+        else:
+            yield from _orderflow_paths(cond, at, depth + 1)
 
 
 def check_partial_exits(dsl: StrategyDSL, errors: list[ValidationIssue]) -> None:

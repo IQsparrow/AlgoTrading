@@ -29,6 +29,10 @@ import { StrategyStudio } from "../StrategyStudio";
 import { TradingScreen } from "../TradingScreen";
 import { openOnChart } from "../../lib/chartLayout";
 import { MarketFlow } from "../MarketFlow";
+import { IndiaFlowPanel } from "../india-orderflow/IndiaFlowPanel";
+import { OrderFlowPanel } from "../orderflow/OrderFlowPanel";
+import type { ReplayMoment } from "../orderflow/ReplayTab";
+import type { FlowPick } from "../orderflow/StrategyTab";
 import { MarketHeatmap } from "../MarketHeatmap";
 import { UnderlyingsScreen } from "../UnderlyingsScreen";
 import { Watchlist } from "../Watchlist";
@@ -80,6 +84,9 @@ interface Drafts {
   optionHint: "CE" | "PE" | null;
   sweepDraft: SweepDraft | null;
   botDraft: BotDraft | null;
+  /** The strategy on the OrderFlow check; it stays chosen until another one is. */
+  flowPick: FlowPick | null;
+  flowMoment: ReplayMoment | null;
 }
 
 /** The header, the banner, and the screen for the market and menu in the address. */
@@ -104,7 +111,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   }), []);
   const [rates, setRates] = useState<RatesMeta | null>(null);
   const [ratesDismissed, setRatesDismissed] = useState(() => window.sessionStorage.getItem(RATES_DISMISSED_KEY) === "1");
-  const [drafts, setDrafts] = useState<Drafts>({ backtestTarget: null, optionHint: null, sweepDraft: null, botDraft: null });
+  const [drafts, setDrafts] = useState<Drafts>({ backtestTarget: null, optionHint: null, sweepDraft: null, botDraft: null, flowPick: null, flowMoment: null });
   const [exchange, setExchange] = useState<MarketStatus | null>(null);
   const [exchangeFailed, setExchangeFailed] = useState(false);
   const [connections, setConnections] = useState<Mt5Connection[] | null>(null);
@@ -263,7 +270,8 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
           onOpenBacktests={(pick) => { setDraft({ backtestTarget: pick }); go(resolvePlace(placeOf(market, "backtests"), role)); }}
           optionHint={drafts.optionHint} onOptionHintUsed={() => setDraft({ optionHint: null })} onOpenAiSettings={() => open("ai")}
           sweepDraft={drafts.sweepDraft} onSweepDraftUsed={() => setDraft({ sweepDraft: null })}
-          onCreateBot={(draft) => { setDraft({ botDraft: draft }); open("mt5-bots"); }} />
+          onCreateBot={(draft) => { setDraft({ botDraft: draft }); open("mt5-bots"); }}
+          orderFlow={forex} onCheckOrderFlow={(flowPick) => { setDraft({ flowPick }); go(resolvePlace(placeOf(market, "orderflow", "strategy"), role)); }} />
       );
     }
     if (menu === "home") {
@@ -273,6 +281,10 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
         else go(resolvePlace(placeOf(market, target), role));
       }} />;
     }
+    if (menu === "orderflow" && market === "india") return <IndiaFlowPanel role={role} tab={tab} onOpenConnections={() => go(placeOf("india", "settings", "connections", "flattrade"))} />;
+    if (menu === "orderflow") return <OrderFlowPanel role={role} tab={tab} pick={drafts.flowPick} onPick={(flowPick) => setDraft({ flowPick })} onOpenAiSettings={() => open("ai")}
+      moment={drafts.flowMoment} onReplay={(flowMoment) => { setDraft({ flowMoment }); go(resolvePlace(placeOf(market, "orderflow", "replay"), role)); }}
+      onMomentUsed={() => setDraft({ flowMoment: null })} />;
     if (market === "india") {
       if (menu === "markets" && tab === "heatmap") return <MarketHeatmap role={role} onOpenChart={(instrument) => { openOnChart(window.localStorage, instrument); go(resolvePlace(placeOf("india", "chart"), role)); }} />;
       if (menu === "markets" && tab === "flow") return <MarketFlow role={role} />;

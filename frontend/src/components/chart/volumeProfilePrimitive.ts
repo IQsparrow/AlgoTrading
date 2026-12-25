@@ -22,6 +22,7 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
   private series: ISeriesApi<SeriesType> | null = null;
   private requestUpdate: (() => void) | null = null;
   private bars: readonly ProfileBar[] = [];
+  private given: VolumeProfile | null = null;
   private colours: ProfileColours;
   private readonly views: ISeriesPrimitivePaneView[];
 
@@ -79,6 +80,12 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
     this.requestUpdate?.();
   }
 
+  /** A profile counted from real trades, instead of the estimate from the bars on screen. */
+  setProfile(profile: VolumeProfile | null): void {
+    this.given = profile;
+    this.requestUpdate?.();
+  }
+
   setColours(colours: ProfileColours): void {
     this.colours = colours;
     this.requestUpdate?.();
@@ -86,6 +93,7 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
 
   /** The profile of the bars now on screen, or null when none are. */
   visibleProfile(): VolumeProfile | null {
+    if (this.given !== null) return this.given;
     const range = this.chart?.timeScale().getVisibleLogicalRange() ?? null;
     if (range === null || this.bars.length === 0) return null;
     const from = Math.max(0, Math.ceil(range.from));

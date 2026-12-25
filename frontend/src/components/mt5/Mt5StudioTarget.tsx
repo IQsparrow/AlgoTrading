@@ -34,13 +34,15 @@ interface Props {
   strategyId: string;
   versionId: string;
   onCreateBot: (draft: { strategyId: string; versionId: string; symbol: string; timeframe: Mt5Timeframe }) => void;
+  /** The strategy has order-flow rules, which a bot refuses. */
+  refused?: boolean;
 }
 
 /**
  * Point the open strategy at a symbol of a connected broker account: its indicators are read on the stored
  * closed bars of that symbol, so the numbers are what a bot would see. A saved version can then be made into a bot.
  */
-export function Mt5StudioTarget({ dsl, strategyId, versionId, onCreateBot }: Props) {
+export function Mt5StudioTarget({ dsl, strategyId, versionId, onCreateBot, refused = false }: Props) {
   const [connections, setConnections] = useState<Mt5Connection[] | null>(null);
   const [connectionId, setConnectionId] = useState("");
   const [search, setSearch] = useState("");
@@ -114,8 +116,8 @@ export function Mt5StudioTarget({ dsl, strategyId, versionId, onCreateBot }: Pro
         </ul>
       )}
       {error !== "" && <Banner tone="danger" text={error} />}
-      <Button variant="primary" disabled={versionId === "" || strategyId === ""} onClick={() => onCreateBot({ strategyId, versionId, symbol, timeframe })}
-        title={versionId === "" ? "Save a version first: a bot runs a saved, unchangeable version" : undefined}>
+      <Button variant="primary" disabled={versionId === "" || strategyId === "" || refused} onClick={() => onCreateBot({ strategyId, versionId, symbol, timeframe })}
+        title={refused ? "A bot has no order-flow data, so it refuses these rules" : versionId === "" ? "Save a version first: a bot runs a saved, unchangeable version" : undefined}>
         Make a bot from this version
       </Button>
     </div>

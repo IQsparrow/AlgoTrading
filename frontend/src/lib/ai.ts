@@ -4,6 +4,8 @@ import type { AiCallUsage, AiConnection, AiProvider, AiUsage } from "../api/ai";
 export const USE_CASE_LABELS: Record<string, string> = {
   strategy_draft: "Model for strategy drafts",
   explain_backtest: "Model for backtest commentary",
+  telegram_parse: "Model for reading Telegram signals",
+  orderflow_analysis: "Model for the order flow analyst",
 };
 
 export interface AiErrorInfo {

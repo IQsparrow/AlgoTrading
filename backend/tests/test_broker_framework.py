@@ -16,6 +16,7 @@ from tests.broker_kit import NOW, ExampleBroker, assert_conforms
 
 SAMPLES = {
     "flattrade": {"api_key": "SAMPLE-KEY-123", "api_secret": "SAMPLE-SECRET-456"},
+    "upstox": {"access_token": "SAMPLE-ANALYTICS-TOKEN-789"},
 }
 
 

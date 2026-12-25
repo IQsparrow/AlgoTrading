@@ -83,6 +83,8 @@ def test_atm_call_backtest_runs_under_in_fno_v1_and_settles_at_expiry(
     run = r.json()
     assert run["status"] == "SUCCEEDED"
     assert run["cost_model"]["model_id"] == "in_fno_v1"
+    # The index bars of a modelled run are built in memory; the result must still say so.
+    assert run["data_snapshot"]["bar_source"] == "synthetic"
     assert len(run["result_sha256"]) == 64
 
     items = run["costs_itemized"]

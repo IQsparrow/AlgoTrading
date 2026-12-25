@@ -75,4 +75,6 @@ def configure_logging(level: int = logging.INFO) -> None:
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level)
+    # At DEBUG this library writes every frame: the broker sign-in with its token, and each tick.
+    logging.getLogger("websockets").setLevel(max(level, logging.INFO))
     install_access_log_redaction()

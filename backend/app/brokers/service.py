@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.brokers import crypto, registry
-from app.brokers.contract import BrokerCredentials, BrokerDescriptor, CheckResult
+from app.brokers.contract import BrokerCredentials, BrokerDescriptor, Capability, CheckResult
 from app.core.config import get_settings
 from app.core.errors import Forbidden, NotFoundError, ValidationError
 from app.core.time import now_utc
@@ -177,6 +177,9 @@ def set_live(db: Session, user: User, connection_id: str, live: bool) -> BrokerC
     connection = get_connection(db, user, connection_id)
     if live and user.role != ROLE_OWNER:
         raise Forbidden("only the server owner can choose the live market-data connection")
+    descriptor = registry.get(connection.broker_id).descriptor
+    if live and Capability.LIVE_QUOTES not in descriptor.capabilities:
+        raise ValidationError(f"{descriptor.name} gives no live quotes, so it cannot be live")
     if live:
         for other in list_connections(db, user):
             if other.id != connection.id and other.is_live:

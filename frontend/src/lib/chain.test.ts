@@ -100,6 +100,7 @@ describe("labels", () => {
     expect(dataSourceLabel("synthetic")).toBe("SYNTHETIC");
     expect(dataSourceLabel("SYNTHETIC")).toBe("SYNTHETIC");
     expect(dataSourceLabel("flattrade_live")).toBe("REAL");
+    expect(dataSourceLabel("fx_synthetic")).toBe("SYNTHETIC");
     expect(dataSourceLabel("bhavcopy")).toBe("REAL");
   });
 

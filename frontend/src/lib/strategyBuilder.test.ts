@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addIndicator, addRuleRow, blankDsl, indicatorUses, operandChoices, removeIndicator, setCondition, setIndicatorParam, setOperand, setShortRules } from "./strategyBuilder";
+import type { OrderFlowCondition, StrategyDsl } from "../api/types";
+import { addIndicator, blankDsl, indicatorUses, newRule, operandChoices, removeIndicator, setCondition, setIndicatorParam, setOperand, setShortRules } from "./strategyBuilder";
 
 describe("strategy builder", () => {
   it("gives new indicators readable, unique ids", () => {
@@ -22,7 +23,7 @@ describe("strategy builder", () => {
   });
 
   it("renames an automatic id and its references, but keeps a hand-named one", () => {
-    let dsl = setOperand(addIndicator(blankDsl(), "SMA"), "entry", 0, "right", "sma_50");
+    let dsl = setOperand(addIndicator(blankDsl(), "SMA"), ["entry", "conditions", 0], "right", "sma_50");
     dsl = setIndicatorParam(dsl, 0, "period", 200);
     expect(dsl.indicators[0].id).toBe("sma_200");
     expect(dsl.entry.conditions[0]).toMatchObject({ right: "sma_200" });
@@ -33,20 +34,36 @@ describe("strategy builder", () => {
   });
 
   it("switches between compare and crossover with one list", () => {
-    const cross = setCondition(blankDsl(), "entry", 0, "cross_below");
+    const cross = setCondition(blankDsl(), ["entry", "conditions", 0], "cross_below");
     expect(cross.entry.conditions[0]).toMatchObject({ type: "crossover", direction: "below" });
-    expect(setCondition(cross, "entry", 0, ">=").entry.conditions[0]).toMatchObject({ type: "compare", op: ">=" });
+    expect(setCondition(cross, ["entry", "conditions", 0], ">=").entry.conditions[0]).toMatchObject({ type: "compare", op: ">=" });
   });
 
   it("starts a new rule on the last indicator against a number", () => {
-    const dsl = addRuleRow(addIndicator(blankDsl(), "RSI"), "entry");
-    expect(dsl.entry.conditions[1]).toEqual({ type: "compare", left: "rsi_14", op: ">", right: { const: "" } });
+    expect(newRule(addIndicator(blankDsl(), "RSI"))).toEqual({ type: "compare", left: "rsi_14", op: ">", right: { const: "" } });
   });
 
   it("mirrors long rules into short rules", () => {
-    const dsl = setShortRules(setCondition(blankDsl(), "entry", 0, "cross_above"), true);
+    const dsl = setShortRules(setCondition(blankDsl(), ["entry", "conditions", 0], "cross_above"), true);
     expect(dsl.short_entry?.conditions[0]).toMatchObject({ direction: "below" });
     expect(dsl.short_exit?.conditions[0]).toMatchObject({ op: ">" });
     expect(dsl.dsl_schema_version).toBe("1.1");
+  });
+
+  it("mirrors order-flow rules: the other side, the other direction and the other sign", () => {
+    const flow = (metric: string, params: OrderFlowCondition["params"], op?: ">" | "<=", value?: string): OrderFlowCondition => ({ type: "orderflow", metric, params, ...(op ? { op, value } : {}) });
+    const mirrored = (c: OrderFlowCondition) => {
+      const dsl: StrategyDsl = { ...blankDsl(), dsl_schema_version: "1.7", entry: { type: "group", op: "AND", conditions: [c] } };
+      const short = setShortRules(dsl, true);
+      expect(short.dsl_schema_version).toBe("1.7");
+      return short.short_entry?.conditions[0];
+    };
+    expect(mirrored(flow("delta", {}, ">", "5"))).toMatchObject({ op: "<", value: "-5" });
+    expect(mirrored(flow("cvd_change", { bars: 5 }, "<=", "-2.5"))).toMatchObject({ op: ">=", value: "2.5", params: { bars: 5 } });
+    expect(mirrored(flow("vah_distance", {}, ">", "0"))).toMatchObject({ metric: "val_distance", op: "<", value: "0" });
+    expect(mirrored(flow("wall_distance", { side: "BID", min_score: 60 }, "<=", "1"))).toMatchObject({ op: "<=", value: "1", params: { side: "ASK", min_score: 60 } });
+    expect(mirrored(flow("structure_break", { way: "UP", kind: "BOS" }))).toEqual(flow("structure_break", { way: "DOWN", kind: "BOS" }));
+    expect(mirrored(flow("stacked_imbalance", { side: "BUY", min_qty: "0" }))).toEqual(flow("stacked_imbalance", { side: "SELL", min_qty: "0" }));
+    expect(mirrored(flow("volume_percentile", { bars: 60 }, ">", "90"))).toMatchObject({ op: ">", value: "90" });
   });
 });

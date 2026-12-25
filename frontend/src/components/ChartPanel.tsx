@@ -15,7 +15,7 @@ import {
 } from "lightweight-charts";
 import type { Mt5Timeframe } from "../api/mt5";
 import type { ChartTimeframe } from "../api/types";
-import { type Bar, formatAxisTime, formatIst, isIntraday } from "../lib/candles";
+import { type Bar, formatAxisTime, formatIst, isIntraday, needsScrollToNewest } from "../lib/candles";
 import { barChange, indexAtOrBefore, samePoints } from "../lib/chartData";
 import { DEFAULT_STYLE, heikinAshi, usesCandleSeries, type ChartStyle, type ChartType } from "../lib/chartStyle";
 import { isChartAlive, removeChart } from "../lib/chartLifecycle";
@@ -165,6 +165,9 @@ interface Props {
   /** Drawings for this instrument and timeframe, and how they are edited. */
   drawings: Drawing[];
   tool: DrawingTool;
+  stamp?: string;
+  magnet?: boolean;
+  locked?: boolean;
   selectedDrawingId: string | null;
   /** True while replaying: drawings are cut off at the newest bar. */
   replay: boolean;
@@ -254,6 +257,9 @@ export function ChartPanel({
   drawings,
   tool,
   selectedDrawingId,
+  stamp,
+  magnet,
+  locked,
   replay,
   onDrawingsChange,
   onSelectDrawing,
@@ -507,7 +513,7 @@ export function ChartPanel({
     } else if (change.kind === "none") {
       return;
     } else if (followPropRef.current && wasFollowing) {
-      scale.scrollToRealTime();
+      if (needsScrollToNewest(scale.getVisibleLogicalRange(), bars.length - 1)) scale.scrollToRealTime();
       followRef.current = true;
     } else if (change.kind === "reset" && previousRange) {
       scale.setVisibleRange(previousRange);
@@ -706,7 +712,7 @@ export function ChartPanel({
       </div>
       <div ref={containerRef} className="chart-canvas" />
       <DrawingLayer host={containerRef.current} chart={chartApi?.chart ?? null} series={chartApi?.candles ?? null} bars={bars} drawings={drawings} tool={tool}
-        selectedId={selectedDrawingId} replay={replay} onChange={onDrawingsChange} onSelect={onSelectDrawing} onToolChange={onToolChange} />
+        stamp={stamp} magnet={magnet} locked={locked} selectedId={selectedDrawingId} replay={replay} onChange={onDrawingsChange} onSelect={onSelectDrawing} onToolChange={onToolChange} />
       {panes.map((pane) => (
         <IndicatorPane key={pane.id ?? pane.title} main={chartApi?.chart ?? null} pane={pane} timeframe={timeframe} zone={zone} theme={theme} />
       ))}

@@ -175,6 +175,7 @@ def _recordings(db: Session) -> dict[str, Any]:
     return {
         "recordings": items,
         "cap": settings.tick_max_recordings,
+        "keep_days": settings.tick_keep_days,
         "feed_on": feed_on,
         "feed_reason": "" if feed_on else live_runtime.feed_reason("IDLE", True),
         "market_open": sessions.is_market_open(now_utc()),

@@ -300,7 +300,10 @@ export function Mt5ChartPane({
           markers={allMarks}
           onNearStart={loadEarlier}
           onAnchorChange={() => undefined}
-          drawings={drawings.drawings}
+          drawings={drawings.visibleDrawings}
+          stamp={drawings.stamp}
+          magnet={drawings.magnet}
+          locked={drawings.locked}
           tool={active ? drawings.tool : "select"}
           selectedDrawingId={active ? drawings.selectedDrawingId : null}
           replay={replay.active}
@@ -357,7 +360,9 @@ export function Mt5ChartPane({
 
       <WorkspaceSlot name="drawing" active={active}>
         <DrawingToolbar tool={drawings.tool} hasSelection={drawings.selectedDrawingId !== null} count={drawings.drawings.length} replay={replay.active}
-          onTool={drawings.setTool} onDelete={drawings.deleteSelected} />
+          stamp={drawings.stamp} hidden={drawings.hidden} onTool={drawings.setTool} onStamp={drawings.setStamp} onHidden={drawings.toggleHidden}
+          magnet={drawings.magnet} locked={drawings.locked} onMagnet={drawings.toggleMagnet} onLocked={drawings.toggleLocked}
+          onDelete={drawings.deleteSelected} onClear={drawings.clearAll} />
       </WorkspaceSlot>
 
       <WorkspaceSlot name="status" active={active}>

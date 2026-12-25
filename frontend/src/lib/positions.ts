@@ -41,6 +41,13 @@ export function featureSkips(skipped: { ts: string; reason: string }[]): { ts: s
   return skipped.filter((s) => NOTE_PREFIXES.some((p) => s.reason.startsWith(p)));
 }
 
+/** Why signals were skipped, most frequent first: what a run with no trades has to explain itself. */
+export function skipReasons(skipped: { reason: string }[]): { reason: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const s of skipped) counts.set(s.reason, (counts.get(s.reason) ?? 0) + 1);
+  return [...counts].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count);
+}
+
 /** "3 positions, 5 rows" beside the metrics, which count rows. */
 export function positionsSummary(positions: number, rows: number): string {
   return `${positions} position${positions === 1 ? "" : "s"} · ${rows} trade row${rows === 1 ? "" : "s"}`;

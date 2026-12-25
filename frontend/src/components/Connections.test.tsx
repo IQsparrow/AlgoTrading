@@ -26,7 +26,7 @@ vi.mock("../api/connections", () => ({
 }));
 
 const broker: BrokerInfo = {
-  id: "flattrade", name: "Flattrade", auth: "redirect", capabilities: ["quotes"], docs_url: null, notes: "", daily_login: true,
+  id: "flattrade", name: "Flattrade", auth: "redirect", capabilities: ["live_quotes"], docs_url: null, notes: "", daily_login: true,
   data_cost: "free", orders: false,
   fields: [{ name: "api_key", label: "API key", secret: true, required: true, help: "", choices: null }],
 };
@@ -64,6 +64,17 @@ describe("Connections", () => {
     }
     expect(screen.getAllByText("Owner only").length).toBeGreaterThan(0);
     for (const name of ["Test", "Edit", "Delete"]) expect(button(name).disabled).toBe(false);
+  });
+
+  it("offers no Set live for a broker without live quotes, so it can never replace the live one", async () => {
+    const upstox: BrokerInfo = { ...broker, id: "upstox", name: "Upstox", auth: "token", capabilities: ["live_depth"] };
+    vi.mocked(api.listBrokers).mockResolvedValue({ items: [broker, upstox] });
+    vi.mocked(api.listConnections).mockResolvedValue({ items: [{ ...connection, is_live: false }, { ...connection, id: "c2", broker_id: "upstox", label: "Order flow", is_live: false }] });
+    render(<Connections role="owner" />);
+    const card = (await screen.findByText("Order flow")).closest("li") as HTMLElement;
+    expect(within(card).queryByRole("button", { name: "Set live" })).toBeNull();
+    expect(within(card).getByRole("button", { name: "Test" })).toBeTruthy();
+    expect(within(screen.getByText("Main").closest("li") as HTMLElement).getByRole("button", { name: "Set live" })).toBeTruthy();
   });
 
   it("enables the owner controls and calls the API only on click", async () => {

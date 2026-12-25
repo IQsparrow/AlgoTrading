@@ -13,7 +13,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from app.indicators.registry import normalize_params
 from app.strategies.checks_v15 import (
-    VERSION_GATE_TEXT,
+    GATE_TEXTS,
     check_option_legs,
     check_partial_exits,
     version_gate_issues,
@@ -32,6 +32,7 @@ from app.strategies.dsl import (
     split_reference,
 )
 from app.strategies.issues import ValidationIssue
+from app.strategies.orderflow import check_orderflow
 
 
 @dataclass
@@ -71,7 +72,7 @@ def validate_dsl(raw: Any) -> ValidationResult:
             + [
                 ValidationIssue(_format_loc(e["loc"]), e["msg"])
                 for e in exc.errors()
-                if not (gate and VERSION_GATE_TEXT in e["msg"])
+                if not (gate and any(text in e["msg"] for text in GATE_TEXTS))
             ],
         )
 
@@ -85,6 +86,7 @@ def validate_dsl(raw: Any) -> ValidationResult:
     _check_risk(dsl, errors)
     check_partial_exits(dsl, errors)
     check_option_legs(dsl, errors)
+    check_orderflow(dsl, errors)
     if errors:
         return ValidationResult(dsl=None, errors=errors)
     return ValidationResult(dsl=dsl)

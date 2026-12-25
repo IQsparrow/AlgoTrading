@@ -96,7 +96,16 @@ export interface RuleGroup {
   conditions: RuleCondition[];
 }
 
-export type RuleCondition = CompareCondition | CrossoverCondition | RuleGroup;
+/** Rule document 1.7: an order-flow figure. A yes or no figure has no `op` and `value`. */
+export interface OrderFlowCondition {
+  type: "orderflow";
+  metric: string;
+  params: Record<string, string | number>;
+  op?: CompareCondition["op"] | null;
+  value?: string | null;
+}
+
+export type RuleCondition = CompareCondition | CrossoverCondition | OrderFlowCondition | RuleGroup;
 
 export interface StrategyIndicator {
   id: string;

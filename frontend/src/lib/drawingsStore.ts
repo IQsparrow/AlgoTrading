@@ -2,7 +2,20 @@
 export const DRAWINGS_VERSION = 1;
 export const MAX_DRAWINGS = 200;
 
-export type DrawingTool = "select" | "hline" | "trend" | "vline" | "rect";
+/** Drawings made of a list of anchor points (docs/16 section 11). */
+export type PointKind =
+  | "ray" | "extended" | "hray" | "channel" | "fib" | "fibext" | "abcd" | "xabcd" | "shoulders" | "long" | "short" | "brush" | "text" | "stamp";
+
+/** `measure` and `zoom` act on the chart and are never saved. */
+export type DrawingTool = "select" | "hline" | "trend" | "vline" | "rect" | PointKind | "measure" | "zoom";
+
+export const MAX_BRUSH_POINTS = 500;
+export const MAX_TEXT = 200;
+
+/** How many points each kind holds; the brush holds 2 to MAX_BRUSH_POINTS. A position is entry, target, stop. */
+export const POINT_COUNT: Record<Exclude<PointKind, "brush">, number> = {
+  ray: 2, extended: 2, hray: 1, channel: 3, fib: 2, fibext: 3, abcd: 4, xabcd: 5, shoulders: 7, long: 3, short: 3, text: 1, stamp: 1,
+};
 
 export interface AnchorPoint {
   time: number;
@@ -13,7 +26,16 @@ export type Drawing =
   | { id: string; kind: "hline"; price: string }
   | { id: string; kind: "vline"; time: number }
   | { id: string; kind: "trend"; a: AnchorPoint; b: AnchorPoint }
-  | { id: string; kind: "rect"; a: AnchorPoint; b: AnchorPoint };
+  | { id: string; kind: "rect"; a: AnchorPoint; b: AnchorPoint }
+  | PointDrawing;
+
+export interface PointDrawing {
+  id: string;
+  kind: PointKind;
+  points: AnchorPoint[];
+  /** The words of a text note, or the symbol of a stamp. */
+  text?: string;
+}
 
 export type DrawingsStatus = "ok" | "empty" | "version" | "corrupt";
 
@@ -45,8 +67,18 @@ export function isDrawing(value: unknown): value is Drawing {
     case "vline": return isTime(v.time);
     case "trend":
     case "rect": return isAnchor(v.a) && isAnchor(v.b);
-    default: return false;
+    default: return isPointDrawing(v);
   }
+}
+
+function isPointDrawing(v: Record<string, unknown>): boolean {
+  const points = v.points;
+  if (!Array.isArray(points) || !points.every(isAnchor)) return false;
+  if (v.kind === "brush") return points.length >= 2 && points.length <= MAX_BRUSH_POINTS;
+  if (typeof v.kind !== "string" || !Object.prototype.hasOwnProperty.call(POINT_COUNT, v.kind)) return false;
+  if (points.length !== POINT_COUNT[v.kind as keyof typeof POINT_COUNT]) return false;
+  if (v.kind === "text" || v.kind === "stamp") return typeof v.text === "string" && v.text.length > 0 && v.text.length <= MAX_TEXT;
+  return true;
 }
 
 export interface ReadResult {

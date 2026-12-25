@@ -3,7 +3,7 @@
 COMPOSE = docker compose --env-file .env -f infra/docker-compose.yml
 BACKEND_PY = backend/.venv/bin
 
-.PHONY: help up down restart-backend check check-backend check-frontend migrate-check clean hygiene
+.PHONY: help up down sample-up sample-down restart-backend check check-backend check-frontend migrate-check clean hygiene
 
 help:
 	@grep -E "^[a-z-]+:.*##" Makefile | sed "s/:.*## /  -  /"
@@ -13,6 +13,14 @@ up: ## start the dev stack
 
 down: ## stop the dev stack (keeps data)
 	$(COMPOSE) down
+
+SAMPLE = docker compose -f infra/docker-compose.sample.yml
+
+sample-up: ## a second copy on sample data only, at http://127.0.0.1:5175
+	$(SAMPLE) up -d --build
+
+sample-down: ## stop the sample-data copy (keeps its data)
+	$(SAMPLE) down
 
 restart-backend: ## restart the backend container (applies migrations)
 	$(COMPOSE) restart backend

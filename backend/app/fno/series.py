@@ -97,6 +97,9 @@ def load_continuous(
                 Instrument.segment == "FUT",
                 Instrument.active.is_(True),
             )
+            # A fixed order: the bars are fingerprinted in it, and an unordered read can change
+            # between two identical runs.
+            .order_by(Instrument.expiry_date, Instrument.symbol)
         ).all()
     )
     # One source per series: real contracts replace synthetic ones for this underlying (D63).

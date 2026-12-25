@@ -3,12 +3,14 @@ import ReactFlow, { Background, Controls } from "reactflow";
 import type { Edge, Node } from "reactflow";
 import "reactflow/dist/style.css";
 import { errorMessage } from "../api/client";
+import { getFlowConditions, type FlowMetric } from "../api/orderflowStrategy";
 import { createStrategy, listStrategies, listTemplates, listVersions, saveVersion, validateDsl } from "../api/strategies";
 import type { StrategyDsl, StrategySummary, StrategyTemplate, StrategyVersion, ValidationIssue } from "../api/types";
 import { dslToGraph, parseDsl } from "../lib/strategyDsl";
 import type { StrategyGraph } from "../lib/strategyDsl";
 import { addOptionSelector, focusTarget, setIn } from "../lib/strategyForm";
 import { blankDsl } from "../lib/strategyBuilder";
+import { usesOrderFlow } from "../lib/orderflowRules";
 import { formatIstDate, formatIstTime } from "../lib/format";
 import { AiDraftPanel } from "./AiDraftPanel";
 import { Mt5StudioTarget } from "./mt5/Mt5StudioTarget";
@@ -39,11 +41,15 @@ interface Props {
   sweepDraft?: { strategyId: string; dsl: StrategyDsl; label: string } | null;
   onSweepDraftUsed?: () => void;
   /** Opens the Bots screen with a new bot started from a saved version and an MT5 symbol. */
+  /** Offers order-flow rules. A document that has them already can be edited anywhere. */
+  orderFlow?: boolean;
+  /** Opens the OrderFlow check on a saved version. */
+  onCheckOrderFlow?: (pick: { strategyId: string; versionId: string }) => void;
   onCreateBot?: (draft: { strategyId: string; versionId: string; symbol: string; timeframe: "M1" | "M5" | "M15" | "M30" | "H1" | "H4" | "D1" }) => void;
 }
 
 /** Strategies: list, form and JSON editors kept in sync, validation next to fields, versions. */
-export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHintUsed, onOpenAiSettings, sweepDraft = null, onSweepDraftUsed, onCreateBot }: Props) {
+export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHintUsed, onOpenAiSettings, sweepDraft = null, onSweepDraftUsed, onCreateBot, orderFlow = false, onCheckOrderFlow }: Props) {
   const [templates, setTemplates] = useState<StrategyTemplate[]>([]);
   const [strategies, setStrategies] = useState<StrategySummary[]>([]);
   const [strategyId, setStrategyId] = useState("");
@@ -64,6 +70,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   const [imported, setImported] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [sweepLabel, setSweepLabel] = useState("");
+  const [metrics, setMetrics] = useState<FlowMetric[] | null>(null);
 
   const parsed = useMemo(() => parseDsl(dslText), [dslText]);
   const graph: StrategyGraph | null = useMemo(() => {
@@ -75,6 +82,20 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
     }
   }, [parsed]);
 
+  const flowRules = useMemo(() => {
+    if (!parsed.ok) return false;
+    try {
+      return usesOrderFlow(parsed.dsl);
+    } catch {
+      return false;
+    }
+  }, [parsed]);
+
+  useEffect(() => {
+    if (!orderFlow && !flowRules) return;
+    getFlowConditions().then(setMetrics).catch((err: unknown) => setNotice(`Order-flow rules are not offered: ${errorMessage(err)}`));
+  }, [orderFlow, flowRules]);
+
   useEffect(() => {
     setLoadError("");
     setListLoading(true);
@@ -82,11 +103,11 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
       .then(([ts, list]) => {
         setTemplates(ts);
         setStrategies(list);
-        setDslText((current) => current || toText(blankDsl()));
+        setDslText((current) => current || toText(blankDsl(undefined, orderFlow)));
       })
       .catch((err: unknown) => setLoadError(errorMessage(err)))
       .finally(() => setListLoading(false));
-  }, [retry]);
+  }, [retry, orderFlow]);
 
   useEffect(() => {
     if (!strategyId) {
@@ -156,7 +177,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   };
 
   const startBlank = (name?: string) => {
-    setDslText(toText(blankDsl(name)));
+    setDslText(toText(blankDsl(name, orderFlow)));
     setAiDraft(false);
     setImported(false);
     setSweepLabel("");
@@ -304,8 +325,14 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
               title={!strategyId ? "Create or select a strategy first" : invalid ? "Fix the issues first" : undefined}>
               Save version
             </Button>
+            {onCheckOrderFlow && (orderFlow || flowRules) && (
+              <Button onClick={() => target && selected && onCheckOrderFlow({ strategyId: selected.id, versionId: target.id })} disabled={!target || !selected}>
+                Check on order flow
+              </Button>
+            )}
             <Button onClick={() => target && selected && onOpenBacktests?.({ strategyId: selected.id, versionId: target.id })}
-              disabled={!target || !selected || !onOpenBacktests}>
+              disabled={!target || !selected || !onOpenBacktests || flowRules}
+              title={flowRules ? "A backtest has no order-flow data, so it refuses these rules" : undefined}>
               Backtest this version
             </Button>
           </div>
@@ -316,7 +343,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
         ]} />
         <div role="tabpanel">
           {editorTab === "form" && (parsed.ok ? (
-            <StrategyForm dsl={parsed.dsl} issues={issues} onChange={(next) => setDslText(toText(next))} />
+            <StrategyForm dsl={parsed.dsl} issues={issues} onChange={(next) => setDslText(toText(next))} metrics={metrics} offerFlow={orderFlow || flowRules} />
           ) : <EmptyState message="Form unavailable while the JSON is invalid." />)}
           {editorTab === "json" && (
             <label className="studio-editor-label">
@@ -366,7 +393,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
               setNotice("AI draft loaded. It is not saved; review it, then Save version.");
             }} />
           )}
-          {railTab === "mt5" && onCreateBot && (<Mt5StudioTarget dsl={parsed.ok ? parsed.dsl : null} strategyId={strategyId} versionId={openedId} onCreateBot={onCreateBot} />)}
+          {railTab === "mt5" && onCreateBot && (<Mt5StudioTarget dsl={parsed.ok ? parsed.dsl : null} strategyId={strategyId} versionId={openedId} onCreateBot={onCreateBot} refused={flowRules} />)}
           {railTab === "versions" && (strategyId === "" ? <EmptyState message="Select a strategy to see its versions." />
             : versions.length === 0 ? <EmptyState message="No saved versions yet." /> : (
               <ul className="studio-versions">

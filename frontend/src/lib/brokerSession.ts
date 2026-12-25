@@ -9,7 +9,7 @@ import type { PillTone } from "./shell";
 /** Shown for any value the broker did not send; never a zero. */
 export const EMPTY = "—";
 
-/** Where the owner logs in to the broker (Settings > Connections > Flattrade). */
+/** Where the owner logs in to the broker (Settings > Connections > Brokers). */
 export const CONNECTIONS_HASH = placeHash(placeOf("india", "settings", "connections", "flattrade"));
 
 export type SessionKind = "connected" | "expired" | "none" | "unknown";

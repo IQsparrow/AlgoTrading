@@ -79,6 +79,13 @@ export function istClock(iso: string, seconds = false): string {
   return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined, hour12: false, timeZone: "Asia/Kolkata" });
 }
 
+/** A size on disk: 950 bytes, 12.5 MB, 3.40 GB. */
+export function sizeText(bytes: number): string {
+  if (bytes < 1000) return `${bytes} bytes`;
+  if (bytes < 1e6) return `${(bytes / 1e3).toFixed(1)} KB`;
+  return bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(2)} GB`;
+}
+
 /** The IST calendar day of a UTC instant, as "Fri 25 Dec". */
 export function istDay(iso: string): string {
   const date = new Date(iso);

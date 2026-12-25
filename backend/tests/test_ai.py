@@ -108,7 +108,12 @@ def test_providers_list_anthropic_with_current_models(client, auth_headers):
         "claude-sonnet-5-5",
         "claude-haiku-5-5",
     }
-    assert body["use_cases"] == ["strategy_draft", "explain_backtest", "telegram_parse"]
+    assert body["use_cases"] == [
+        "strategy_draft",
+        "explain_backtest",
+        "telegram_parse",
+        "orderflow_analysis",
+    ]
     assert client.get("/api/v1/ai/providers").status_code == 401
 
 

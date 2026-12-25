@@ -21,6 +21,9 @@ export function conditionLabel(c: RuleCondition): string {
   if (c.type === "crossover") {
     return `${operandLabel(c.left)} crosses ${c.direction} ${operandLabel(c.right)}`;
   }
+  if (c.type === "orderflow") {
+    return [c.metric.replace(/_/g, " "), ...Object.values(c.params), c.op, c.value].filter((part) => part != null).join(" ");
+  }
   return `${c.op} group (${c.conditions.length})`;
 }
 
@@ -102,6 +105,14 @@ export function dslToGraph(dsl: StrategyDsl): StrategyGraph {
 
     if (cond.type === "group") {
       cond.conditions.forEach((child, i) => visit(child, id, `${path}.${i}`));
+      return;
+    }
+    if (cond.type === "orderflow") {
+      if (!priceIds.has("orderflow")) {
+        priceIds.add("orderflow");
+        nodes.push({ id: "orderflow", label: "Order flow", kind: "source", x: SOURCE_X, y: (dsl.indicators.length + priceIds.size - 1) * ROW });
+      }
+      edges.push({ id: `e${edges.length}`, source: "orderflow", target: id });
       return;
     }
     for (const operand of [cond.left, cond.right]) {

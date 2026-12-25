@@ -26,6 +26,7 @@ from app.backtest.simulator import SimConfig, SimResult, SimulationError, TradeR
 from app.core.errors import AppError, NotFoundError, ValidationError
 from app.core.money import money, price
 from app.core.time import as_utc, now_utc
+from app.data.broker_history import bar_source
 from app.data.provision import ensure_market_data
 from app.data.quality import FLAG_GAP, FLAG_OFF_SESSION, FLAG_OUTLIER
 from app.data.timeframes import INTERVAL_SECONDS
@@ -51,6 +52,7 @@ from app.options.pricer import OptionPricer
 from app.strategies.checks_v15 import refuse_signal_model
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar
+from app.strategies.orderflow import refuse_orderflow
 from app.strategies.validator import shorts_rejected
 
 COST_MODELS: dict[str, CostModel] = {IN_EQUITY_INTRADAY_V1.model_id: IN_EQUITY_INTRADAY_V1}
@@ -121,6 +123,8 @@ class PreparedRun:
     data_snapshot: dict[str, Any]
     bar_times: tuple[datetime, ...]  # open time of every bar inside the requested range
     execute: Callable[[StrategyDSL], Executed]
+    # Where the bars came from. Stored beside the data snapshot, not in the hashed report.
+    bar_source: str = ""
 
 
 def _jsonable(value: Any) -> Any:
@@ -237,7 +241,9 @@ def _build_report(
             "initial_capital": money(params.initial_capital),
             "slippage_bps": params.slippage_bps,
             "lot_size": config.lot_size,
-            "tick_size": config.tick_size,
+            # Written one way: a freshly set 0.05 and a loaded 0.050000 are the same tick, and the
+            # report is fingerprinted as text.
+            "tick_size": price(config.tick_size),
         },
         "cost_model": cost_model.to_json(),
         "costs_itemized": _costs_itemized(result.trades),
@@ -278,6 +284,7 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
     version = _load_owned_version(db, user, params.strategy_version_id)
     dsl = StrategyDSL.model_validate(version.dsl_json)
     refuse_signal_model(dsl, "the Indian backtest")
+    refuse_orderflow(dsl, "the Indian backtest")
     timeframe = dsl.context.timeframe
 
     instrument = db.get(Instrument, params.instrument_id)
@@ -597,6 +604,10 @@ def prepare_backtest(db: Session, user: User, params: BacktestParams) -> Prepare
         data_snapshot=snapshot,
         bar_times=tuple(as_utc(r.ts_utc) for r in in_range),
         execute=execute,
+        # Modelled option runs build the underlying bars in memory, with no load record to read.
+        bar_source="synthetic"
+        if any(not r.instrument_id for r in rows)
+        else bar_source(db, {r.instrument_id for r in rows}, timeframe, instrument.data_source),
     )
 
 
@@ -613,7 +624,9 @@ def store_run(db: Session, user: User, prepared: PreparedRun, executed: Executed
         status="SUCCEEDED",
         cost_model_json=prepared.cost_model_json,
         config_json=_jsonable(report["config"]),
-        data_snapshot_json=_jsonable(report["data_snapshot"]),
+        data_snapshot_json=_jsonable(
+            {**report["data_snapshot"], "bar_source": prepared.bar_source}
+        ),
         report_json=_jsonable(report),
         result_sha256=canonical_sha256(report),
         premium_source_json=prepared.premium_source,

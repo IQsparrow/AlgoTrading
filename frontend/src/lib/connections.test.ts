@@ -22,7 +22,7 @@ const broker: BrokerInfo = {
   id: "flattrade",
   name: "Flattrade",
   auth: "redirect",
-  capabilities: ["quotes"],
+  capabilities: ["live_quotes"],
   fields: [
     { name: "user_id", label: "User id", secret: false, required: true, help: "", choices: null },
     { name: "api_key", label: "API key", secret: true, required: true, help: "", choices: null },

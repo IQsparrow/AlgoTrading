@@ -237,6 +237,9 @@ export interface TickRecordings {
   feed_on: boolean;
   feed_reason: string;
   market_open: boolean;
+  /** Recorded trades older than this are deleted; 0 keeps them. */
+  keep_days: number;
+  recorder: { not_streaming: number; last_error: string };
 }
 
 export function getTickRecordings(signal?: AbortSignal): Promise<TickRecordings> {

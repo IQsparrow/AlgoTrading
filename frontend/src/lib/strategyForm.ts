@@ -1,9 +1,9 @@
-import type { RuleCondition, RuleOperand, StrategyDsl, ValidationIssue } from "../api/types";
+import type { RuleOperand, StrategyDsl, ValidationIssue } from "../api/types";
 
 export type Path = (string | number)[];
 export type Section = "entry" | "exit" | "short_entry" | "short_exit";
 
-const VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"];
+const VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"];
 
 export const MARKET_SESSIONS = [
   { value: "sydney", label: "Sydney" },
@@ -43,6 +43,13 @@ export function setIn(dsl: StrategyDsl, path: Path, value: unknown): StrategyDsl
     node[last] = value;
   }
   return next;
+}
+
+/** One end of the entry times. With both ends empty entries are allowed all day. */
+export function setEntryTime(dsl: StrategyDsl, end: "start" | "end", value: string): StrategyDsl {
+  const now = dsl.context.session_filter ?? (end === "start" ? { start: "", end: "15:15" } : { start: "09:15", end: "" });
+  const next = { ...now, [end]: value.trim() };
+  return setIn(dsl, ["context", "session_filter"], next.start === "" && next.end === "" ? undefined : next);
 }
 
 /** exit_time needs DSL 1.3; clearing it removes the key and leaves the version alone. */
@@ -102,114 +109,6 @@ export function atrTrailingAvailable(dsl: StrategyDsl): boolean {
 
 export function operandText(operand: RuleOperand): string {
   return typeof operand === "string" ? operand : operand.const;
-}
-
-const NUMBER = /^-?\d+(\.\d+)?$/;
-
-/** A number is a constant; anything else names a price or indicator. */
-export function operandFromText(text: string): RuleOperand {
-  const trimmed = text.trim();
-  return NUMBER.test(trimmed) ? { const: trimmed } : trimmed;
-}
-
-export interface RuleRow {
-  index: number;
-  type: "compare" | "crossover";
-  left: string;
-  /** The comparison, or "above" / "below" for a crossover. */
-  op: string;
-  right: string;
-}
-
-export interface RulesView {
-  op: "AND" | "OR";
-  rows: RuleRow[];
-  /** Nested groups are shown as a count; edit them in JSON. */
-  groups: number;
-}
-
-export function rulesView(dsl: StrategyDsl, section: Section): RulesView | null {
-  const group = dsl[section];
-  if (group == null) {
-    return null;
-  }
-  const rows: RuleRow[] = [];
-  let groups = 0;
-  group.conditions.forEach((c, index) => {
-    if (c.type === "compare") {
-      rows.push({ index, type: "compare", left: operandText(c.left), op: c.op, right: operandText(c.right) });
-    } else if (c.type === "crossover") {
-      rows.push({ index, type: "crossover", left: operandText(c.left), op: c.direction, right: operandText(c.right) });
-    } else {
-      groups += 1;
-    }
-  });
-  return { op: group.op, rows, groups };
-}
-
-export function setRule(
-  dsl: StrategyDsl,
-  section: Section,
-  index: number,
-  patch: Partial<Pick<RuleRow, "left" | "op" | "right">>,
-): StrategyDsl {
-  const current = dsl[section]?.conditions[index];
-  if (current === undefined || current.type === "group") {
-    return dsl;
-  }
-  const next: Record<string, unknown> = { ...current };
-  if (patch.left !== undefined) {
-    next.left = operandFromText(patch.left);
-  }
-  if (patch.right !== undefined) {
-    next.right = operandFromText(patch.right);
-  }
-  if (patch.op !== undefined) {
-    next[current.type === "compare" ? "op" : "direction"] = patch.op;
-  }
-  return setIn(dsl, [section, "conditions", index], next);
-}
-
-export function setRuleKind(dsl: StrategyDsl, section: Section, index: number, kind: RuleRow["type"]): StrategyDsl {
-  const current = dsl[section]?.conditions[index];
-  if (current === undefined || current.type === "group" || current.type === kind) {
-    return dsl;
-  }
-  const replacement: RuleCondition =
-    kind === "crossover"
-      ? { type: "crossover", left: current.left, right: current.right, direction: "above" }
-      : { type: "compare", left: current.left, op: ">", right: current.right };
-  return setIn(dsl, [section, "conditions", index], replacement);
-}
-
-export function addRule(dsl: StrategyDsl, section: Section): StrategyDsl {
-  const group = dsl[section];
-  if (group == null) {
-    return dsl;
-  }
-  const left = dsl.indicators[0]?.id ?? "close";
-  return setIn(dsl, [section, "conditions", group.conditions.length], {
-    type: "compare",
-    left,
-    op: ">",
-    right: { const: "0" },
-  });
-}
-
-export function removeRule(dsl: StrategyDsl, section: Section, index: number): StrategyDsl {
-  const group = dsl[section];
-  if (group == null || group.conditions.length <= 1) {
-    return dsl;
-  }
-  return setIn(
-    dsl,
-    [section, "conditions"],
-    group.conditions.filter((_, i) => i !== index),
-  );
-}
-
-export function setPeriod(dsl: StrategyDsl, index: number, period: number): StrategyDsl {
-  return setIn(dsl, ["indicators", index, "params", "period"], period);
 }
 
 export function addOptionSelector(dsl: StrategyDsl, right: "CE" | "PE" = "CE"): StrategyDsl {

@@ -24,6 +24,7 @@ from app.backtest.simulator import SimulationError
 from app.core.errors import ValidationError
 from app.core.money import money, price
 from app.core.time import as_utc, now_utc
+from app.data.broker_history import bar_source
 from app.data.provision import ensure_market_data
 from app.data.timeframes import INTERVAL_SECONDS
 from app.db.models import Candle, Instrument, StrategyVersion
@@ -35,6 +36,7 @@ from app.fx.pairs import list_pairs, pair_for
 from app.fx.service import terms_of
 from app.strategies.checks_v15 import refuse_backtest_only, refuse_signal_model
 from app.strategies.dsl import StrategyDSL
+from app.strategies.orderflow import refuse_orderflow
 
 OPTION_KEYS = {
     "account_currency",
@@ -200,6 +202,7 @@ def prepare_fx_backtest(
     over them and stores nothing."""
     refuse_backtest_only(dsl, "the Forex simulator")
     refuse_signal_model(dsl, "the Forex simulator")
+    refuse_orderflow(dsl, "the Forex simulator")
     options = _options(params.fx)
     account_ccy: str = options["account_currency"]
     model: FxCostModel = options["cost_model"]
@@ -263,6 +266,7 @@ def prepare_fx_backtest(
         terms=terms,
         config=config,
         conversion=conversion,
+        source=bar_source(db, {instrument.id}, timeframe, instrument.data_source),
     )
 
 
@@ -284,6 +288,7 @@ def assemble_run(
     badge: str = FX_BADGE,
     snapshot_extra: dict[str, Any] | None = None,
     config_extra: dict[str, Any] | None = None,
+    source: str = "",
 ) -> PreparedRun:
     """The data snapshot, the replay and the report of one Forex window. The built-in pairs and
     broker symbols (D130) share it; the extras name what only a broker run has (its symbol
@@ -390,4 +395,5 @@ def assemble_run(
         data_snapshot=snapshot,
         bar_times=tuple(as_utc(r.ts_utc) for r in in_range),
         execute=execute,
+        bar_source=source or instrument.data_source,
     )

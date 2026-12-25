@@ -378,7 +378,9 @@ export function ChartPane({
   }, [strategyPick, instrumentId, timeframe, cursorIso]);
 
   const drawingsStorageKey = instrumentId ? drawingsKey(instrumentId, timeframe) : null;
-  const { drawings, tool, setTool, selectedDrawingId, setSelectedDrawingId, changeDrawings, deleteSelected, handleKey } = useDrawings(drawingsStorageKey, active);
+  const {
+    drawings, visibleDrawings, tool, setTool, stamp, setStamp, hidden, toggleHidden, magnet, toggleMagnet, locked, toggleLocked, selectedDrawingId, setSelectedDrawingId, changeDrawings, deleteSelected, clearAll, handleKey,
+  } = useDrawings(drawingsStorageKey, active);
 
   /** Keys of the focused chart: Left and Right step a replay, Space plays or pauses it, Delete and Escape edit drawings. */
   function onKey(action: ChartKeyAction): boolean {
@@ -438,7 +440,10 @@ export function ChartPane({
           onAnchorChange={(time) => {
             anchorRef.current = time;
           }}
-          drawings={drawings}
+          drawings={visibleDrawings}
+          stamp={stamp}
+          magnet={magnet}
+          locked={locked}
           tool={active ? tool : "select"}
           selectedDrawingId={active ? selectedDrawingId : null}
           replay={replay}
@@ -508,7 +513,8 @@ export function ChartPane({
         {replay && <span className="caption">Bars after the cursor are hidden. Click the chart, then use Left, Right and Space.</span>}
       </WorkspaceSlot>
       <WorkspaceSlot name="drawing" active={active}>
-        <DrawingToolbar tool={tool} hasSelection={selectedDrawingId !== null} count={drawings.length} replay={replay} onTool={setTool} onDelete={deleteSelected} />
+        <DrawingToolbar tool={tool} hasSelection={selectedDrawingId !== null} count={drawings.length} replay={replay} stamp={stamp} hidden={hidden} magnet={magnet} locked={locked} onMagnet={toggleMagnet} onLocked={toggleLocked}
+          onTool={setTool} onStamp={setStamp} onHidden={toggleHidden} onDelete={deleteSelected} onClear={clearAll} />
       </WorkspaceSlot>
       <WorkspaceSlot name="info" active={active}>
         <section className="cw-info" aria-label="Instrument">

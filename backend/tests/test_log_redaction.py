@@ -6,7 +6,7 @@ import logging
 
 from uvicorn.logging import AccessFormatter
 
-from app.core.logging import install_access_log_redaction, redact_query
+from app.core.logging import configure_logging, install_access_log_redaction, redact_query
 
 
 def _access_line(path: str) -> str:
@@ -50,3 +50,16 @@ def test_every_secret_key_is_redacted_case_insensitively():
 
 def test_paths_without_a_query_are_unchanged():
     assert redact_query("/api/v1/broker/flattrade/status") == "/api/v1/broker/flattrade/status"
+
+
+def test_debug_logging_never_writes_socket_frames() -> None:
+    """The broker sign-in is a frame that holds the session token (and every tick is a frame)."""
+    root = logging.getLogger()
+    handlers, level = root.handlers, root.level
+    try:
+        configure_logging(logging.DEBUG)
+        assert not logging.getLogger("websockets.client").isEnabledFor(logging.DEBUG)
+        assert logging.getLogger("app.live.feed").isEnabledFor(logging.DEBUG)
+    finally:
+        root.handlers = handlers
+        root.setLevel(level)

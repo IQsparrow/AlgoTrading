@@ -111,3 +111,21 @@ def test_real_series_without_bars_at_the_timeframe_is_refused_not_filled(db: Ses
 
     with pytest.raises(ValueError, match="no real bars at 15m"):
         load_continuous(db, index, "15m", TO_TS, NOW)
+
+
+def test_continuous_bars_are_read_in_expiry_order_so_a_rerun_has_the_same_fingerprint(db: Session):
+    index = Instrument(symbol="NIFTY 50", exchange="NSE", segment="IDX", name="Nifty 50")
+    later = _future("NIFTY-FUT-2026-11-26", "nse_bhavcopy", 26)
+    earlier = _future("NIFTY-FUT-2026-11-19", "nse_bhavcopy", 19)
+    db.add(index)
+    db.add(later)  # stored first, expires last
+    db.commit()
+    db.add(earlier)
+    db.commit()
+    _daily(db, later, [Decimal("23200.00")])
+    _daily(db, earlier, [Decimal("23100.00")])
+    db.commit()
+
+    loaded = load_continuous(db, index, "1d", TO_TS, NOW)
+
+    assert [r.instrument_id for r in loaded.rows] == [earlier.id, later.id]

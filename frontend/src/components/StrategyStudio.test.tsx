@@ -2,11 +2,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StrategyDsl, StrategyTemplate } from "../api/types";
+import { getFlowConditions } from "../api/orderflowStrategy";
 import * as api from "../api/strategies";
 import * as ai from "../api/ai";
 import * as imp from "../api/strategyImport";
+import { FLOW_METRICS } from "../test/flowMetrics";
 import { StrategyStudio } from "./StrategyStudio";
 
+vi.mock("../api/orderflowStrategy", () => ({ getFlowConditions: vi.fn() }));
 vi.mock("../api/ai", () => ({ draftStrategy: vi.fn() }));
 vi.mock("../api/strategyImport", () => ({ listImporters: vi.fn(), runImporter: vi.fn() }));
 vi.mock("reactflow", () => ({ default: () => null, Background: () => null, Controls: () => null }));
@@ -403,5 +406,23 @@ describe("Strategies editor: partial exits and option legs (rule document 1.5)",
     expect((within(screen.getByRole("group", { name: "Leg 1" })).getByLabelText("Action") as HTMLSelectElement).value).toBe("SELL");
     expect(screen.getByText("Backtest only")).toBeTruthy();
   });
-});
 
+  it("offers order-flow rules on the Forex side, sends a saved version to the check and never to a backtest", async () => {
+    vi.mocked(getFlowConditions).mockResolvedValue(FLOW_METRICS);
+    const check = vi.fn();
+    vi.mocked(api.listVersions).mockResolvedValue([{ id: "v1", version_int: 1, created_at: "2026-12-25T10:00:00Z", dsl_json: { ...dsl, dsl_schema_version: "1.7", entry: { type: "group", op: "AND", conditions: [{ type: "orderflow", metric: "delta", params: {}, op: ">", value: "1" }] } } }] as never);
+    render(<StrategyStudio orderFlow onCheckOrderFlow={check} onOpenBacktests={vi.fn()} />); await ready();
+    expect(await screen.findAllByRole("button", { name: "Add order-flow rule" })).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "My strategy" }));
+    await screen.findByText("OrderFlow only");
+    expect((screen.getByRole("button", { name: "Backtest this version" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Check on order flow" }));
+    expect(check).toHaveBeenCalledWith({ strategyId: "s1", versionId: "v1" });
+  });
+
+  it("does not offer or ask for order flow on the Indian side", async () => {
+    render(<StrategyStudio />); await ready();
+    expect(screen.queryByRole("button", { name: "Add order-flow rule" })).toBeNull();
+    expect(getFlowConditions).not.toHaveBeenCalled();
+  });
+});

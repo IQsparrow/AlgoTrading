@@ -15,6 +15,8 @@ from app.alerts.service import (
     FORCE_EXIT_NO_QUOTE,
     KILL_SWITCH_OFF,
     KILL_SWITCH_ON,
+    ORDERFLOW_STRATEGY,
+    ORDERFLOW_WALL,
     TEST,
     TOKEN_EXPIRED,
     AlertEvent,
@@ -85,6 +87,16 @@ def daily_summary(day: date, text: str) -> AlertEvent:
     return AlertEvent(
         DAILY_SUMMARY, day.isoformat(), f"Daily summary {day.isoformat()}", text, throttle_seconds=0
     )
+
+
+def orderflow_wall(instrument_id: str, what: str, title: str, body: str) -> AlertEvent:
+    """One in the throttle window for each instrument and kind of change."""
+    return AlertEvent(ORDERFLOW_WALL, f"{instrument_id}:{what}", title, body)
+
+
+def orderflow_strategy(version_id: str, side: str, title: str, body: str) -> AlertEvent:
+    """One in the throttle window for each strategy version and side."""
+    return AlertEvent(ORDERFLOW_STRATEGY, f"{version_id}:{side}", title, body)
 
 
 def check_alert() -> AlertEvent:
