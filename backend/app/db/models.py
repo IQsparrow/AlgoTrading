@@ -1312,3 +1312,71 @@ class IndiaOrderflowWatch(Base):
     next_future: Mapped[bool] = mapped_column(Boolean)
     strikes_around: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None: no options
     option_expiries: Mapped[int] = mapped_column(Integer)
+
+
+class NewsEvent(UUIDMixin, Base):
+    """A news or calendar event, shared by everyone on the server (N-10). What it says lives in its
+    versions; `client_ref` makes a repeated create or import the same event."""
+
+    __tablename__ = "news_events"
+    client_ref: Mapped[str] = mapped_column(String(80), unique=True)
+    latest_version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class NewsEventVersion(Base):
+    """One state of an event. Rows are only added, never changed: a correction is the next version,
+    and `known_at` keeps what the app knew at an earlier moment."""
+
+    __tablename__ = "news_event_versions"
+    __table_args__ = (
+        CheckConstraint("origin IN ('manual', 'import')", name="ck_news_versions_origin"),
+        CheckConstraint("importance IN ('low', 'medium', 'high')", name="ck_news_versions_weight"),
+        CheckConstraint(
+            "status IN ('scheduled', 'released', 'reported', 'official', 'unverified', "
+            "'cancelled')",
+            name="ck_news_versions_status",
+        ),
+        CheckConstraint(
+            "scheduled_at IS NOT NULL OR occurred_at IS NOT NULL", name="ck_news_versions_time"
+        ),
+        Index("ix_news_versions_event_at", "event_at"),
+        Index("ix_news_versions_known", "event_id", "known_at"),
+    )
+    event_id: Mapped[str] = mapped_column(ForeignKey("news_events.id"), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    known_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    origin: Mapped[str] = mapped_column(String(8))
+    backfilled: Mapped[bool] = mapped_column(Boolean)  # recorded over a day after it happened
+    title: Mapped[str] = mapped_column(String(200))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    category: Mapped[str] = mapped_column(String(24))
+    status: Mapped[str] = mapped_column(String(12))
+    importance: Mapped[str] = mapped_column(String(6))
+    country: Mapped[str] = mapped_column(String(2), default="")
+    currency: Mapped[str] = mapped_column(String(3), default="")
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    scheduled_date_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    occurred_date_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    event_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # occurred, else scheduled
+    actual: Mapped[Decimal | None] = mapped_column(Numeric(28, 8), nullable=True)
+    consensus: Mapped[Decimal | None] = mapped_column(Numeric(28, 8), nullable=True)
+    previous: Mapped[Decimal | None] = mapped_column(Numeric(28, 8), nullable=True)
+    unit: Mapped[str] = mapped_column(String(16), default="")
+    source_name: Mapped[str] = mapped_column(String(80), default="")
+    source_url: Mapped[str] = mapped_column(String(500), default="")
+
+
+class NewsImportBatch(UUIDMixin, Base):
+    """A file that was imported. The same bytes a second time change nothing."""
+
+    __tablename__ = "news_import_batches"
+    sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    filename: Mapped[str] = mapped_column(String(200))
+    rows: Mapped[int] = mapped_column(Integer)
+    created: Mapped[int] = mapped_column(Integer)
+    changed: Mapped[int] = mapped_column(Integer)
+    imported_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

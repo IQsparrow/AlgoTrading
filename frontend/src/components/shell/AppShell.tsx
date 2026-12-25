@@ -39,6 +39,7 @@ import { Watchlist } from "../Watchlist";
 import { Mt5ActivityScreen, type ActivityTab } from "../mt5/Mt5ActivityScreen";
 import { Mt5BotsScreen, type BotDraft } from "../mt5/Mt5BotsScreen";
 import { Mt5MarketsScreen } from "../mt5/Mt5MarketsScreen";
+import { NewsScreen } from "../news/NewsScreen";
 import { HomeScreen } from "../HomeScreen";
 import { Tabs } from "../ui/Tabs";
 import { ApprovalBell } from "./ApprovalBell";
@@ -285,6 +286,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
     if (menu === "orderflow") return <OrderFlowPanel role={role} tab={tab} pick={drafts.flowPick} onPick={(flowPick) => setDraft({ flowPick })} onOpenAiSettings={() => open("ai")}
       moment={drafts.flowMoment} onReplay={(flowMoment) => { setDraft({ flowMoment }); go(resolvePlace(placeOf(market, "orderflow", "replay"), role)); }}
       onMomentUsed={() => setDraft({ flowMoment: null })} />;
+    if (menu === "markets" && tab === "news") return <NewsScreen role={role} />;
     if (market === "india") {
       if (menu === "markets" && tab === "heatmap") return <MarketHeatmap role={role} onOpenChart={(instrument) => { openOnChart(window.localStorage, instrument); go(resolvePlace(placeOf("india", "chart"), role)); }} />;
       if (menu === "markets" && tab === "flow") return <MarketFlow role={role} />;
