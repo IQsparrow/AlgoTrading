@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.alerts.events import kill_switch
 from app.alerts.service import notify
-from app.db.models import Account, RiskEvent, SystemControl, User
+from app.db.models import Account, RiskEvent, RiskProfile, SystemControl, User
 from app.paper.risk import RULE_GLOBAL_KILL
 
 GLOBAL_KILL_KEY = "global_kill_switch"
@@ -20,6 +20,12 @@ OFF = "off"
 def global_kill_on(db: Session) -> bool:
     row = db.get(SystemControl, GLOBAL_KILL_KEY)
     return row is not None and row.value == ON
+
+
+def entries_killed(db: Session, profile: RiskProfile) -> bool:
+    """Whether a kill switch blocks new entries on this account: its own or the global one (D79).
+    Exits are never blocked."""
+    return profile.kill_switch or global_kill_on(db)
 
 
 def set_global_kill(db: Session, user: User, enabled: bool, now: datetime) -> bool:

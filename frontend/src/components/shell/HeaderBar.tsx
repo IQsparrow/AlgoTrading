@@ -101,7 +101,9 @@ export function HeaderBar(props: Props) {
   const fxText = fxMarketText(fx, fxFailed);
   const mode = modeBadgeFor(india.market?.live_paper_active ?? null);
   const gate = ownerGate(user?.role ?? null);
-  const killLabel = props.killSwitchOn ? "KILL SWITCH ON" : "Kill switch";
+  const killWords = props.killSwitchOn ? "KILL SWITCH ON" : "Kill switch";
+  const killScope = ` · ${forex ? "MT5" : "paper"}`; // says what it stops
+  const killLabel = killWords + killScope;
   const mt5 = mt5Chip(connection, props.connectionsLoaded);
   const restart = forex ? null : restartNote(india.status);
   const utc = `${now.toISOString().slice(11, 19)} UTC`;
@@ -162,11 +164,11 @@ export function HeaderBar(props: Props) {
             className={`btn-kill${props.killSwitchOn ? " on" : ""}`}
             aria-pressed={props.killSwitchOn === true}
             disabled={forex || gate.disabled || props.killSwitchOn === null || props.killSwitchBusy}
-            title={forex ? "No MT5 connection to switch off yet" : gate.hint ?? "Block new entries on every paper account"}
-            aria-label={gate.hint !== null ? `${killLabel}, ${gate.hint}` : undefined}
+            title={forex ? "No MT5 connection to switch off yet" : gate.hint ?? "Block new entries on every paper account and OrderFlow paper run. MT5 has its own switch."}
+            aria-label={gate.hint !== null ? `${killLabel}, ${gate.hint}` : killLabel}
             onClick={props.onToggleKillSwitch}
           >
-            {killLabel}
+            {killWords}<span className="kill-scope">{killScope}</span>
             {gate.hint !== null && !forex && <span className="btn-hint"> · {gate.hint}</span>}
           </button>
           )}

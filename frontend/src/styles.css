@@ -2388,6 +2388,9 @@ button,
   .hdr-nav { padding-top: 4px; }
 }
 
+/* The kill switch names what it stops only where the header has room for it in one row. */
+@media (max-width: 1279px) { .hdr .kill-scope { display: none; } }
+
 /* UX-5: step forms (docs/30 section 3.7). */
 .ui-steps { display: grid; gap: 16px; min-width: 0; }
 .ui-steps-list { display: flex; gap: 4px; margin: 0; padding: 0; overflow-x: auto; scrollbar-width: none; list-style: none; }

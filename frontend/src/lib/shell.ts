@@ -62,8 +62,8 @@ export function selectBanners(input: BannerInput): Banner[] {
       id: "kill-switch",
       tone: "danger",
       text: input.market === "forex"
-        ? "Kill switch is on: the app refuses every new MT5 order. Closing, cancelling and changing stops still work."
-        : "Kill switch is on: no new entries on any paper account. Exits still run.",
+        ? "Kill switch is on: the app refuses every new MT5 order and cancels the resting orders it placed. Closing, cancelling and changing stops still work."
+        : "Kill switch is on: no new entries on any paper account or OrderFlow paper run. Exits still run.",
       dismissible: false,
     }];
   }
@@ -158,11 +158,11 @@ export function formatClock(at: Date): string {
 export function killSwitchConfirm(turningOn: boolean, market: MarketId = "india"): string {
   if (market === "forex") {
     return turningOn
-      ? "Turn the kill switch ON? The app refuses every new MT5 order until you turn it off. Closing, cancelling and changing stops still work."
+      ? "Turn the kill switch ON? The app refuses every new MT5 order until you turn it off, and cancels the resting orders it placed. Open positions are kept. Closing, cancelling and changing stops still work."
       : "Turn the kill switch OFF? New MT5 orders are accepted again, subject to the risk limits.";
   }
   return turningOn
-    ? "Turn the kill switch ON? New entries are blocked on every paper account until you turn it off. Exits still run."
+    ? "Turn the kill switch ON? New entries are blocked on every paper account and OrderFlow paper run until you turn it off. Exits still run. MT5 has its own switch."
     : "Turn the kill switch OFF? New entries are allowed again on every paper account.";
 }
 

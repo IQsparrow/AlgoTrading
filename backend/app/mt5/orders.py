@@ -19,6 +19,7 @@ Money, prices and volumes are Decimal here and strings in JSON. Text from the te
 from __future__ import annotations
 
 import json
+import re
 import threading
 import uuid
 from collections.abc import Iterator
@@ -59,6 +60,8 @@ DEFAULT_DEVIATION = 20
 OPENING = ("market", "limit", "stop")
 IN_FLIGHT = ("queued", "sent", "unknown")
 TAG_LENGTH = 12
+TAG = re.compile(rf"AB:[0-9a-f]{{{TAG_LENGTH}}}")  # our tag inside a terminal comment
+PENDING = ("limit", "stop")  # the actions that leave an order waiting at the broker
 SOURCE = "manual"
 BOT_SOURCE = "bot:"  # a bot's orders carry "bot:" and the deployment id as their source
 OUTCOMES = {"done": "done", "rejected": "rejected", "expired": "expired"}
@@ -789,10 +792,50 @@ def place(
         return order
 
 
+def app_resting(db: Session, row: Mt5Connection) -> list[tuple[dict[str, Any], Mt5Order]]:
+    """The pending orders at the terminal that this app put there, each with the order that did,
+    found by the tag in its comment. An order placed in the terminal has no tag of ours."""
+    tagged = []
+    for pending in row.orders_json or []:
+        found = TAG.search(str(pending.get("comment") or ""))
+        if found is not None:
+            tagged.append((pending, found[0]))
+    if not tagged:
+        return []
+    ours = db.scalars(
+        select(Mt5Order).where(
+            Mt5Order.connection_id == row.id,
+            Mt5Order.action.in_(PENDING),
+            Mt5Order.tag.in_([tag for _, tag in tagged]),
+        )
+    )
+    by_tag = {order.tag: order for order in ours}
+    return [(pending, by_tag[tag]) for pending, tag in tagged if tag in by_tag]
+
+
+def gates_open(db: Session, row: Mt5Connection, now: datetime) -> bool:
+    """Whether a manual order could reach the terminal now: the checks every order starts with.
+    Nothing is stored, so it can be asked at every check-in."""
+    checker = _Checker(db, row, OrderRequest(action="cancel_order"), now, SOURCE)
+    try:
+        checker._gate()
+    except Refused:
+        return False
+    return True
+
+
+def cancel_order(db: Session, row: Mt5Connection, ticket: int, now: datetime | None) -> Mt5Order:
+    """Cancel one pending order, as the owner: a bots switch must not keep a halted bot's order
+    waiting at the broker."""
+    return place(db, row, OrderRequest(action="cancel_order", order_ticket=ticket), now)
+
+
 def close_all(db: Session, row: Mt5Connection, now: datetime | None = None) -> list[Mt5Order]:
-    """One close order per open position, each through the same checks."""
+    """Cancel every resting order this app placed, so that none fills behind the closes, then one
+    close order per open position. Each goes through the same checks."""
     tickets = [p["ticket"] for p in (row.positions_json or [])]
-    return [
+    cancels = [cancel_order(db, row, pending["ticket"], now) for pending, _ in app_resting(db, row)]
+    return cancels + [
         place(db, row, OrderRequest(action="close_position", position_ticket=ticket), now)
         for ticket in tickets
     ]

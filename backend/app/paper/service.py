@@ -49,6 +49,7 @@ from app.db.models import (
     User,
 )
 from app.fno.lots import LotSizeError
+from app.live.controls import entries_killed
 from app.paper.engine import AdvanceResult, Block, EngineState, Fill, Notice, advance
 from app.paper.reconcile import ExecRow, LedgerRow, PositionRow, reconcile
 from app.paper.risk import (
@@ -1000,7 +1001,7 @@ def step_deployment(db: Session, user: User, deployment_id: str) -> dict[str, An
     )
     day_loss_halt = account_day_loss_halt(db, account, profile, now)
     limits = RiskLimits(
-        kill_switch=profile.kill_switch,
+        kill_switch=entries_killed(db, profile),
         max_order_qty=profile.max_order_qty,
         max_notional=None if traded_segment in ("FUT", "OPT") else profile.max_notional,
         max_open_positions=profile.max_open_positions,

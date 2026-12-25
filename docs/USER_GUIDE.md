@@ -63,7 +63,8 @@ Keys (broker, Telegram, AI) are never typed into `.env` by hand from this guide:
 ```
 
 - **India / Forex** switches the whole app between the two markets. Each has its own menu.
-- **Kill switch** stops every new paper order at once. It is checked before every order.
+- **Kill switch · paper** (India) stops every new paper entry, on every account and OrderFlow paper run. Exits still run.
+- **Kill switch · MT5** (Forex) refuses every new MT5 order and cancels the resting orders the app placed. Open positions are kept; orders you placed in the terminal are left alone. The two switches are separate.
 - Banners appear only when something needs you now (session expired, kill switch on, feed down).
 - A **?** next to a title opens a short explanation of that screen.
 - Every address can be bookmarked, for example `#/india/backtests/runs` or `#/forex/settings/risk`.

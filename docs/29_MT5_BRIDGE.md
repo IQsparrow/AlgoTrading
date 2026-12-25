@@ -486,8 +486,8 @@ event refuses it); `unknown` is not final, because what a later check-in shows m
 | `allowed_symbols` (`null` = the watch list) | the watch list |
 
 The daily loss is the day's starting balance minus the equity now, floating results included. The
-**kill switch** refuses every new opening order at once; closing, cancelling and changing stops
-stay allowed. A field left out of a `PUT` stays as it is. The bridge has hard limits of its own
+**kill switch** refuses every new opening order at once and cancels the resting orders the app
+placed (section 16); closing, cancelling and changing stops stay allowed. A field left out of a `PUT` stays as it is. The bridge has hard limits of its own
 (section 12.5) that no setting here can raise.
 
 ### 12.3 Checks before an order is queued
@@ -1152,3 +1152,37 @@ and this one ran together); afterwards they were turned off (see the end of 14.9
 Not walked: item 16 (a failing id write, a file over the limit), item 20's modify semantics and 5xx retry,
 item 21 (several orders in one reply), the pause of a bot at a real gap, and Postgres under real
 concurrency beyond the three race tests.
+
+## 16. Stop means stop (T-01, D152)
+
+A limit or stop order waiting at the broker can still open a position after the button that was meant
+to stop it. So the app cancels the ones **it placed**.
+
+**Which orders.** A pending order in the terminal's last report whose comment carries the tag
+(`AB:` + 12 characters) of a `limit` or `stop` order of this connection. An order placed in the
+terminal has no such tag and is never touched.
+
+**When.** At every check-in (`engine.enforce_halts`), not at the button, so that an order still on its
+way when the button was pressed is caught when it appears, and a terminal that was silent is dealt
+with when it returns:
+
+| State | Resting orders cancelled |
+|---|---|
+| Kill switch on | all the app placed, by hand or by any bot |
+| Bot paused, stopped, failed or deleted | that bot's |
+| Close all | all the app placed, queued before the closes |
+
+**How.** A normal `cancel_order` through `orders.place`, with source `manual` (so a bots switch that is
+off does not keep the order waiting) and every check of 12.3 that a cancel has. Nothing is written
+while the start checks fail (server switch, demo account, bridge silent, trading off in the terminal
+or the bridge). A cancel that was refused is asked again after 30 s. A bot's cancel also shows as a
+`resting_cancelled` event on the bot. A bot never modifies a resting limit while the kill switch is on.
+
+**What this does not cover.**
+- An order can fill before the cancel arrives (about one check-in, longer if the terminal is silent).
+  The position is then managed as any other; a stopped "close positions" bot closes it (15.2).
+- With `MT5_ORDERS_ENABLED` or the bridge's trading switch off, or the terminal closed, the order stays
+  at the broker until they are back. Cancel it in the terminal if it matters before then.
+- The app's kill switch is per connection. The India kill switch does not stop MT5.
+
+Tests: `backend/tests/test_halt.py`. **Not yet walked on a demo account.**

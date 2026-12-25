@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -48,6 +48,8 @@ GAP_RETRY_AFTER = timedelta(seconds=30)
 CLOSE_GRACE = timedelta(seconds=1)  # the position list must be this much newer than the fill
 FOLLOW_STOPPED = timedelta(minutes=15)  # how long a stopped bot follows a late entry
 DEALS_WAIT = timedelta(minutes=2)  # how long a vanished position waits for its closing deal
+HALTED = ("paused", "stopped", "error")  # a bot that is not managing the orders it left
+CANCEL_AGAIN_AFTER = timedelta(seconds=30)  # before a refused cancel of a resting order is retried
 _VANISHED: dict[str, datetime] = {}  # order id -> when its position was first seen missing
 
 
@@ -430,6 +432,11 @@ def _manage_limits(
     for side in ("buy", "sell"):
         want = analysis.limits.get(side)
         have = resting.get(side)
+        if have is not None and row.risk_kill_switch:
+            notes.append(
+                f"{side} limit left as it is: the kill switch is on, it is being cancelled"
+            )
+            continue
         if have is not None:
             order, waiting = have
             ticket = waiting["ticket"]
@@ -858,6 +865,49 @@ def tick(db: Session, row: Mt5Connection, now: datetime) -> None:
         _reconcile(db, row, dep, now)
         _follow_stopped(db, row, dep, now)
     db.commit()
+
+
+def enforce_halts(db: Session, row: Mt5Connection, now: datetime) -> None:
+    """At every check-in: a resting order this app placed is cancelled while the kill switch is on,
+    or once the bot that placed it is paused, stopped, failed or deleted. It is done here and not
+    at the button, so that an order still on its way at that moment is caught when it appears, and
+    a terminal that was silent is dealt with when it returns (D152)."""
+    resting = order_flow.app_resting(db, row)
+    if not resting or not order_flow.gates_open(db, row, now):
+        return
+    for pending, origin in resting:
+        dep = None
+        if origin.source.startswith(order_flow.BOT_SOURCE):
+            dep = db.get(Mt5Deployment, origin.source[len(order_flow.BOT_SOURCE) :])
+            if not row.risk_kill_switch and dep is not None and dep.status not in HALTED:
+                continue
+        elif not row.risk_kill_switch:
+            continue
+        ticket = pending["ticket"]
+        asked = db.scalar(
+            select(Mt5Order.id).where(
+                Mt5Order.connection_id == row.id,
+                Mt5Order.action == "cancel_order",
+                Mt5Order.order_ticket == ticket,
+                or_(
+                    Mt5Order.status.in_(order_flow.IN_FLIGHT),
+                    Mt5Order.created_at > now - CANCEL_AGAIN_AFTER,
+                ),
+            )
+        )
+        if asked is not None:
+            continue
+        placed = order_flow.cancel_order(db, row, ticket, now)
+        if dep is not None:
+            _event(
+                db,
+                dep,
+                "resting_cancelled",
+                f"resting order {ticket}: cancel {placed.status}",
+                now,
+                placed.id,
+            )
+            db.commit()
 
 
 def _follow_stopped(db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetime) -> None:

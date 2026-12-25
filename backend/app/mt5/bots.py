@@ -410,7 +410,7 @@ def pause(db: Session, dep: Mt5Deployment, now: datetime) -> Mt5Deployment:
     if dep.status not in LIVE:
         raise BotConflict(f"the bot is {dep.status}, not running")
     dep.status = "paused"
-    dep.status_note = "paused by the owner; open positions are kept"
+    dep.status_note = "paused by the owner; open positions are kept, resting orders are cancelled"
     drop_waiting(db, dep, now, "paused: waiting approvals dropped")
     row = db.get(Mt5Connection, dep.connection_id)
     if row is not None:

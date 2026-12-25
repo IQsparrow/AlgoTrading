@@ -160,7 +160,9 @@ describe("formatClock", () => {
 
 describe("killSwitchConfirm", () => {
   it("says what will happen", () => {
-    expect(killSwitchConfirm(true)).toContain("blocked on every paper account");
+    expect(killSwitchConfirm(true)).toContain("blocked on every paper account and OrderFlow paper run");
+    expect(killSwitchConfirm(true)).toContain("MT5 has its own switch");
+    expect(killSwitchConfirm(true, "forex")).toContain("cancels the resting orders it placed");
     expect(killSwitchConfirm(false)).toContain("allowed again");
   });
 });

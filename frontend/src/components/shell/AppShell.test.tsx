@@ -250,7 +250,7 @@ describe("Header", () => {
     expect(screen.getByText(/PAPER/)).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /Kill switch/ })).toHaveLength(1);
     expect(screen.getByLabelText("IST clock").getAttribute("title")).toMatch(/UTC$/);
-    fireEvent.click(await screen.findByRole("button", { name: "Kill switch" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Kill switch · paper" }));
     await waitFor(() => expect(system.setGlobalKillSwitch).toHaveBeenCalledWith(true));
     expect(confirm).toHaveBeenCalledTimes(1);
     expect((await screen.findAllByText(/Kill switch is on/)).length).toBe(1);
@@ -259,7 +259,7 @@ describe("Header", () => {
   it("does not switch anything on when the confirmation is declined", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(false);
     await mount();
-    fireEvent.click(await screen.findByRole("button", { name: "Kill switch" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Kill switch · paper" }));
     expect(system.setGlobalKillSwitch).not.toHaveBeenCalled();
   });
 
@@ -269,7 +269,7 @@ describe("Header", () => {
     fireEvent.click(screen.getByRole("button", { name: "Forex" }));
     expect(await screen.findByText(/Demo EUR · online/)).toBeTruthy();
     expect(screen.getByText("DEMO")).toBeTruthy();
-    const kill = await screen.findAllByRole("button", { name: "Kill switch" });
+    const kill = await screen.findAllByRole("button", { name: "Kill switch · MT5" });
     expect(kill).toHaveLength(1);
     fireEvent.click(kill[0]);
     await waitFor(() => expect(mt5.putMt5Risk).toHaveBeenCalledWith("c1", { kill_switch: true }));
@@ -281,7 +281,7 @@ describe("Header", () => {
     vi.mocked(mt5.putMt5Risk).mockResolvedValue({} as never);
     await mount();
     fireEvent.click(screen.getByRole("button", { name: "Forex" }));
-    fireEvent.click(await screen.findByRole("button", { name: "KILL SWITCH ON" }));
+    fireEvent.click(await screen.findByRole("button", { name: "KILL SWITCH ON · MT5" }));
     expect(mt5.putMt5Risk).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole("button", { name: "Turn off" }));
     await waitFor(() => expect(mt5.putMt5Risk).toHaveBeenCalledWith("c1", { kill_switch: false }));

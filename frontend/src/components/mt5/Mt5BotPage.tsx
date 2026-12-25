@@ -145,7 +145,7 @@ export function Mt5BotPage({ connection, deploymentId, onBack, onChanged }: Prop
       )}
 
       <ConfirmDialog open={confirm === "stop"} title="Stop this bot?" confirmLabel="Stop" busy={busy === "stop"}
-        consequence={d.on_stop === "close" ? "The bot stops and a close order is sent for each of its open positions." : "The bot stops. Its open positions stay open, with their stops at the broker."}
+        consequence={d.on_stop === "close" ? "The bot stops, its resting orders are cancelled and a close order is sent for each of its open positions." : "The bot stops and its resting orders are cancelled. Its open positions stay open, with their stops at the broker."}
         onConfirm={() => void run("stop", () => stopMt5Deployment(connection.id, d.id))} onClose={() => setConfirm(null)} />
       <ConfirmDialog open={confirm === "delete"} title="Delete this bot?" confirmLabel="Delete" busy={busy === "delete"}
         consequence="The bot and its decisions are deleted. Its orders stay in the orders log."

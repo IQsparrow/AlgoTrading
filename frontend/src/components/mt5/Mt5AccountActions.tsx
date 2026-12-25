@@ -62,7 +62,7 @@ export function Mt5ActionForm({ connection, action, onDone, onClose }: Props) {
     setError("");
     try {
       const done = await closeAllMt5(connection.id);
-      if (done.items.length === 0) setError("There are no open positions to close.");
+      if (done.items.length === 0) setError("There are no open positions to close and no resting orders to cancel.");
       else onDone(done.items[done.items.length - 1]);
     } catch (err) {
       setError(errorMessage(err));
@@ -74,7 +74,7 @@ export function Mt5ActionForm({ connection, action, onDone, onClose }: Props) {
   if (action.kind === "close-all") {
     return (
       <ConfirmDialog open title="Close all positions?" confirmLabel="Close all" busy={busy} onConfirm={() => void sendAll()} onClose={onClose}
-        consequence="One close order is made for every open position, each checked by the app first. This is a demo account.">
+        consequence="One close order is made for every open position, and one cancel for every resting order this app placed. The app checks each first. Orders you placed in the terminal are left alone. This is a demo account.">
         {error !== "" && <Banner tone="danger" text={error} />}
       </ConfirmDialog>
     );

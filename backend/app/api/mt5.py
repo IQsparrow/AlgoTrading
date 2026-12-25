@@ -235,6 +235,11 @@ def check_in(request: Request, body: CheckIn, db: Session = Depends(get_db)) -> 
     except Exception:  # a bot problem must not stop the bridge's check-in
         db.rollback()
         log.exception("bot housekeeping failed for connection %s", row.id)
+    try:
+        bot_engine.enforce_halts(db, row, now_utc())
+    except Exception:  # nor may a failed cancel stop it
+        db.rollback()
+        log.exception("cancelling resting orders failed for connection %s", row.id)
     reply_at = now_utc()  # the time left on an order is counted from now, after the bot tick
     return {
         "ok": True,

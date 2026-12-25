@@ -35,10 +35,11 @@ export function Mt5KillSwitch({ connection, onChanged, compact = false }: { conn
   return (
     <div className={`mt5-kill${on ? " on" : ""}`} role="group" aria-label="Kill switch">
       <Button variant={on ? "danger" : "secondary"} aria-pressed={on} busy={busy} onClick={() => (on ? setConfirm(true) : void set(true))}
-        title={on ? "New orders are refused. Click to turn the kill switch off." : "Refuse every new opening order at once"}>
-        {on ? "KILL SWITCH ON" : "Kill switch"}
+        aria-label={compact ? `${on ? "KILL SWITCH ON" : "Kill switch"} · MT5` : undefined}
+        title={on ? "New orders are refused. Click to turn the kill switch off." : "Refuse every new opening order at once and cancel the resting orders this app placed"}>
+        {on ? "KILL SWITCH ON" : "Kill switch"}{compact && <span className="kill-scope"> · MT5</span>}
       </Button>
-      {!compact && <span className="ui-field-hint">{on ? "New orders are refused. You can still close, cancel and change stops." : "Off"}</span>}
+      {!compact && <span className="ui-field-hint">{on ? "New orders are refused and the resting orders this app placed are cancelled. You can still close, cancel and change stops." : "Off"}</span>}
       {error !== "" && <span className="ui-field-error" role="alert">{error}</span>}
       <ConfirmDialog open={confirm} title="Turn the kill switch off?" destructive={false} confirmLabel="Turn off" busy={busy}
         consequence="New orders will be accepted again, subject to the risk limits." onConfirm={() => void set(false)} onClose={() => setConfirm(false)} />
