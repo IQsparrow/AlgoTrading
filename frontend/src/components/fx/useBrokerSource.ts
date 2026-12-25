@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { listMt5Connections, type Mt5Connection } from "../../api/mt5";
 import { errorText } from "../../lib/connections";
+import { useSelectedConnection } from "../../lib/mt5Selected";
 
 export type FxSource = "broker" | "sample";
 
@@ -31,14 +32,14 @@ export function useBrokerConnections(): BrokerConnections {
 }
 
 /** The source choice and the connection it applies to, shared by the Forex screens. */
-export function useFxSource(connections: Mt5Connection[] | null): {
+export function useFxSource(connections: Mt5Connection[] | null, userId?: string | null): {
   source: FxSource;
   setSource: (s: FxSource) => void;
   connectionId: string;
   setConnectionId: (id: string) => void;
 } {
   const [source, setSource] = useState<FxSource>("broker");
-  const [picked, setPicked] = useState("");
+  const [picked, setPicked] = useSelectedConnection(userId);
   const first = connections?.[0]?.id ?? "";
   const connectionId = connections?.some((c) => c.id === picked) ? picked : first;
   return { source: connections !== null && connections.length > 0 ? source : "sample", setSource, connectionId, setConnectionId: setPicked };

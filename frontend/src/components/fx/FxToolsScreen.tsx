@@ -18,9 +18,9 @@ import { FxHeader, PairSelect } from "./FxHeader";
 const DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
 /** Forex calculators: broker symbols when a connection exists, the built-in pairs as an offline sample. */
-export function FxToolsScreen() {
+export function FxToolsScreen({ userId = null }: { userId?: string | null }) {
   const { connections } = useBrokerConnections();
-  const { source, setSource, connectionId, setConnectionId } = useFxSource(connections);
+  const { source, setSource, connectionId, setConnectionId } = useFxSource(connections, userId);
   if (connections === null) return <p className="ui-field-hint" role="status">Loading...</p>;
   if (connections.length === 0) return <SampleTools />;
   const connection = connections.find((c) => c.id === connectionId) ?? connections[0];

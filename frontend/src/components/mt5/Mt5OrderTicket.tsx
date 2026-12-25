@@ -4,6 +4,7 @@ import { createMt5Order, type Mt5Connection, type Mt5OrderRecord, type Mt5Risk, 
 import { formatMoney } from "../../lib/format";
 import { EMPTY_TICKET, pointsBetween, ticketNumbers, ticketProblems, ticketRequest, trim, type OrderKind, type Side, type StopMode, type TicketInput } from "../../lib/mt5Orders";
 import { Badge } from "../ui/Badge";
+import { accountKind } from "../../lib/mt5";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { FormField } from "../ui/FormField";
@@ -94,7 +95,7 @@ export function Mt5OrderTicket({ connection, symbol, bid, ask, watched, risk, lo
     <section className="ui-card mt5-ticket" aria-label="Order ticket">
       <h3>
         Order ticket {symbol && <span className="ui-field-hint">{symbol.name}</span>}{" "}
-        <Badge variant="paper">DEMO</Badge>
+        <Badge variant={accountKind(connection.is_demo).variant}>{accountKind(connection.is_demo).text}</Badge>
       </h3>
       {!connection.orders_allowed && <InlineNote tone="warn" text={connection.orders_note || "Orders are not allowed on this connection."} />}
 

@@ -3,7 +3,7 @@ import { getMe } from "../../api/auth";
 import { errorMessage } from "../../api/client";
 import { getMt5Watch, listMt5Connections, putMt5Watch, type Mt5Connection, type Mt5Symbol, type Mt5Timeframe } from "../../api/mt5";
 import type { LayoutCount } from "../../lib/chartLayout";
-import { POLL_MS } from "../../lib/mt5";
+import { accountKind, POLL_MS } from "../../lib/mt5";
 import { chartHash, chartHref, layoutKey, loadLayout, saveLayout, type ParsedRoute, type WorkspaceLayout } from "../../lib/mt5Chart";
 import type { IndicatorSpec } from "../../lib/mt5Indicators";
 import { decodeTlb, DEFAULT_TLB, loadTlb, saveTlb, tlbKey, type TlbSettings } from "../../lib/mt5Tlb";
@@ -232,7 +232,7 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
   ];
 
   // The shell banner already says the bridge is offline; the chart only notes what that means for its data.
-  const demoBadge = connection.is_demo === true ? "MT5 · DEMO" : connection.is_demo === false ? "MT5 · NOT DEMO" : "MT5 · account not known yet";
+  const kind = accountKind(connection.is_demo);
 
   return (
     <div className="mt5-workspace" data-mode={replaying.includes(active) ? "replay" : "live"}>
@@ -249,7 +249,7 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
         lead={(
           <>
             {!embedded && <Button variant="ghost" onClick={onBack}>Back to the app</Button>}
-            <Badge variant={connection.is_demo === false ? "review" : "paper"}>{demoBadge}</Badge>
+            <Badge variant={kind.variant}>MT5 · {kind.text}</Badge>
             {connection.state === "offline" && <Badge variant="review" title="The bridge is offline: bars shown are the stored ones and prices are not live.">Bridge offline · stored bars</Badge>}
           </>
         )}

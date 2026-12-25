@@ -47,8 +47,9 @@ export interface ForexHome {
 export type HomeSummary = IndiaHome | ForexHome;
 
 export function getHome(market: "india"): Promise<IndiaHome>;
-export function getHome(market: "forex"): Promise<ForexHome>;
-export function getHome(market: MarketId): Promise<HomeSummary>;
-export function getHome(market: MarketId): Promise<HomeSummary> {
-  return apiRequest(`/api/v1/home?market=${market}`);
+export function getHome(market: "forex", connectionId?: string): Promise<ForexHome>;
+export function getHome(market: MarketId, connectionId?: string): Promise<HomeSummary>;
+export function getHome(market: MarketId, connectionId?: string): Promise<HomeSummary> {
+  const picked = connectionId ? `&connection_id=${encodeURIComponent(connectionId)}` : "";
+  return apiRequest(`/api/v1/home?market=${market}${picked}`);
 }

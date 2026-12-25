@@ -9,7 +9,8 @@ import type { StrategyDsl } from "../../api/types";
 import { errorText } from "../../lib/connections";
 import { STATUS_POLL_MS } from "../../lib/live";
 import { POLL_MS } from "../../lib/mt5";
-import { lastConnectionKey, parseChartHash, type ParsedRoute } from "../../lib/mt5Chart";
+import { parseChartHash, type ParsedRoute } from "../../lib/mt5Chart";
+import { useSelectedConnection } from "../../lib/mt5Selected";
 import {
   DEFAULT_PLACE, legacyStoredPlace, loadMarket, parsePlaceHash, placeForView, placeHash, placeOf, redirectPlace, resolvePlace, saveMarket, tabsFor,
   type MarketId, type MenuId, type Place, type ViewId,
@@ -225,11 +226,11 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
     return () => window.clearInterval(timer);
   }, [market, user, refreshConnections]);
 
+  const [pickedConnection] = useSelectedConnection(userId);
   const connection = useMemo(() => {
     if (connections === null) return null;
-    const saved = user === null ? null : window.localStorage.getItem(lastConnectionKey(user.id));
-    return connections.find((c) => c.id === saved) ?? connections[0] ?? null;
-  }, [connections, user]);
+    return connections.find((c) => c.id === pickedConnection) ?? connections[0] ?? null;
+  }, [connections, pickedConnection]);
 
   async function onToggleKillSwitch() {
     if (killOn === null || !window.confirm(killSwitchConfirm(!killOn))) return;
@@ -275,7 +276,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
       );
     }
     if (menu === "home") {
-      return <HomeScreen market={market} onGo={(target) => {
+      return <HomeScreen market={market} userId={userId} onGo={(target) => {
         if (target === "markets") go(resolvePlace(placeOf(market, "markets", market === "india" ? "watchlist" : "symbols"), role));
         else if (target === "connections") go(placeOf(market, "settings", "connections", market === "india" ? "flattrade" : "mt5"));
         else go(resolvePlace(placeOf(market, target), role));
@@ -299,11 +300,11 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
       return <ChargesCalculator onOpenRates={() => open("rates")} />;
     }
     if (menu === "markets") return <Mt5MarketsScreen userId={userId} />;
-    if (menu === "chart") return <FxChartScreen role={role} initial={chartRoute} />;
-    if (menu === "backtests") return tab === "tlb" ? <Mt5BotsScreen userId={userId} report /> : <FxBacktestScreen />;
+    if (menu === "chart") return <FxChartScreen role={role} initial={chartRoute} userId={userId} />;
+    if (menu === "backtests") return tab === "tlb" ? <Mt5BotsScreen userId={userId} report /> : <FxBacktestScreen userId={userId} />;
     if (menu === "automation") return <Mt5BotsScreen userId={userId} draft={drafts.botDraft} onDraftUsed={() => setDraft({ botDraft: null })} />;
     if (menu === "activity") return <Mt5ActivityScreen userId={userId} tab={tab as ActivityTab} />;
-    return <FxToolsScreen />;
+    return <FxToolsScreen userId={userId} />;
   }
 
   return (

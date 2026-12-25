@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { listMt5Connections, type Mt5Connection, type Mt5Deployment } from "../../api/mt5";
 import { POLL_MS } from "../../lib/mt5";
-import { lastConnectionKey } from "../../lib/mt5Chart";
+import { useSelectedConnection } from "../../lib/mt5Selected";
 import { trim } from "../../lib/mt5Orders";
 import { MODE_TEXT, moneyTone, signedMoney, STATUS_TEXT, type FormState } from "../../lib/mt5Bots";
 import { Badge } from "../ui/Badge";
@@ -37,7 +37,7 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed, report = fals
   const user = userId ?? "anonymous";
   const [connections, setConnections] = useState<Mt5Connection[] | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [connectionId, setConnectionId] = useState(() => window.localStorage.getItem(lastConnectionKey(user)) ?? "");
+  const [connectionId, setConnectionId] = useSelectedConnection(user);
   const [mode, setMode] = useState<Mode>(report ? { kind: "report" } : draft === null ? { kind: "list" } : { kind: "new" });
   const inFlight = useRef(false);
 
@@ -68,7 +68,6 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed, report = fals
 
   function pick(next: string) {
     setConnectionId(next);
-    window.localStorage.setItem(lastConnectionKey(user), next);
     setMode({ kind: "list" });
   }
 

@@ -6,6 +6,7 @@ import * as mt5 from "../api/mt5";
 import type { Instrument } from "../api/types";
 import { saveWatchlists } from "../lib/watchlistStore";
 import { HomeScreen } from "./HomeScreen";
+import { lastConnectionKey } from "../lib/mt5Chart";
 
 vi.mock("../api/home", () => ({ getHome: vi.fn() }));
 vi.mock("../api/mt5", () => ({ getMt5Watch: vi.fn(), getMt5Quotes: vi.fn() }));
@@ -55,6 +56,15 @@ describe("Home", () => {
     expect(screen.queryByRole("region", { name: "Approvals" })).toBeNull(); // India has no approvals
     fireEvent.click(automation.getByRole("button", { name: "Open" }));
     expect(go).toHaveBeenCalledWith("automation");
+  });
+
+  it("Forex: asks for the account picked elsewhere, and falls back when it no longer exists", async () => {
+    window.localStorage.setItem(lastConnectionKey("u1"), "gone");
+    vi.mocked(home.getHome).mockRejectedValueOnce(new Error("not found")).mockResolvedValue(FOREX);
+    render(<HomeScreen market="forex" onGo={vi.fn()} userId="u1" />);
+    expect(await screen.findByText(/No bots running/)).toBeTruthy();
+    expect(vi.mocked(home.getHome).mock.calls).toEqual([["forex", "gone"], ["forex"]]);
+    window.localStorage.clear();
   });
 
   it("Forex: account tiles, bots with an error, approvals with time left, live watch prices", async () => {

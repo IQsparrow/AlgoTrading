@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { getMt5Symbol, getMt5Watch, listMt5Connections, listMt5Symbols, putMt5Watch, type Mt5Connection, type Mt5Symbol } from "../../api/mt5";
-import { POLL_MS } from "../../lib/mt5";
-import { chartHash, chartHref, lastConnectionKey, layoutKey, loadLayout, type ChartRoute } from "../../lib/mt5Chart";
+import { accountKind, POLL_MS } from "../../lib/mt5";
+import { useSelectedConnection } from "../../lib/mt5Selected";
+import { chartHash, chartHref, layoutKey, loadLayout, type ChartRoute } from "../../lib/mt5Chart";
 import { groupCounts, hoursTodayIst, MAX_WATCH, plainNumber, toggleWatch } from "../../lib/mt5Market";
 import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
@@ -41,7 +42,7 @@ export function Mt5MarketsScreen({ userId }: { userId: string | null }) {
   const user = userId ?? "anonymous";
   const [connections, setConnections] = useState<Mt5Connection[] | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [connectionId, setConnectionId] = useState<string>(() => window.localStorage.getItem(lastConnectionKey(user)) ?? "");
+  const [connectionId, setConnectionId] = useSelectedConnection(user);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState(ALL);
@@ -86,7 +87,6 @@ export function Mt5MarketsScreen({ userId }: { userId: string | null }) {
 
   function pickConnection(next: string) {
     setConnectionId(next);
-    window.localStorage.setItem(lastConnectionKey(user), next);
     setGroup(ALL);
     setSearch("");
     setQuery("");
@@ -197,7 +197,7 @@ export function Mt5MarketsScreen({ userId }: { userId: string | null }) {
     <div className="connections-page mt5-page mt5-markets">
       <div className="deployment-page-head">
         <div>
-          <h2>Markets <Badge variant="paper">{connection?.is_demo === false ? "MT5 · NOT DEMO" : "MT5 · DEMO"}</Badge></h2>
+          <h2>Markets {connection && <Badge variant={accountKind(connection.is_demo).variant}>MT5 · {accountKind(connection.is_demo).text}</Badge>}</h2>
           <p className="ui-field-hint">The symbols of your broker account, with their real settings and live prices. Orders go to a demo account only, after the app's risk checks.</p>
         </div>
       </div>

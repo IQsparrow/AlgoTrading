@@ -5,6 +5,7 @@ import { formatMoney } from "../../lib/format";
 import { istUtcText, plainNumber, sumText, toneOf } from "../../lib/mt5Market";
 import { canManage } from "../../lib/mt5Orders";
 import { Badge } from "../ui/Badge";
+import { accountKind } from "../../lib/mt5";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { DataTable, type TableColumn } from "../ui/DataTable";
@@ -158,7 +159,7 @@ export function Mt5AccountPanel({ connection, live, log, onOrder, only }: {
 
   return (
     <section className="ui-card mt5-account" aria-label="Account">
-      <h3>Account <Badge variant="paper">{connection.is_demo === false ? "NOT DEMO" : "DEMO"}</Badge> <span className="ui-field-hint">{connection.orders_allowed ? "orders allowed" : "orders off"}</span></h3>
+      <h3>Account <Badge variant={accountKind(connection.is_demo).variant}>{accountKind(connection.is_demo).text}</Badge> <span className="ui-field-hint">{connection.orders_allowed ? "orders allowed" : "orders off"}</span></h3>
       {account === null ? (
         <p className="ui-field-hint">The bridge has not reported the account yet.</p>
       ) : (

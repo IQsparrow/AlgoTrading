@@ -67,7 +67,7 @@ Status detail stays in `docs/22_WEEKEND_TRACKS.md`; fold it back here on Monday.
 | T-00 | Baseline: snapshot, checks, record of the repository state | Claude | Done | `docs/architecture-audit/20-baseline-t00.md` |
 | T-01 | Stop and the kill switches cover every path that opens a trade, including resting orders | mt5-dev + backend-dev | Review | `9f7f82b` (D152). Demo walk owed |
 | T-02 | Database backup and restore proven on a copy | backend-dev | Review | `scripts/db_backup.py`; restore proven on a copy, 61 of 61 tables |
-| T-03 | MT5 account type and selected account shown the same everywhere | frontend-dev | Todo | |
+| T-03 | MT5 account type and selected account shown the same everywhere | frontend-dev | Review | One shared selection; unknown never says DEMO |
 | T-04 | Unclear broker replies are reconciled before an order is closed | mt5-dev | Todo | Needs a demo walk |
 | T-05 | A data source on every bar; real instruments keep real bars only | data-dev | Todo | |
 | T-06 | India paper bookkeeping: account lock, open-position value, expiry, close | backend-dev | Todo | After T-01 |

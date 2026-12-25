@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../api/client";
 import { getHome, type ForexHome, type HomeAutomation, type HomeSummary, type IndiaHome } from "../api/home";
+import { accountKind } from "../lib/mt5";
+import { useSelectedConnection } from "../lib/mt5Selected";
 import { getMt5Quotes, getMt5Watch, type Mt5QuoteRow } from "../api/mt5";
 import { formatMoney } from "../lib/format";
 import { curveChange, curveShape, homeSentence } from "../lib/home";
@@ -22,6 +24,7 @@ export type HomeTarget = "automation" | "markets" | "chart" | "connections" | "a
 interface Props {
   market: MarketId;
   onGo: (target: HomeTarget) => void;
+  userId?: string | null;
 }
 
 const REFRESH_MS = 15_000;
@@ -34,15 +37,20 @@ const CURVE_NOTE = {
 };
 
 /** The first screen of each market (docs/30 section 3.6, UX-1b): what runs, what waits, four numbers, a curve, the lists. */
-export function HomeScreen({ market, onGo }: Props) {
+export function HomeScreen({ market, onGo, userId = null }: Props) {
+  const [connectionId] = useSelectedConnection(userId);
   const [summary, setSummary] = useState<HomeSummary | null>(null);
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
-    getHome(market)
+    const asked = market === "forex" && connectionId !== ""
+      // A remembered connection that has since been deleted is not found: then the server picks one.
+      ? getHome(market, connectionId).catch(() => getHome(market))
+      : getHome(market);
+    asked
       .then((s) => { setSummary(s); setError(""); })
       .catch((err: unknown) => setError(errorMessage(err)));
-  }, [market]);
+  }, [market, connectionId]);
 
   useEffect(() => {
     setSummary(null);
@@ -96,7 +104,7 @@ function IndiaTiles({ s }: { s: IndiaHome }) {
 function ForexTiles({ s }: { s: ForexHome }) {
   const t = s.tiles;
   const cur = s.currency ?? "";
-  const demo = s.is_demo === true ? " · DEMO" : s.is_demo === false ? " · NOT DEMO" : "";
+  const demo = ` · ${accountKind(s.is_demo).text}`;
   const account = s.connection_label ? [`${s.connection_label}${demo}`, cur].filter(Boolean).join(", ") : "No MT5 account";
   return (
     <div className="home-tiles">

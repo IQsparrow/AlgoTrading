@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { getMt5Deals, listMt5Connections, type Mt5Connection, type Mt5Deal, type Mt5Deployment } from "../../api/mt5";
-import { lastConnectionKey } from "../../lib/mt5Chart";
+import { useSelectedConnection } from "../../lib/mt5Selected";
 import { moneyTone, signedMoney } from "../../lib/mt5Bots";
 import { formatMoney } from "../../lib/format";
 import { Banner } from "../ui/Banner";
@@ -75,7 +75,7 @@ export function Mt5ActivityScreen({ userId, tab }: { userId: string | null; tab:
   const user = userId ?? "anonymous";
   const [connections, setConnections] = useState<Mt5Connection[] | null>(null);
   const [error, setError] = useState("");
-  const [chosen, setChosen] = useState(() => window.localStorage.getItem(lastConnectionKey(user)) ?? "");
+  const [chosen, setChosen] = useSelectedConnection(user);
   const load = useCallback(() => {
     listMt5Connections()
       .then((next) => {
@@ -95,7 +95,7 @@ export function Mt5ActivityScreen({ userId, tab }: { userId: string | null; tab:
   return (
     <section className="mt5-activity" aria-label="Forex activity">
       <SelectField label="Connection" value={connection.id}
-        onValueChange={(id) => { setChosen(id); window.localStorage.setItem(lastConnectionKey(user), id); }}
+        onValueChange={setChosen}
         options={connections.map((c) => ({ value: c.id, label: c.label }))} />
       {tab === "orders" && <Mt5OrdersLog log={log} />}
       {tab === "deals" && <Deals id={connection.id} />}
