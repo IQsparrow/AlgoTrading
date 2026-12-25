@@ -84,6 +84,7 @@ Output: `{ valid: true }` or `{ valid: false, errors: [{path, message}] }`.
 - Deployments/backtests always reference a specific version → full reproducibility.
 - The visual graph (node positions) is stored alongside DSL for UI reconstruction but is not part of evaluation.
 - Version `1.5` (D111) adds `risk.partial_exits` and the `options` list of option legs, for the Indian backtest only; the paper, live-paper and Forex paths refuse them. Rules, examples and refusals: `docs/28_MULTILEG_AND_PARTIAL_EXITS.md`.
+- Version `1.7` (D148) adds one condition node, `orderflow`, for figures from the order flow of a gold perpetual. It stands inside the same groups as `compare` and `crossover`. Only the OrderFlow module checks it (analysis, alert, and from phase 12 its own paper runs and backtests on recorded data, D151); the ordinary backtest, sweep, paper, live paper, bots and chart signals refuse it. Documents of older versions keep their text and hash. Node, figures and limits: `docs/orderflow/API_DESIGN.md` section 4.
 
 ## 7. Safety Boundaries
 

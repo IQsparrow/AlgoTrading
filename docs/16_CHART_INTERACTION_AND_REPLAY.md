@@ -162,6 +162,8 @@ Goal: order flow (buy and sell volume, delta, footprint) as a trading terminal s
 - Side is an estimate: at or above the ask before it = buy; at or below the bid before it = sell; between them, a price above the last print = buy, below = sell, equal = the last print's side; `N` when nothing is known yet.
 - The first update after start, a volume that fell (a new day) and the first update after 60 seconds without any frame (feed away) only set the starting volume: no print is stored for volume whose time is unknown.
 - Prints are written every 2 seconds to `market_ticks` (migration 0027); the list of recorded instruments is `tick_recordings`. Stopping a recording keeps its prints. Prints never become chart bars (D63): candles keep their one source.
+- Once a day the recorder deletes prints from before the IST day `TICK_KEEP_DAYS` days ago (30; 0 keeps them all, D136). It only runs with the feed, so nothing is deleted while the feed is off.
+- The screen says how long prints are kept, and warns when some instruments could not be subscribed (the feed's subscription limit) or the last write failed. A failed write keeps the prints for the next try.
 - No function in `app/live` is named for an order (the safety test of D75 still holds); the recorder only reads quotes.
 
 **Order flow.** `GET /market/orderflow/{instrument_id}?date=&bucket=` reads one IST day of prints (the latest by default).
@@ -178,3 +180,25 @@ Acceptance:
 - [ ] Only the owner starts or stops a recording; the cap and the index rule are enforced (tested).
 - [ ] Recorded on the real feed for one session and compared with the exchange's day volume (owner session; pending).
 - [ ] Lint, types, all tests and the build pass; checked in a browser at 1440 and 375 px.
+
+## 11. C-6: the drawing tool rail (2026-12-25, D135)
+
+Owner request: the drawing toolbar of the charting apps, with Long and Short position. One rail for the Indian chart, the MT5 chart and the Forex sample chart. Our own icons and drawing code.
+
+| Group | Tools | Placed by |
+|---|---|---|
+| Cursor | Select and move | click; drag a drawing, or one of its dots |
+| Lines | trend line, ray, extended line, horizontal line, horizontal ray, vertical line, parallel channel | drag, click, or three clicks (channel) |
+| Fibonacci | retracement, trend-based extension | drag, or three clicks |
+| Patterns | XABCD, ABCD, head and shoulders | one click a point, with leg ratios |
+| Positions | Long, Short | one click on the entry price |
+| Brush and shapes | brush, rectangle | press and drag |
+| Text, symbols | text note, ten symbols | click |
+| Measure | price change, percent, bars, time | drag; not saved |
+| Zoom in | fill the chart with the dragged bars | drag; double-click the time scale to reset |
+
+Below them: magnet, lock, hide, delete selected, remove all (asks first). With the magnet on, a new point or a dragged dot sticks to the nearest open, high, low or close within 30 pixels. Locked drawings cannot be selected or moved.
+
+- **Long and Short position:** starts with the target twice as far as the stop. Entry, target, stop and right edge have their own dot; the target stays on the winning side. The labels show prices, points, percent, reward to risk, and what later bars did: the first bar that touched the stop or the target (a bar that touched both counts as the stop), otherwise the open points at the last bar. Only loaded bars are read, so a replay never looks ahead. It is a drawing: it places no order and no paper trade.
+- In replay, drawings still stop at the cursor, except a position entered at or before it: its box is shown whole, because the space to the right holds no bars. A position clicked to the right of the cursor starts at the cursor. A position placed near the right edge scrolls the chart along to make room, and new data keeps that room: the chart follows the newest bar only once that bar leaves the view or sits in its left quarter. On screens under 1000 px high the rail has two columns.
+- Drawings stay in the browser per instrument and timeframe, as before. Older saved drawings still load. Prices keep up to five decimals (currency pairs).

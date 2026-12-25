@@ -33,7 +33,10 @@ Only the docs-keeper (or the tool finishing a task) edits this file. History of 
 | C-2 | Every timeframe (25m, 75m, 125m, 2H to 4H, 1W, 1M, custom, favourites), chart types (hollow, Heikin Ashi, bars, line, area, baseline) and log/percent scales | Claude (on the Mac) | Done | D131; spec `docs/16` section 7 |
 | C-3 | Market heatmap and movers from the NSE bhavcopy (live quotes in market hours), volume profile on the chart | Claude (on the Mac) | Built; first import of a real NSE file pending (owner) | D132; spec `docs/16` section 8. |
 | C-4 | Market depth: five best bids and asks from the Flattrade feed, on Markets > Depth and flow | Claude (on the Mac) | Built; check on the real feed in market hours pending (owner session) | D133; spec `docs/16` section 9 |
-| C-5 | Tick recorder and order flow (delta bars, footprint, day profile, tape) from prints the app records | Claude (on the Mac) | Built; first recorded session pending (owner: `LIVE_FEED_ENABLED=true`, log in, start a recording) | D134; spec `docs/16` section 10 |
+| C-5 | Tick recorder and order flow (delta bars, footprint, day profile, tape) from prints the app records | Claude (on the Mac) | Built; first recorded session pending (owner: `LIVE_FEED_ENABLED=true`, log in, start a recording) | D134, D136 (prints kept 30 days); spec `docs/16` section 10 |
+| C-6 | Drawing tool rail: lines, Fibonacci, patterns, Long and Short position, brush, text, symbols, measure, zoom | Claude (on the Mac) | Done | D135; spec `docs/16` section 11; walked on the Indian chart, rail checked on the Forex chart |
+| OF | OrderFlow for gold: phases 0 to 13 (documents, live book, quality log, delta and CVD for ten bar lengths, large trades, live heatmap, footprint, price ladder, recording and data health, replay, volume profile and VWAP, liquidity walls, price gaps and structure, strategy rules on order flow, AI analyst, paper trading and backtests in USDT, load measures, backup) | Claude (on the Mac) | Doing | D139 to D149 and D151; tasks and results in `docs/orderflow/TASK_TRACKER.md`. The long run OF-204 ends 29 December; a first full day is being recorded; the AI analyst waits for a first real answer (needs the owner's AI key); the VPS part of phase 13 (reboot walk, OF-1302) waits for the owner's server (OF-103), and a week of server samples is running; the owner should check the fee on their own exchange account |
+| IOF | Indian market OrderFlow on the free Upstox feed (paid feeds later): phases 0 to 2 | Claude | In progress | Phase 0 approved. Phase 1 built and connected (D150): Upstox under Connections, start and stop, Feed health tab under India, a simulated market. Phase 2 built: the live price ladder (DOM) and the owner's watch list. Live heatmap built from memory (phase 4, before the recording). Waits for the owner's Upstox analytics token and one real market session (28 December at the earliest). `docs/indian-orderflow/PROGRESS.md` |
 
 ## Weekend build (28–29 Nov) — see `docs/22_WEEKEND_TRACKS.md`
 
@@ -52,7 +55,7 @@ Status detail stays in `docs/22_WEEKEND_TRACKS.md`; fold it back here on Monday.
 
 | ID | Task | Agent | Status | Commit / note |
 |---|---|---|---|---|
-| HK-01 | Private GitHub remote and first push (backup; CI runs) | Owner | Todo | Code exists only on this Mac |
+| HK-01 | Private GitHub remote and first push (backup; CI runs) | Owner | Done | `main` is pushed to GitHub |
 | HK-02 | Move old rounds in `CONTINUE_HERE.md` to a history section | docs-keeper | Done | `docs/HISTORY.md` |
 | HK-03 | Repo clean-up and maintenance plan (`docs/23_MAINTENANCE.md`, `Makefile`) | Claude | Done | |
 | HK-04 | Weekly hygiene routine (`make hygiene` + `repo-hygiene` skill) | docs-keeper | Recurring | |

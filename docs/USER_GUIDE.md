@@ -88,13 +88,37 @@ Every chart, chain and backtest result carries a label: **REAL** or **SYNTHETIC*
 
 | Data | Where it comes from |
 |---|---|
-| Contract list (all F&O underlyings, expiries, strikes, lot sizes) | Flattrade's public contract files, imported daily at 08:30 IST. **Settings › Connections › Flattrade › Contract files › Refresh now** imports them on demand. |
+| Contract list (all F&O underlyings, expiries, strikes, lot sizes) | Flattrade's public contract files, imported daily at 08:30 IST. **Settings › Connections › Brokers › Contract files › Refresh now** imports them on demand. |
 | Live prices | The Flattrade feed, after you log in to Flattrade that day. Ticks become 1-minute bars marked REAL. |
 | Older history | Fetched from the broker when you are logged in. *Status: the broker's history calls failed in the 10–11 Dec 2026 checks, so history depth is not confirmed yet (docs/20 §15).* |
 | Your own files | **Chart › Import CSV bars for this series** (owner only). |
 | Sample names | NIFTY, BANKNIFTY and three stocks have a labelled **SYNTHETIC** sample so you can try every feature offline. |
 
-**What this means for F&O backtests today:** a backtest on REAL data needs real bars stored for the range you pick (from the live feed or a CSV import). Without them, use a sample name; the result is labelled SYNTHETIC.
+**What this means for F&O backtests today:** a backtest on REAL data needs real bars stored for the range you pick (from the live feed or a CSV import).
+
+**Once the contract files are imported**, sample futures and option premiums are no longer used (the two are never mixed). NIFTY futures and option backtests are then refused until real bars are stored ("no real premiums", "no real bars", or "no lot size effective on <date>"). Index and equity backtests still run on the stored sample bars and say SYNTHETIC. To try F&O on sample data, use the sample-data copy below.
+
+### The sample-data copy (try F&O backtests)
+
+A second copy of the app with its own database. It holds no broker keys, never downloads the contract files, and every result in it says SYNTHETIC.
+
+```bash
+make sample-up
+```
+
+Open **http://127.0.0.1:5175** (type `127.0.0.1`, not `localhost`: that keeps its sign-in apart from your main app) and sign in with the seed login in `backend/scripts/seed.py`. Stop it with:
+
+```bash
+make sample-down
+```
+
+Its data is kept between runs. Strategies and runs are separate from your main app. In it:
+
+- **Options:** pick an index or stock (NIFTY 50, BANKNIFTY, RELIANCE) and a strategy with an option selector or legs.
+- **Futures:** filter Instrument to **Futures** and pick the contract; use `continuous` to roll across expiries.
+- **Lots:** set it (for example `1`) if a strategy's fixed quantity is not a whole number of lots.
+- The first futures run is slower while the sample bars are generated.
+- After changing code, run `make sample-up` again.
 
 ---
 
@@ -126,9 +150,118 @@ Every chart, chain and backtest result carries a label: **REAL** or **SYNTHETIC*
   2. While the feed runs in market hours (09:15 to 15:30 IST) the app stores each trade update. The list at the bottom shows every recorded instrument and how many it stored today.
   3. Pick the **Bar** size (1 minute to 1 hour) and the **Day**. You get: buy volume, sell volume and **Delta** (buy minus sell) for the day; a chart of each bar's delta with the running total below; the bars as a table; the **Footprint** of the bar you pick (buy and sell volume at each price, **POC** = the most traded price); the **Day profile**; and the latest prints.
   4. Buy and sell are estimates. The broker sends updates, not every single trade: a trade at or above the asking price counts as a buy, at or below the bid as a sell. Use it to see pressure, not as an exact count.
-  5. **Stop recording** keeps what was stored.
+  5. **Stop recording** keeps what was stored. Recorded trades are deleted after 30 days (`TICK_KEEP_DAYS` in `.env`; 0 keeps them all). The panel warns if the feed cannot stream a recorded instrument or a write failed.
 
 **Underlyings** (`Markets › Underlyings`): every F&O name from the contract files, with today's lot size, lot size per expiry, expiries and strike step. "Not tradable" marks names such as INDIA VIX.
+
+**OrderFlow, India** (`India › OrderFlow`, owner only): the live order book of the futures, options and shares on your watch list, on the free Upstox feed. More tabs follow (`docs/indian-orderflow/`).
+
+1. On Upstox's Developer Apps page, make an **analytics token**. It is read only and lasts one year. Never send it to anyone or paste it in a chat.
+2. `Settings › Connections › Brokers › Add broker`, choose `Upstox (market data for order flow)`, paste the token, leave the plan on standard, `Save`.
+3. `India › OrderFlow`, source `Upstox`, `Start`. In market hours the contracts turn `Good`; outside them there is nothing to receive.
+
+The tab `DOM` is the price ladder: buyers on the left, sellers on the right, highest price on top.
+
+- `Total` adds up the quantity from the best price to that row. `Show` switches between quantity and lots.
+- `?` is a price beyond the five the feed sends: unknown, not empty. The yellow edge marks the last traded price.
+- `Price row` puts several prices in one row; a `+` then means "at least this much".
+- `Pause` holds the picture. After scrolling, `Back to the price` finds the market again.
+- `Stale` means no message for 5 seconds. A quiet option can be stale without a fault.
+- No order can be placed here, and the balance of the book is not a forecast.
+
+The tab `Heatmap` shows the same order book over time: each column is one second, stronger colour means more quantity, green for bids and red for asks.
+
+- Stripes are prices the feed does not send, or seconds without data: unknown, not empty. With the free feed the picture is a thin band, five prices a side.
+- Point at a cell to read time, price, quantity and lots. The wheel or the buttons zoom; drag to move; `Back to live` follows the market again.
+- `Hide below` leaves only larger quantities. `Candles` draws the price on top. The yellow strip at the bottom marks a contract that was quiet for 5 seconds or more.
+- It begins when the feed starts and keeps the last hour. Stopping the feed or saving the watch list empties it. Earlier days come with the recording.
+
+The tab `Watch list` is where you choose what the feed follows. It starts with NIFTY and BANKNIFTY.
+
+- `Add a name` finds any F&O index or share. `Futures`: this month, next month or both. `Options`: the call and put nearest the market price, `±1` adds one strike above and one below.
+- At most 20 contracts together; the count is at the top. Press `Save`. A running feed starts again with the new list.
+- You never choose an expiry date: the app takes the current contracts each day.
+
+The tab `Feed health` shows the state, delay and faults of every contract.
+
+- To look at the screens now, choose `Simulated Indian market` and press `Start`. Its prices are made up and marked `SYNTHETIC`. `Simulated paid feed` shows how 200 levels would look.
+- `Token ended` means Upstox refused the token: save a new one, then press `Start`.
+- The feed starts again after a server restart until you press `Stop`. Stop it before you delete the Upstox connection.
+- Upstox gives five bids and five asks and no single trades, so footprint, delta and CVD are not shown.
+- Upstox does not allow showing its data to other people, so other users cannot open this screen.
+
+**OrderFlow, Forex** (`Forex › OrderFlow`, first version): the live order book, delta and CVD of gold. The owner picks a source and presses `Start`. `Binance USD-M Futures` is the real `XAUUSDT` perpetual: a futures contract on one exchange, not spot XAUUSD. `Mock gold` is made-up data and shows `SYNTHETIC`. Pick the contract beside the source. If an update is lost, the prices disappear until the book is rebuilt, and `Faults of the feed` lists what happened. No order can be placed, and nothing is stored unless recording is on (tab `Data health`). The feed starts again after a server restart until the owner presses `Stop`. Plan: `docs/orderflow/`.
+
+The tab `Delta and CVD` draws price, delta and CVD for bars of 1 second to 1 hour. Delta is what aggressive buyers bought minus what aggressive sellers sold. CVD adds it up: `Today` from 05:30 IST (00:00 UTC), `Rolling` over the last minutes or hours, or since the feed started. Move over the chart to read one bar. A shaded or `partial` bar has missing trades or was not fully covered. The screen keeps its bars in memory only, so a server restart begins again. `Large trades` lists trades bigger than 99 in 100 of the 2,000 before them: how big, not who.
+
+The tab `Heatmap` draws the resting orders: time runs to the right, price goes up, and a brighter row holds more. Each column is the order book at the end of one second. Circles are trades, green for bought and red for sold, larger for more; when you zoom out, one circle holds several seconds and is split by its shares. Striped areas were not covered by the feed: unknown, not empty.
+- **Move:** drag the chart, or use the arrow keys. `Back to live` returns to the newest second; `Pause` holds the picture.
+- **Zoom:** scroll for time; scroll with Shift, or over the prices, for price. The buttons do the same.
+- **Read a cell:** point at it. `Largest resting rows now` lists the ten biggest as text.
+- **Settings:** price row, history (up to 60 minutes), colour scale, colour, trades. `Save picture` downloads a PNG with contract and time on it.
+The screen keeps the last hour in memory only, so a server restart begins again. A bright row is a quantity someone shows; it can be withdrawn at any moment and does not say who placed it.
+
+The tab `Footprint` shows what was traded at each price inside each bar. In `Sold × bought` the left number was sold by aggressive sellers and the right one bought by aggressive buyers; `Volume` and `Delta` show the sum and the difference. Volume and delta of the whole bar stand below it.
+- **Outlined row:** the most traded one of the bar (POC).
+- **Coloured half:** that side stands out. `Diagonal` compares buying with the selling one row lower, and selling with the buying one row higher; `Same row` compares the two numbers of a row. `At least` and `From` set how many times larger and how large it has to be. Three or more in a row are drawn stronger.
+- **Move, zoom, pause, save:** as in the heatmap. An arrow marks a bar outside the prices shown. Press a bar to list its rows as text below.
+- A shaded or `partial` bar has missing trades or was not fully covered. The screen keeps one day, in memory only.
+
+The tab `DOM` is the price ladder: resting bids and asks in the middle, what was sold and bought at each price outside. Choose the price row, the rows each side and the time over which trades count. `Balance of the book` compares the bids and asks of the best 5, 10 and 20 levels. A question mark is a price the exchange did not send: unknown, not empty. It only shows; there is no order button.
+
+The tab `Volume profile` counts how much was traded at each price. The profile stands at the right of the chart: a longer row traded more.
+- **POC** is the price row that traded most. The **value area** holds 70% of the volume around it, from `Value area low` to `Value area high`. The amber line shows where the POC was at each moment of the day.
+- **VWAP** is the average price of all trades, weighted by quantity, from 05:30 IST (00:00 UTC). Press a bar, or type a time, to start a second one there (`Anchored VWAP`, dashed).
+- **Profile of:** today, what is on screen (it follows when you move or zoom the chart), or a time you choose, up to 24 hours.
+- With recording on, a server restart does not cut the day. `Partial` means that trades are missing or were not recorded. The replay has the same view.
+
+The tab `Data health` records the feed. The owner presses `Switch on` once; from then on the feed is recorded whenever it runs, also after a server restart. `Switch off` ends it.
+- **What is kept:** every order book update and trade for 14 days, the heatmap by the second for 7 days, minutes for a year. `Pin` keeps a recording for good.
+- **Disk:** the screen warns under 10 GB of free space, and recording ends under 5 GB. The files are in `data/orderflow` in the project folder. Three hours of gold took about 4 MB.
+- **Backup:** `python -m scripts.orderflow_backup --to <folder>` (from `backend`, or inside the backend container) copies each finished recording file once and makes a database dump. Running on a server and restoring: `docs/orderflow/DEPLOYMENT.md`.
+- **Recordings:** each start of the feed is one. Press the number under `Faults` to see what went wrong. `Interrupted` means that the server stopped suddenly; only the last seconds are lost. The time between two recordings is listed as `Not recorded`.
+
+The tab `Walls and gaps` shows large resting orders and what became of them.
+- **Wall:** a quantity larger than 99% of the levels within 5.00 of the price, for 5 seconds or more. Green is buy orders, red is sell orders; a pale line has ended.
+- **Traded or withdrawn:** when a wall gets smaller, the app compares it with the trades at that price. What did not trade was withdrawn. `Not known` means that data was missing.
+- **Score:** size, time and nearness, up to 100. It says how much a wall stands out, not what the price will do.
+- **Price gap** (fair value gap): a space that a bar jumped over. It gets smaller as trades come back into it.
+- **BOS** and **CHoCH:** a close beyond the last swing, with the trend or for the first time against it.
+- **Candidates:** a divergence (new price extreme, but not in the CVD) and absorption (much one-sided volume, and the price hardly moved). They are patterns to look at, not signals.
+- **Alerts:** the owner chooses which changes of walls send a message. Without Telegram or email on the server they are only listed on this tab. They place no order.
+- The public order book does not show who placed an order or what is hidden. After a server restart the list of walls begins again; the replay of that day still has them.
+
+The tab `Strategy check` checks your own rules against the live gold data. It buys and sells nothing.
+1. Under `Forex › Strategies`, make a strategy and press `Add order-flow rule` (section 6.2). Save it.
+2. Press `Check on order flow` there, or pick the strategy and its version on this tab.
+3. The top shows whether the entry and exit rules are met at the last finished bar. Below, each rule stands in words with its reading. `Not known` says what is missing; such a rule counts as not met.
+4. `When the rules came to hold` lists the bars at which rules became true. Press `Show` to see the readings of that bar.
+- **Alert:** the owner can press `Alert me for …` to be told when the entry rules become true on the live feed. One version is watched at a time. Without Telegram or email on the server, alerts are only listed on this tab.
+- `Today` figures (CVD of the day, VWAP, POC, value area) need every trade since 05:30 IST, so they stay `Not known` on a day whose recording began later.
+- After a server restart, rules on the order book and on walls begin again; a replay of that day has them all.
+- The ordinary backtest, the sweep, MT5 bots and chart signals do not take order-flow rules. Use the tab `Paper trading` for them (below).
+
+The tab `Paper trading` tries a strategy with order-flow rules without real money. Nothing is sent to an exchange, and the money is in USDT, apart from your INR paper accounts.
+1. Pick the strategy and `Trade on`: `Live feed from now on` (it keeps running, also while you are away, and goes on after a server restart) or `Backtest` on one recorded day or all recorded days (up to 14 days). A backtest can read only recording files that are closed (the end of an hour, or a restart).
+2. Under `Costs and limits` you can change the fee, slippage, delay, funding, leverage and loss limits. The fee (0.05 % a side) and funding (0.01 % every 4 hours) are assumptions; check your own rate at the exchange. Size, stop and target come from the strategy.
+3. Press `Start paper trading` or `Run the backtest`. The run shows the net result, trades, costs and largest fall, an open position, and each trade with the figures at its entry and at the last bar before its end. `Refused and noted` lists entries the risk check refused. `Open in replay` opens the entry in the Replay tab.
+4. Time with no recorded order book is named. Nothing opens in it, and an open position waits. Fills are on the perpetual's order book, not on spot XAUUSD.
+5. `Review these trades` asks the AI to read the report and the last 12 trades (needs an AI key; uses tokens). It looks back and does not forecast. `Delete` removes a run.
+Live paper and a backtest of the same time give the same trades.
+
+The tab `AI analyst` explains the last 12 bars in plain words. It needs an AI key (`Settings › AI`); each question uses tokens of your own AI account.
+1. Pick the bar length. If you like, pick a strategy to have its rules explained, or type a question.
+2. Press `Explain the order flow`. The answer says what the figures show, what supports it, what speaks against it, and how sure it is. The figures behind each point stand under it.
+3. `Figures the AI reads` is the table the AI gets, counted by the app. It works without a key. Nothing else is sent except your question.
+- The app checks every number and time in the answer against that table. An answer that fails twice is not shown, only the reasons. The app cannot check the reasoning, so read it as an idea to test.
+- It does not forecast and gives no advice to trade. While the data cannot be trusted, there is no reading. Answers are not saved.
+
+The tab `Replay` plays a recorded day on the same screens (heatmap, footprint, DOM, delta and CVD, volume profile, walls and gaps, strategy check, AI analyst). It is marked `REPLAY` and has nothing to do with the live feed, which runs on.
+- **Open:** choose the day and press `Open`. It starts paused, ten minutes after the beginning. An hour can be replayed once it is over.
+- **Play:** `Play`, `Pause replay`, one minute back or forward, or drag the slider. Speed 1× is as it was; 60× shows an hour in a minute.
+- **The strip above the slider** shows which parts of the day were recorded. A long space without data is jumped over, and the screen says so.
+- `Hold picture` stops only the chart; `Back to the replay` returns to the replay's moment.
+- A replay shows only what was known at that moment. It closes when you leave the tab.
 
 ---
 
@@ -148,7 +281,11 @@ Every chart, chain and backtest result carries a label: **REAL** or **SYNTHETIC*
    - **From (IST)** and **To (IST)**: show only that period, then **Apply**. **All bars** clears both.
    - **Show lines** off keeps only the markers; **Show markers** off keeps only the lines.
    - On the Indian chart this is a drawing only: it places no order and no paper trade. Bots that trade it exist for Forex (MT5 demo) only.
-4. Draw lines with the drawing toolbar.
+4. **Draw** with the tool rail on the left of the chart. A button with several tools opens a list:
+   - **Lines:** trend line, ray, extended line, horizontal line and ray, vertical line, parallel channel. **Fibonacci:** retracement and extension. **Patterns:** XABCD, ABCD, head and shoulders.
+   - **Long position / Short position:** click the entry price. A green box runs to the target and a red box to the stop; drag the dots to set them. The labels show the prices, points, percent, reward to risk, and whether later candles hit the stop or the target. It is a drawing only: no order is placed.
+   - **Brush, rectangle, text, symbols.** **Measure:** drag to read the change, percent, bars and time. **Zoom in:** drag across the candles you want to see.
+   - Below them: **magnet** (new points stick to a candle's open, high, low or close), **lock**, hide drawings, delete the selected one, remove all. To move a drawing choose the cursor and drag it. Drawings are kept in this browser for each symbol and timeframe. On shorter screens the tool rail has two columns.
 5. **Bar replay**: step through history bar by bar to see how a setup unfolds, without seeing the future.
 6. **Import CSV bars for this series** (owner): adds your own bars to the selected series.
 
@@ -170,9 +307,9 @@ A strategy is a set of rules saved as **versions**. A saved version never change
 
 | Section | What you do |
 |---|---|
-| **Basics** | Name · Timeframe · Entry session start / end (HH:MM IST) · Exit all positions at (optional, e.g. 15:15). Forex sessions are folded away; Forex pairs only. |
+| **Basics** | Name · Timeframe · Entry session start / end (HH:MM IST; empty for all day, as a new Forex strategy starts) · Exit all positions at (optional, e.g. 15:15). Forex sessions are folded away; Forex pairs only. |
 | **Indicators** | Empty at first. Click **+ EMA**, **+ SMA**, **+ RSI**, **+ ATR**, **+ MACD** or **+ VWAP** only when a rule needs it, then set its period. **Remove** is greyed while a rule (or an ATR stop) uses it, and says which one. |
-| **Entry rules (long)** | Match **All of these** or **Any of these**. Each rule reads like a sentence: **When** [price or indicator] **Condition** [is above, is below, crosses above, crosses below, …] **Compared to** [price, indicator or *A number...*]. Nothing is typed by hand except numbers. |
+| **Entry rules (long)** | Match **All of these** or **Any of these**. Each rule reads like a sentence: **When** [price or indicator] **Condition** [is above, is below, crosses above, crosses below, …] **Compared to** [price, indicator or *A number...*]. Nothing is typed by hand except numbers. **Add group** puts rules in a group of their own, so you can say "A, and any of B or C". **Add order-flow rule** (Forex side) adds a rule on delta, walls, the order book, VWAP and more; such a strategy is checked in `OrderFlow › Strategy check` only. |
 | **Exit rules (long)** | Same. |
 | **Also trade short** | One switch (futures, options, intraday equity). Short rules start as the mirror of the long rules (above becomes below); edit them after. |
 | **Trade options** | Folded away. Open it for a single option (CE/PE, ATM±n, expiry) or a spread preset. |
@@ -394,7 +531,7 @@ Each market has its own Settings: **India settings** shows only Indian parts, **
 
 | Page | India | Forex | What it holds |
 |---|---|---|---|
-| Connections › Flattrade | yes | – | Broker keys (encrypted), daily login, live feed, contract files |
+| Connections › Brokers | yes | – | Flattrade: broker keys (encrypted), daily login, live feed, contract files. Upstox: the token for the Indian OrderFlow |
 | Connections › Telegram | yes | yes | Bot token and channels for signals and alerts |
 | Connections › MT5 | – | yes | Bridge pairing and status |
 | Connections › AI | yes | yes | AI provider key for drafting strategies (AI never bypasses risk) |
@@ -422,13 +559,15 @@ Each market has its own Settings: **India settings** shows only Indian parts, **
 | You see | Why | Do this |
 |---|---|---|
 | "Save a strategy version first" | No saved version | Strategies › Validate › Save version |
-| Run shows SYNTHETIC | No real bars stored for that range | Pick a range with stored real bars, or import a CSV |
+| Run shows SYNTHETIC | The stored bars for that series are sample bars | Delete the sample bars and load real ones, or import a CSV |
+| 0 trades | See **Why there are no trades** under the result; often the capital or quantity is too small for one lot | Raise Initial capital, or set the quantity to whole lots |
+| "no real premiums" / "no lot size effective on" | Contract files imported, but no real bars or older lot history | Log in to Flattrade and load history for that range |
 | Many skipped signals with `MARGIN` | Capital too small for the contract's margin | Raise Initial capital or lower Lots |
 | Quantity rejected (`LOT_SIZE`) | Sizing is not a whole number of lots | Use a multiple of the lot size or the Lots field |
 | No entries near expiry | Entries are blocked the day before expiry | Expected |
 | Option run says premium source "model" | No stored real option candles for the range | Accept rough prices, or capture real data first |
 | Multi-leg refused | Continuous mode, daily timeframe, or mixed expiries | Use `specific`, an intraday timeframe, one expiry |
-| Live chain / live paper empty | Not logged in to Flattrade today, or market closed | Settings › Connections › Flattrade › log in |
+| Live chain / live paper empty | Not logged in to Flattrade today, or market closed | Settings › Connections › Brokers › log in |
 | Deployment refused "backtest only" | Version uses partial exits or multi-leg | Deploy a version without them |
 
 ---
