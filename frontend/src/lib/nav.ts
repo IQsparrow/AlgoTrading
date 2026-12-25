@@ -108,11 +108,12 @@ const TABS: Record<string, readonly TabSpec[]> = {
     { id: "heatmap", label: "Heatmap" },
     { id: "flow", label: "Depth and flow" },
     { id: "underlyings", label: "Underlyings" },
+    { id: "news", label: "News" },
   ],
   // Its own feed and its own tabs, never the gold ones. A tab is added when its phase is built (docs/indian-orderflow).
   "india.orderflow": [{ id: "dom", label: "DOM" }, { id: "heatmap", label: "Heatmap" }, { id: "watch", label: "Watch list" }, { id: "health", label: "Feed health" }],
   "forex.orderflow": ORDERFLOW_TABS,
-  "forex.markets": [{ id: "symbols", label: "Broker symbols" }],
+  "forex.markets": [{ id: "symbols", label: "Broker symbols" }, { id: "news", label: "News" }],
   "india.backtests": [{ id: "runs", label: "Backtests" }],
   "forex.backtests": [
     { id: "fx", label: "Forex backtest" },

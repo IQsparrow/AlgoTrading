@@ -87,6 +87,13 @@ GET  /accounts/{id}/analytics   → {summary metrics}
 GET  /accounts/{id}/risk-events → [risk_event]
 GET  /audit                     → [audit_log]
 GET  /notifications             → [notification]
+
+News events (N-10; read: signed in, write: owner; values are decimal strings)
+GET  /news/events?from&to&importance&category&status&country&currency&as_of&limit&offset → {items,total}
+GET  /news/events/{id}?as_of   → event + history (every version, newest first)
+POST /news/events              {client_ref, title, category, scheduled_at|occurred_at, …}
+POST /news/events/{id}/versions {…}   a correction: adds a version, never edits one
+POST /news/import?dry_run      file .csv|.json (1 MB, 2000 rows): all rows or none
 ```
 
 ## Error Format

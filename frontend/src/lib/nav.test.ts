@@ -30,7 +30,7 @@ describe("menu", () => {
   });
 
   it.each<[MarketId, string, string[]]>([
-    ["india", "markets", ["chain", "watchlist", "heatmap", "flow", "underlyings"]],
+    ["india", "markets", ["chain", "watchlist", "heatmap", "flow", "underlyings", "news"]],
     ["india", "orderflow", ["dom", "heatmap", "watch", "health"]],
     ["forex", "orderflow", ["overview", "heatmap", "footprint", "dom", "delta", "profile", "walls", "strategy", "replay", "analyst", "paper", "health"]],
     ["india", "automation", ["deployments", "signals"]],

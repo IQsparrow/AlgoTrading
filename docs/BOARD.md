@@ -75,6 +75,7 @@ Status detail stays in `docs/22_WEEKEND_TRACKS.md`; fold it back here on Monday.
 | T-08 | CI runs the migrations on Postgres; dependency versions locked | backend-dev | Todo | |
 | T-09 | One table of what each engine supports for a strategy | backend-dev | Todo | After T-01 |
 | T-10 | Simpler navigation and watchlist | frontend-dev | Todo | Owner approves the design first |
+| N-10 | News events: add by hand or import a CSV/JSON file, History of corrections, News tab under Markets | Claude | Review | D154. Records only; no trading, AI or network |
 
 ## Later (not started; order decided after RA-03)
 - Real option premiums in backtests (D72) · Dhan historical data adapter (D74) · VPS deployment · Phase 2 Forex · Phase 3 AI assistant · Phase 4 real-money live
