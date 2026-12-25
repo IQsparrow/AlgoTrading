@@ -63,6 +63,13 @@ export function accountRows(account: Mt5Account): AccountRow[] {
   ];
 }
 
+/** The short badge for the kind of account. An account the bridge has not described is never called demo. */
+export function accountKind(isDemo: boolean | null | undefined): { text: "DEMO" | "NOT DEMO" | "TYPE UNKNOWN"; variant: "paper" | "review" } {
+  if (isDemo === true) return { text: "DEMO", variant: "paper" };
+  if (isDemo === false) return { text: "NOT DEMO", variant: "review" };
+  return { text: "TYPE UNKNOWN", variant: "review" };
+}
+
 /** Demo status for the card: true, false, or not known before the first check-in. */
 export function demoText(connection: Pick<Mt5Connection, "is_demo">): { text: string; variant: "reviewed" | "review" | "status" } {
   if (connection.is_demo === true) return { text: "Demo account", variant: "reviewed" };

@@ -3,6 +3,7 @@ import { errorMessage } from "../../api/client";
 import { putMt5Risk, type Mt5Connection, type Mt5Risk, type Mt5RiskChange } from "../../api/mt5";
 import { formatMoney } from "../../lib/format";
 import { Badge } from "../ui/Badge";
+import { accountKind } from "../../lib/mt5";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -122,7 +123,7 @@ export function Mt5RiskPanel({ connection, risk, error, save }: {
 
   return (
     <section className="ui-card mt5-risk" aria-label="Risk settings">
-      <h3>Risk settings <Badge variant="paper">DEMO</Badge></h3>
+      <h3>Risk settings <Badge variant={accountKind(connection.is_demo).variant}>{accountKind(connection.is_demo).text}</Badge></h3>
       <p className="ui-field-hint">The app checks every order against these before it is queued. The bridge also has hard limits of its own{bridge ? ` (${bridge.max_lots_per_order} lots per order, ${bridge.max_open_positions} open)` : ""} that cannot be raised from here.</p>
       {error !== "" && <Banner tone="danger" text={error} />}
       {problem !== "" && <Banner tone="warn" text={problem} />}

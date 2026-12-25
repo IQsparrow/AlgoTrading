@@ -6,6 +6,7 @@ import type { Mt5Connection } from "../../api/mt5";
 import type { MarketStatus } from "../../api/market";
 import { feedReason, sessionState } from "../../lib/brokerSession";
 import { fxMarketText } from "../../lib/fx";
+import { accountKind } from "../../lib/mt5";
 import { marketText, modeBadgeFor } from "../../lib/marketStatus";
 import { MARKETS, MENU_ITEMS, type MarketId, type MenuId, type ViewId } from "../../lib/nav";
 import { feedPill, formatClock, ownerGate, restartNote, roleLabel } from "../../lib/shell";
@@ -108,7 +109,7 @@ export function HeaderBar(props: Props) {
   const restart = forex ? null : restartNote(india.status);
   const utc = `${now.toISOString().slice(11, 19)} UTC`;
   const account = forex
-    ? connection === null ? { variant: "synthetic" as const, text: "SAMPLE" } : { variant: "paper" as const, text: connection.is_demo === false ? "NOT DEMO" : "DEMO" }
+    ? connection === null ? { variant: "synthetic" as const, text: "SAMPLE" } : accountKind(connection.is_demo)
     : { variant: mode.variant, text: mode.text };
   const marketChip = forex ? fxText : exchange;
 

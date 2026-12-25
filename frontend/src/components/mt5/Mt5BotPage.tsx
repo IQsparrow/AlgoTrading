@@ -10,6 +10,7 @@ import { canStart, isLive, MODE_TEXT, moneyTone, signedMoney, STATUS_TEXT } from
 import { istUtcTextIso } from "../../lib/mt5Market";
 import { trim } from "../../lib/mt5Orders";
 import { Badge } from "../ui/Badge";
+import { accountKind } from "../../lib/mt5";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -86,7 +87,7 @@ export function Mt5BotPage({ connection, deploymentId, onBack, onChanged }: Prop
         <Button onClick={onBack}>Back to bots</Button>
         <h3>{d.label || `${d.strategy_name ?? "Strategy"} on ${d.symbol}`}</h3>
         <Badge variant={d.status === "running" ? "reviewed" : d.status === "error" ? "review" : "status"}>{STATUS_TEXT[d.status]}</Badge>
-        <Badge variant="paper">DEMO</Badge>
+        <Badge variant={accountKind(connection.is_demo).variant}>{accountKind(connection.is_demo).text}</Badge>
       </div>
       <p className="ui-field-hint">
         {d.strategy_name ?? "Strategy"} version {d.strategy_version ?? "?"} on {d.symbol}, {d.timeframe}. {MODE_TEXT[d.mode]}.{" "}

@@ -20,6 +20,7 @@ import { InlineNote } from "../ui/InlineNote";
 import { FxCostInputs } from "./FxCostInputs";
 import { FxHeader, PairSelect } from "./FxHeader";
 import { useBrokerConnections } from "./useBrokerSource";
+import { useSelectedConnection } from "../../lib/mt5Selected";
 
 const text = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value) : "");
 const dateOnly = (iso: string) => iso.slice(0, 16).replace("T", " ");
@@ -42,18 +43,19 @@ function EquityLine({ curve }: { curve: { ts: string; equity: string }[] }) {
 }
 
 /** Forex backtest: the connection's broker symbols that have stored bars come first, then the offline sample pairs (docs/29 section 11.4). */
-export function FxBacktestScreen() {
+export function FxBacktestScreen({ userId = null }: { userId?: string | null }) {
   const { connections } = useBrokerConnections();
   if (connections === null) return <p className="ui-field-hint" role="status">Loading...</p>;
-  return <ForexBacktest connections={connections} />;
+  return <ForexBacktest connections={connections} userId={userId} />;
 }
 
 const SAMPLE_START = { currency: "USD", leverage: "30" };
 
 /** Forex backtest (B-24, W-6): run a saved strategy version on a broker symbol with stored bars or on a sample pair, and read the result. */
-function ForexBacktest({ connections }: { connections: Mt5Connection[] }) {
+function ForexBacktest({ connections, userId }: { connections: Mt5Connection[]; userId: string | null }) {
   const [pairs, setPairs] = useState<FxPair[] | null>(null);
-  const [connectionId, setConnectionId] = useState(connections[0]?.id ?? "");
+  const [picked, setConnectionId] = useSelectedConnection(userId);
+  const connectionId = connections.some((c) => c.id === picked) ? picked : connections[0]?.id ?? "";
   const [series, setSeries] = useState<Mt5SeriesItem[] | null>(connections.length === 0 ? [] : null);
   const [seriesError, setSeriesError] = useState("");
   const [strategies, setStrategies] = useState<StrategySummary[] | null>(null);
