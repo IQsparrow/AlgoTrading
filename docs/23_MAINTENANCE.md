@@ -40,7 +40,7 @@ Repo root holds only: `README.md`, `AGENTS.md`, `CLAUDE.md`, `CONTINUE_HERE.md`,
 | Weekly | Clutter report and clean-up | `make hygiene`, then the `repo-hygiene` skill (docs-keeper) |
 | Weekly | Dependency updates | Dependabot PRs on GitHub; merge minor/patch after `make check`; majors as their own task |
 | Weekly | Security advisories | `cd frontend && npm audit --omit=dev`; record what is left |
-| Weekly | Database backup works | `backend/scripts/backup.sh`, then restore once into a scratch database |
+| Weekly | Database backup works | In `backend`: `python -m scripts.db_backup backup`, then `python -m scripts.db_backup restore backups/<file> --into algo_restore_check`, and drop that database |
 | Phase end | Fresh clone, full checks, walks | `phase-closeout` skill |
 | Phase end | Docs true to the code | `CONTINUE_HERE.md`, `README.md`, `docs/00_README.md`, board, decision log |
 | Monthly | Review cost/margin rates and expiry/holiday calendars | Owner + data-dev |

@@ -1,0 +1,2 @@
+# Database dumps hold password hashes and encrypted keys: never baked into an image.
+backups/
