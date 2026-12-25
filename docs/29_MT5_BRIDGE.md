@@ -534,6 +534,9 @@ action, a field that does not apply) is `422` and is not stored.
   or, for a change, the state it should have produced (the stops or price now match; the pending order
   is gone). With no trace a minute after sending and the deals in step, it is marked `expired`
   ("not carried out"). A late result also settles an `unknown` order.
+- A `rejected` result with return code 10011 (request processing error), 10012 (timeout) or 10031 (no
+  connection with the trade server) does not say whether the broker acted. The app records it as
+  `unknown`, not `rejected`, and settles it the same way (D153). The bridge is unchanged.
 - A queued order not collected within its 5 seconds is `expired`, or `cancelled` when the bridge has
   not checked in since it was made. When the bridge comes back after a gap, everything queued
   meanwhile is cancelled. Nothing is replayed.
