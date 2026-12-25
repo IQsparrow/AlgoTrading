@@ -68,7 +68,7 @@ Status detail stays in `docs/22_WEEKEND_TRACKS.md`; fold it back here on Monday.
 | T-01 | Stop and the kill switches cover every path that opens a trade, including resting orders | mt5-dev + backend-dev | Review | `9f7f82b` (D152). Demo walk owed |
 | T-02 | Database backup and restore proven on a copy | backend-dev | Todo | |
 | T-03 | MT5 account type and selected account shown the same everywhere | frontend-dev | Todo | |
-| T-04 | Unclear broker replies are reconciled before an order is closed | mt5-dev | Todo | Needs a demo walk |
+| T-04 | Unclear broker replies are reconciled before an order is closed | mt5-dev | Review | D153. Demo walk owed |
 | T-05 | A data source on every bar; real instruments keep real bars only | data-dev | Todo | |
 | T-06 | India paper bookkeeping: account lock, open-position value, expiry, close | backend-dev | Todo | After T-01 |
 | T-07 | Silent live-feed watchdog; alerts for MT5 events | data-dev + mt5-dev | Todo | |

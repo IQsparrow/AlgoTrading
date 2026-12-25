@@ -49,6 +49,9 @@ from app.mt5 import account_data, clean, risk
 ORDER_TTL = timedelta(seconds=5)  # an order is dropped if it is older than this when it arrives
 UNKNOWN_AFTER = timedelta(seconds=10)  # sent, and no result: status unknown
 GIVE_UP_AFTER = timedelta(seconds=60)  # unknown and no trace at the broker: it was not carried out
+# Broker return codes that do not say whether the request was acted on: request processing error,
+# timeout, no connection with the trade server. A "rejected" carrying one is not a refusal (D153).
+UNCLEAR_RETCODES = frozenset({10011, 10012, 10031})
 BRIDGE_FRESH = timedelta(seconds=3)  # the last check-in must be at least this recent
 QUOTE_FRESH = timedelta(seconds=3)
 QUOTE_TICK_MAX = timedelta(seconds=10)  # an opening order needs a tick no older than this
@@ -1073,6 +1076,17 @@ def record_result(
             order,
             "the bridge's result could not be read",
             broker_message=_short(f"unreadable result ({problem.message}): {shown}"),
+        )
+        db.commit()
+        return order, False
+    if parsed["outcome"] == "rejected" and parsed["retcode"] in UNCLEAR_RETCODES:
+        _mark_unknown(
+            db,
+            order,
+            f"the broker did not say what happened (retcode {parsed['retcode']}); "
+            "checking the terminal",
+            retcode=parsed["retcode"],
+            broker_message=parsed["message"],
         )
         db.commit()
         return order, False
