@@ -6,9 +6,9 @@
 Finished Parquet files are copied once and never changed afterwards, so each run only adds the new
 ones; a file that is still being written (`.part`) waits for the next run. The database dump is
 made with `pg_dump` if it is installed. The password is handed over in the environment, never on
-the command line, and nothing here prints it. Restoring is a decision for a person, not a script:
+the command line, and nothing here prints it. Restoring is a decision for a person:
 
-    pg_restore --clean --if-exists -d <database> algo_<time>.dump
+    python -m scripts.db_backup restore algo_<time>.dump --into <database>
     and copy the `raw` folder back under the data folder.
 """
 
