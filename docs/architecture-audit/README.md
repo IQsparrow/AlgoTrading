@@ -26,3 +26,4 @@
 | [17-roadmap.md](17-roadmap.md) | §23 Roadmap and backlog |
 | [18-first-task.md](18-first-task.md) | §24 Recommended first task: T-01, "Stop means stop" |
 | [19-open-questions-and-files.md](19-open-questions-and-files.md) | §25 Open questions; §26 Appendix – key files |
+| [20-baseline-t00.md](20-baseline-t00.md) | Task T-00: repository state, test baseline, differences from the audit |

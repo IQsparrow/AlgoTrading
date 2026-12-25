@@ -60,5 +60,21 @@ Status detail stays in `docs/22_WEEKEND_TRACKS.md`; fold it back here on Monday.
 | HK-03 | Repo clean-up and maintenance plan (`docs/23_MAINTENANCE.md`, `Makefile`) | Claude | Done | |
 | HK-04 | Weekly hygiene routine (`make hygiene` + `repo-hygiene` skill) | docs-keeper | Recurring | |
 
+## Next — baseline follow-ups (from T-00, 26 December)
+
+| ID | Task | Agent | Status | Commit / note |
+|---|---|---|---|---|
+| T-00 | Baseline: snapshot, checks, record of the repository state | Claude | Done | `docs/architecture-audit/20-baseline-t00.md` |
+| T-01 | Stop and the kill switches cover every path that opens a trade, including resting orders | mt5-dev + backend-dev | Review | `9f7f82b` (D152). Demo walk owed |
+| T-02 | Database backup and restore proven on a copy | backend-dev | Todo | |
+| T-03 | MT5 account type and selected account shown the same everywhere | frontend-dev | Todo | |
+| T-04 | Unclear broker replies are reconciled before an order is closed | mt5-dev | Todo | Needs a demo walk |
+| T-05 | A data source on every bar; real instruments keep real bars only | data-dev | Todo | |
+| T-06 | India paper bookkeeping: account lock, open-position value, expiry, close | backend-dev | Todo | After T-01 |
+| T-07 | Silent live-feed watchdog; alerts for MT5 events | data-dev + mt5-dev | Todo | |
+| T-08 | CI runs the migrations on Postgres; dependency versions locked | backend-dev | Todo | |
+| T-09 | One table of what each engine supports for a strategy | backend-dev | Todo | After T-01 |
+| T-10 | Simpler navigation and watchlist | frontend-dev | Todo | Owner approves the design first |
+
 ## Later (not started; order decided after RA-03)
 - Real option premiums in backtests (D72) · Dhan historical data adapter (D74) · VPS deployment · Phase 2 Forex · Phase 3 AI assistant · Phase 4 real-money live
