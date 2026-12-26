@@ -304,7 +304,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
     }
     if (menu === "markets") return <Mt5MarketsScreen userId={userId} />;
     if (menu === "chart") return <FxChartScreen role={role} initial={chartRoute} userId={userId} />;
-    if (menu === "backtests") return tab === "tlb" ? <Mt5BotsScreen userId={userId} report /> : <FxBacktestScreen userId={userId} onOpenStrategies={() => go(resolvePlace(placeOf("forex", "strategies"), role))} />;
+    if (menu === "backtests") return tab === "tlb" ? <Mt5BotsScreen userId={userId} report /> : <FxBacktestScreen userId={userId} target={drafts.backtestTarget} onOpenStrategies={() => go(resolvePlace(placeOf("forex", "strategies"), role))} />;
     if (menu === "automation") return <Mt5BotsScreen userId={userId} draft={drafts.botDraft} onDraftUsed={() => setDraft({ botDraft: null })} />;
     if (menu === "activity") return <Mt5ActivityScreen userId={userId} tab={tab as ActivityTab} />;
     return <FxToolsScreen userId={userId} />;

@@ -145,6 +145,29 @@ export interface OptionLeg {
   ratio: number;
 }
 
+/** Rule document 1.8, backtest only: buy the option whose premium rises first. */
+export interface PremiumBreakout {
+  /** IST HH:MM. The strike and each side's reference premium are taken at this time. */
+  reference_time: string;
+  rise: { method: "points" | "percent"; value: string };
+  /** Strikes out of the money for both sides; negative is in the money. */
+  strike_offset: number;
+  expiry: "CURRENT_WEEK" | "NEXT_WEEK" | "CURRENT_MONTH";
+  sides: "both" | "CE" | "PE";
+}
+
+/** One day of a premium breakout run, from the backtest report. */
+export interface BreakoutDay {
+  date: string;
+  reference_ts: string | null;
+  index_close: string | null;
+  references: { right: "CE" | "PE"; symbol: string; strike: string; expiry: string; premium: string }[];
+  breakout_ts: string | null;
+  side: "CE" | "PE" | null;
+  premium: string | null;
+  note: string;
+}
+
 export interface StrategyDsl {
   dsl_schema_version: string;
   meta: { name: string; description?: string };
@@ -165,6 +188,8 @@ export interface StrategyDsl {
   option?: { right: "CE" | "PE"; moneyness: string; expiry: "CURRENT_WEEK" | "NEXT_WEEK" | "CURRENT_MONTH" } | null;
   /** 2 to 4 legs; replaces `option`. Rule document 1.5, backtest only. */
   options?: OptionLeg[] | null;
+  /** Replaces the entry and exit rules. Rule document 1.8, backtest only. */
+  premium_breakout?: PremiumBreakout | null;
   risk: StrategyRisk;
 }
 
@@ -319,6 +344,7 @@ export interface BacktestReport {
   premium_source?: PremiumSource | null;
   positions?: ReportPosition[];
   multi_leg?: { legs: OptionLeg[]; margin: { rule: string; note: string }; level_test: string };
+  premium_breakout?: { rule: PremiumBreakout; days: BreakoutDay[]; note: string };
 }
 
 /* ---- Paper trading (M6, docs/05, docs/07 Part B). Money fields are decimal strings. ---- */

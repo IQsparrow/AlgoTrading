@@ -13,13 +13,14 @@ from typing import Any
 from app.core.errors import ValidationError
 from app.strategies.dsl import MAX_GROUP_DEPTH, StrategyDSL
 from app.strategies.issues import ValidationIssue
+from app.strategies.premium_breakout import PREMIUM_BREAKOUT, PREMIUM_GATE, gate_issue
 
 HUNDRED = Decimal(100)
 MAX_NET_STOP_PERCENT = Decimal(1000)
 VERSION_GATE_TEXT = "requires dsl_schema_version 1.5"
 SIGNAL_GATE = "requires dsl_schema_version 1.6"
 ORDERFLOW_GATE = "dsl_schema_version 1.7"
-GATE_TEXTS = (VERSION_GATE_TEXT, ORDERFLOW_GATE)
+GATE_TEXTS = (VERSION_GATE_TEXT, ORDERFLOW_GATE, PREMIUM_GATE)
 PARTIAL_EXITS = "partial exits"
 MULTI_LEG = "multi-leg options"
 
@@ -36,6 +37,8 @@ def backtest_only_features(dsl: StrategyDSL) -> list[str]:
         found.append(PARTIAL_EXITS)
     if dsl.options is not None:
         found.append(MULTI_LEG)
+    if dsl.premium_breakout is not None:
+        found.append(PREMIUM_BREAKOUT)
     return found
 
 
@@ -45,7 +48,7 @@ def refuse_backtest_only(dsl: StrategyDSL, where: str) -> None:
     if found:
         raise BacktestOnlyFeature(
             f"this strategy uses {' and '.join(found)}, which run in the Indian backtest only; "
-            f"{where} does not support them yet (docs/28)",
+            f"{where} does not support them yet (docs/28, docs/06)",
             details={"features": found, "where": where},
         )
 
@@ -79,7 +82,10 @@ def version_gate_issues(raw: Any) -> list[ValidationIssue]:
                 ValidationIssue(path, f"an order-flow condition requires {ORDERFLOW_GATE}")
                 for path in _orderflow_paths(raw.get(name), name)
             )
-    if raw.get("dsl_schema_version") in ("1.5", "1.6", "1.7"):
+    breakout = gate_issue(raw)
+    if breakout is not None:
+        issues.append(breakout)
+    if raw.get("dsl_schema_version") in ("1.5", "1.6", "1.7", "1.8"):
         return issues
     risk = raw.get("risk")
     if isinstance(risk, dict) and risk.get("partial_exits") is not None:

@@ -28,6 +28,8 @@ import {
   kindOf, removeIndicator, setIndicatorParam, setShortRules,
 } from "../lib/strategyBuilder";
 import { usesOrderFlow } from "../lib/orderflowRules";
+import { breakoutOf, breakoutSummary, setBreakout } from "../lib/premiumBreakout";
+import { PremiumBreakoutFields } from "./PremiumBreakoutFields";
 import { RuleGroupEditor } from "./RuleGroupEditor";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
@@ -56,7 +58,7 @@ const SIZING = [
   { value: "risk_per_trade", label: "Amount at risk per trade" },
 ];
 const SIZING_HINT: Record<string, string> = {
-  fixed_qty: "Units per trade; for F&O a whole number of lots (e.g. 75 = one lot of 75).",
+  fixed_qty: "Units per trade; for F&O a whole number of lots (one lot of 65 = 65). Lot sizes change; see Markets › Underlyings.",
   percent_capital: "Percent of cash put into each trade.",
   risk_per_trade: "Rupees you accept to lose if the stop is hit; quantity follows from the stop.",
 };
@@ -106,7 +108,9 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
   const legs = legsOf(dsl);
   const partial = partialOf(dsl);
   const hasShortRules = dsl.short_entry != null || dsl.short_exit != null;
+  const breakout = breakoutOf(dsl);
   const levelMethods = legs ? [{ value: "percent", label: "percent of net premium" }, { value: "points", label: "points of net premium" }] : null;
+  const premiumOnly = breakout ? [{ value: "percent", label: "Percent of premium" }] : null;
 
   const rules = (section: Section) => dsl[section] != null && (
     <section className="studio-section" key={section} aria-label={SECTION_TITLES[section]}>
@@ -151,9 +155,17 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
           {err("context.market_sessions") && <p className="ui-field-error" role="alert">{err("context.market_sessions")}</p>}
         </fieldset>
         </details>
-        <p className="ui-field-hint studio-version">DSL version <Badge variant="status">{dsl.dsl_schema_version}</Badge>{usesVersion15(dsl) && <> <Badge variant="review">Backtest only</Badge></>}{usesOrderFlow(dsl) && <> <Badge variant="review">OrderFlow only</Badge> Rules with order flow are checked in OrderFlow, on a gold perpetual. Backtests, paper trading and bots refuse them.</>}</p>
+        <p className="ui-field-hint studio-version">DSL version <Badge variant="status">{dsl.dsl_schema_version}</Badge>{(usesVersion15(dsl) || breakout !== null) && <> <Badge variant="review">Backtest only</Badge></>}{usesOrderFlow(dsl) && <> <Badge variant="review">OrderFlow only</Badge> Rules with order flow are checked in OrderFlow, on a gold perpetual. Backtests, paper trading and bots refuse them.</>}</p>
       </section>
 
+      {breakout !== null && (
+        <section className="studio-section" aria-label="Entry">
+          <h3>Entry</h3>
+          <p>{breakoutSummary(breakout)}.</p>
+          <p className="ui-field-hint">The option's premium decides the entry, so indicators and entry and exit rules are not used. A trade closes at its stop, its target or the exit time. Change the details under "Premium breakout" below.</p>
+        </section>
+      )}
+      {breakout === null && <>
       <section className="studio-section" aria-label="Indicators">
         <h3>Indicators</h3>
         {dsl.indicators.length === 0 && <p className="ui-field-hint">None yet. Add one only when a rule needs it; rules can also use the price alone.</p>}
@@ -196,11 +208,14 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
       </label>
       {rules("short_entry")}
       {rules("short_exit")}
+      </>}
 
-      <details className="studio-section studio-more" open={legs !== null || dsl.option != null || Boolean(own("options"))}>
-      <summary><h3>{legs ? "Option legs" : "Trade options"}</h3> <span className="ui-field-hint">optional · rules run on the index, the trade is in the option</span></summary>
+      <details className="studio-section studio-more" open={legs !== null || dsl.option != null || breakout !== null || Boolean(own("options"))}>
+      <summary><h3>{breakout ? "Premium breakout" : legs ? "Option legs" : "Trade options"}</h3> <span className="ui-field-hint">{breakout ? "the trade is in the option; run it on the index" : "optional · rules run on the index, the trade is in the option"}</span></summary>
       <section aria-label="Option selector">
-        {legs ? (
+        {breakout ? (
+          <PremiumBreakoutFields dsl={dsl} block={breakout} issues={issues} onChange={onChange} />
+        ) : legs ? (
           <>
             <p className="ui-field-hint">Backtest only. Each leg says BUY or SELL itself; all legs share one expiry and enter and exit together. Stop and target are measured on the net premium; no trailing stop, short rules or partial exits.</p>
             {own("options") && <p className="ui-field-error" role="alert">{own("options")}</p>}
@@ -243,13 +258,19 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
             <Button variant="ghost" onClick={() => onChange(removeOptionSelector(dsl))}>Remove option selector</Button>
           </>
         )}
-        {!legs && (
+        {!legs && !breakout && (
           <div className="studio-presets" role="group" aria-label="Option leg presets">
             <span className="ui-field-hint">Spreads (backtest only, DSL 1.5):</span>
             {LEG_PRESETS.map((p) => <Button key={p.id} onClick={() => onChange(applyPreset(dsl, p.id))}>{p.label}</Button>)}
           </div>
         )}
-        {own("options") && !legs && <p className="ui-field-error" role="alert">{own("options")}</p>}
+        {!legs && !breakout && (
+          <div className="studio-presets" role="group" aria-label="Premium breakout">
+            <span className="ui-field-hint">Buy the call or put whose premium rises first (backtest only, DSL 1.8):</span>
+            <Button title="Replaces the entry and exit rules" onClick={() => onChange(setBreakout(dsl, true))}>Premium breakout</Button>
+          </div>
+        )}
+        {own("options") && !legs && !breakout && <p className="ui-field-error" role="alert">{own("options")}</p>}
       </section>
       </details>
 
@@ -264,8 +285,8 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
         </div>
         <div className="studio-pair">
           <SelectField id={id("risk.stop_loss.method")} label="Stop loss" value={dsl.risk.stop_loss.method}
-            options={levelMethods ?? LEVELS.map((l) => ({ ...l, disabled: l.value === "atr" && !dsl.indicators.some((i) => i.type === "ATR") && dsl.risk.stop_loss.method !== "atr" }))} error={err("risk.stop_loss.method")}
-            hint={legs ? "Of the net premium (a percent stop may go up to 1000)." : undefined}
+            options={premiumOnly ?? levelMethods ?? LEVELS.map((l) => ({ ...l, disabled: l.value === "atr" && !dsl.indicators.some((i) => i.type === "ATR") && dsl.risk.stop_loss.method !== "atr" }))} error={err("risk.stop_loss.method")}
+            hint={breakout ? "Of the premium paid." : legs ? "Of the net premium (a percent stop may go up to 1000)." : undefined}
             onValueChange={(v) => onChange(setIn(dsl, ["risk", "stop_loss", "method"], v))} />
           <FormField id={id("risk.stop_loss.value")} label="Stop value" value={dsl.risk.stop_loss.value}
             error={err("risk.stop_loss.value")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "stop_loss", "value"], v))} />
@@ -278,7 +299,7 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
         {target != null && (
           <div className="studio-pair">
             <SelectField id={id("risk.target.method")} label="Target" value={target.method}
-              options={levelMethods ?? [...LEVELS.map((l) => ({ ...l, disabled: l.value === "atr" && !dsl.indicators.some((i) => i.type === "ATR") && target.method !== "atr" })), { value: "rr", label: "Multiple of the stop (R)" }]}
+              options={(premiumOnly && [...premiumOnly, { value: "rr", label: "Multiple of the stop (R)" }]) ?? levelMethods ?? [...LEVELS.map((l) => ({ ...l, disabled: l.value === "atr" && !dsl.indicators.some((i) => i.type === "ATR") && target.method !== "atr" })), { value: "rr", label: "Multiple of the stop (R)" }]}
               hint={legs ? "Of the net premium." : undefined} error={err("risk.target.method")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "target", "method"], v))} />
             <FormField id={id("risk.target.value")} label="Target value" value={target.value}
               error={err("risk.target.value")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "target", "value"], v))} />
@@ -295,7 +316,7 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
           <div className="studio-pair">
             <SelectField id={id("risk.trailing_stop.method")} label="Trailing method" value={trailing.method}
               options={[{ value: "percent" }, { value: "atr", label: "atr", disabled: !atrOk && trailing.method !== "atr" }]}
-              hint={atrOk ? undefined : dsl.option ? "ATR trailing is not available for option strategies." : "ATR trailing needs an ATR indicator."}
+              hint={atrOk ? undefined : dsl.option || breakout ? "ATR trailing is not available for option strategies." : "ATR trailing needs an ATR indicator."}
               error={err("risk.trailing_stop.method")} onValueChange={(v) => onChange(setTrailing(dsl, { method: v as "percent" | "atr" }))} />
             <FormField id={id("risk.trailing_stop.value")} label={trailing.method === "atr" ? "ATR multiple" : "Trail percent"}
               value={trailing.value} error={err("risk.trailing_stop.value")}
@@ -303,11 +324,12 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
           </div>
         )}
         <label className="studio-switch">
-          <input id={id("risk.partial_exits")} type="checkbox" checked={partial !== null} disabled={legs !== null}
+          <input id={id("risk.partial_exits")} type="checkbox" checked={partial !== null} disabled={legs !== null || breakout !== null}
             onChange={(e) => onChange(setPartialEnabled(dsl, e.target.checked))} />
           Partial exits
         </label>
         {legs && <p className="ui-field-hint">Not available with option legs.</p>}
+        {breakout && <p className="ui-field-hint">Not available with a premium breakout.</p>}
         {partial !== null && (
           <div className="studio-partial" role="group" aria-label="Partial exits">
             <p className="ui-field-hint">{NO_PAPER_NOTE} Steps run nearest first; each closes a share of the original quantity.</p>

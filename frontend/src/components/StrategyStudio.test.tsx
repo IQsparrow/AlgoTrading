@@ -35,7 +35,7 @@ const templates: StrategyTemplate[] = [
 function json(): StrategyDsl {
   return JSON.parse((screen.getByLabelText("Strategy DSL") as HTMLTextAreaElement).value) as StrategyDsl;
 }
-async function ready() { await screen.findByText("New from template"); await waitFor(() => expect(screen.getByLabelText("Name")).toBeTruthy()); }
+async function ready() { await screen.findByText("New from template"); if (screen.queryByRole("button", { name: "Create and save" })) fireEvent.click(screen.getByRole("tab", { name: "Form" })); await waitFor(() => expect(screen.getByLabelText("Name")).toBeTruthy()); }
 
 beforeEach(() => {
   vi.mocked(api.listTemplates).mockResolvedValue(templates);
@@ -46,6 +46,36 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 describe("Strategies editor", () => {
+  it("starts on the guided builder, which creates the strategy and saves version 1", async () => {
+    vi.mocked(api.createStrategy).mockResolvedValue({ id: "s2", name: "Trend", description: "", created_at: "" });
+    vi.mocked(api.saveVersion).mockResolvedValue({ id: "v9", version_int: 1 } as never);
+    render(<StrategyStudio />);
+    fireEvent.change(await screen.findByLabelText("Strategy name"), { target: { value: "Trend" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create and save" }));
+    await waitFor(() => expect(api.saveVersion).toHaveBeenCalledWith("s2", expect.objectContaining({ meta: { name: "Trend" } })));
+    expect(await screen.findByText(/saved v1/)).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Form" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("creates nothing when the guided document is refused, and shows it in the form", async () => {
+    vi.mocked(api.validateDsl).mockResolvedValue({ valid: false, errors: [{ path: "risk.stop_loss.value", message: "too big" }] });
+    render(<StrategyStudio />);
+    fireEvent.change(await screen.findByLabelText("Strategy name"), { target: { value: "Bad" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create and save" }));
+    expect(await screen.findByText(/Not saved: 1 issue/)).toBeTruthy();
+    expect(api.createStrategy).not.toHaveBeenCalled();
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Bad");
+  });
+
+  it("turns the premium breakout on in the form and hides the rules it does not read", async () => {
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Premium breakout" }));
+    expect(screen.getByLabelText("Reference time")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Entry rules (long)" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
+    expect(json().dsl_schema_version).toBe("1.8");
+  });
+
   it("lists all three templates, with the signals one marked, and loads it", async () => {
     render(<StrategyStudio />); await ready();
     expect(screen.getAllByRole("button", { name: /EMA cross|Options buy|Manual and outside signals/ })).toHaveLength(3);
@@ -418,6 +448,15 @@ describe("Strategies editor: partial exits and option legs (rule document 1.5)",
     expect((screen.getByRole("button", { name: "Backtest this version" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Check on order flow" }));
     expect(check).toHaveBeenCalledWith({ strategyId: "s1", versionId: "v1" });
+  });
+
+  it("brings the builder into view from the button, for a phone where it sits below the list", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    render(<StrategyStudio />); await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Guided builder" }));
+    expect(screen.getByRole("tab", { name: "Guided" }).getAttribute("aria-selected")).toBe("true");
+    expect(scroll).toHaveBeenCalledWith({ block: "start" });
   });
 
   it("does not offer or ask for order flow on the Indian side", async () => {

@@ -128,6 +128,17 @@ describe("Forex backtest on broker symbols", () => {
     await waitFor(() => expect(field("Leverage").value).toBe("500"));
   });
 
+  it("opens on the version that was clicked in Strategies, not on the first strategy", async () => {
+    vi.mocked(strategies.listStrategies).mockResolvedValue([
+      { id: "s1", name: "Trend", description: "", created_at: "" }, { id: "s2", name: "New one", description: "", created_at: "" }]);
+    vi.mocked(strategies.listVersions).mockResolvedValue([
+      { ...version("60m"), id: "n1", version_int: 1 }, { ...version("60m"), id: "n2", version_int: 2 }]);
+    render(<FxBacktestScreen target={{ strategyId: "s2", versionId: "n1" }} />);
+    await waitFor(() => expect((screen.getByLabelText("Version") as HTMLSelectElement).value).toBe("n1"));
+    expect((screen.getByLabelText("Strategy") as HTMLSelectElement).value).toBe("s2");
+    expect(strategies.listVersions).toHaveBeenLastCalledWith("s2");
+  });
+
   it("with two connections, reloads the symbols of the one chosen", async () => {
     vi.mocked(mt5.listMt5Connections).mockResolvedValue({ items: [conn(), conn({ id: "c2", label: "Demo B" })] });
     await ready();

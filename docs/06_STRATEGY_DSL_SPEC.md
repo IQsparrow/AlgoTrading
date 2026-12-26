@@ -91,3 +91,28 @@ Output: `{ valid: true }` or `{ valid: false, errors: [{path, message}] }`.
 - No `eval`, no dynamic imports, no user code paths.
 - Any future "advanced/custom" extension must run sandboxed + permission-gated (out of MVP scope).
 - AI-generated DSL (Phase 3) goes through the **same validator** and must be human-approved before deploy.
+
+## 8. Version 1.8: option premium breakout, and the guided builder (D157)
+
+```json
+"premium_breakout": {
+  "reference_time": "09:45",
+  "rise": { "method": "points | percent", "value": "10" },
+  "strike_offset": 0,
+  "expiry": "CURRENT_WEEK | NEXT_WEEK | CURRENT_MONTH",
+  "sides": "both | CE | PE"
+}
+```
+
+How a day runs (`app/options/premium_breakout.py`):
+
+1. The reference bar is the first bar that **ends** at or after `reference_time` (IST). The strike comes from the index close of that bar; each side's premium at that close is its reference. `strike_offset` counts strikes out of the money for both sides (-5 to 5; negative is in the money).
+2. On each later bar's close, a side whose premium is at least `rise` above its reference has broken out. It is bought at the next bar's open.
+3. One entry a day. With two sides on one bar the larger rise wins; an exact tie takes neither on that bar.
+4. The trade closes at its stop, target, trailing stop, `exit_time` or expiry. `entry` and `exit` must be present and are not read.
+
+Rules of the document: no `option`, `options`, short rules or partial exits beside it; an intraday timeframe; reference time from 09:15 to 15:29 and before the entry session end and the exit time; a percent stop, and a percent or rr target, of the premium. `session_filter` limits the bars that may break out; the reference is taken either way.
+
+Real premiums: a missing reference premium ends the day with a `REAL_PREMIUM` skip; a missing later bar only mutes that side on that bar. The report gains `premium_breakout` with the rule and one row per day. Only the Indian backtest runs it, on the index or stock and never on a contract; paper, live paper, the Forex simulator, MT5 bots and the OrderFlow check refuse it.
+
+**Guided builder** (`frontend/src/lib/guidedBuilder.ts`, `GuidedBuilder.tsx`): four steps (what to trade, when to enter, times, risk) that write one of the documents above. It adds no rule of its own; the result opens in the form.

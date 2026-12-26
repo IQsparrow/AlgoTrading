@@ -3,7 +3,7 @@ import type { RuleOperand, StrategyDsl, ValidationIssue } from "../api/types";
 export type Path = (string | number)[];
 export type Section = "entry" | "exit" | "short_entry" | "short_exit";
 
-const VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"];
+const VERSIONS = ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"];
 
 export const MARKET_SESSIONS = [
   { value: "sydney", label: "Sydney" },
@@ -104,7 +104,7 @@ export function setTrailing(dsl: StrategyDsl, patch: TrailingPatch): StrategyDsl
 
 /** ATR trailing needs an ATR indicator and is refused for option strategies. */
 export function atrTrailingAvailable(dsl: StrategyDsl): boolean {
-  return dsl.indicators.some((i) => i.type === "ATR") && dsl.option == null;
+  return dsl.indicators.some((i) => i.type === "ATR") && dsl.option == null && dsl.premium_breakout == null;
 }
 
 export function operandText(operand: RuleOperand): string {

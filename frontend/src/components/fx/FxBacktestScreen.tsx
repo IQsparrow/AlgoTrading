@@ -43,17 +43,20 @@ function EquityLine({ curve }: { curve: { ts: string; equity: string }[] }) {
   );
 }
 
+/** The version "Backtest this version" was clicked on. */
+type Target = { strategyId: string; versionId: string };
+
 /** Forex backtest: the connection's broker symbols that have stored bars come first, then the offline sample pairs (docs/29 section 11.4). */
-export function FxBacktestScreen({ userId = null, onOpenStrategies }: { userId?: string | null; onOpenStrategies?: () => void }) {
+export function FxBacktestScreen({ userId = null, target = null, onOpenStrategies }: { userId?: string | null; target?: Target | null; onOpenStrategies?: () => void }) {
   const { connections } = useBrokerConnections();
   if (connections === null) return <p className="ui-field-hint" role="status">Loading...</p>;
-  return <ForexBacktest connections={connections} userId={userId} onOpenStrategies={onOpenStrategies} />;
+  return <ForexBacktest connections={connections} userId={userId} target={target} onOpenStrategies={onOpenStrategies} />;
 }
 
 const SAMPLE_START = { currency: "USD", leverage: "30" };
 
 /** Forex backtest (B-24, W-6): run a saved strategy version on a broker symbol with stored bars or on a sample pair, and read the result. */
-function ForexBacktest({ connections, userId, onOpenStrategies }: { connections: Mt5Connection[]; userId: string | null; onOpenStrategies?: () => void }) {
+function ForexBacktest({ connections, userId, target, onOpenStrategies }: { connections: Mt5Connection[]; userId: string | null; target: Target | null; onOpenStrategies?: () => void }) {
   const [pairs, setPairs] = useState<FxPair[] | null>(null);
   const [picked, setConnectionId] = useSelectedConnection(userId);
   const connectionId = connections.some((c) => c.id === picked) ? picked : connections[0]?.id ?? "";
@@ -76,10 +79,10 @@ function ForexBacktest({ connections, userId, onOpenStrategies }: { connections:
       .then(([pairBody, list]) => {
         setPairs(pairBody.items);
         setStrategies(list);
-        setStrategyId(list[0]?.id ?? "");
+        setStrategyId((list.find((s) => s.id === target?.strategyId) ?? list[0])?.id ?? "");
       })
       .catch((err) => setLoadError(errorText(err)));
-  }, []);
+  }, [target]);
 
   // The connection's symbols that have stored bars. Reloaded when another connection is chosen.
   useEffect(() => {
@@ -119,13 +122,13 @@ function ForexBacktest({ connections, userId, onOpenStrategies }: { connections:
         if (!active) return;
         const newestFirst = [...list].sort((a, b) => b.version_int - a.version_int);
         setVersions(newestFirst);
-        setForm((f) => ({ ...f, versionId: newestFirst[0]?.id ?? "" }));
+        setForm((f) => ({ ...f, versionId: (newestFirst.find((v) => v.id === target?.versionId) ?? newestFirst[0])?.id ?? "" }));
       })
       .catch((err) => active && setLoadError(errorText(err)));
     return () => {
       active = false;
     };
-  }, [strategyId]);
+  }, [strategyId, target]);
 
   const set = (key: keyof RunForm) => (value: string) => setForm((f) => ({ ...f, [key]: key === "currency" ? value.toUpperCase() : value }));
 

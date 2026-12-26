@@ -22,6 +22,7 @@ import { dataSourceLabel } from "../lib/chain";
 import { premiumBadge } from "../lib/sweep";
 import { featureSkips, positionsSummary, skipReasons } from "../lib/positions";
 import { PositionsTable } from "./PositionsTable";
+import { BreakoutDaysTable } from "./BreakoutDaysTable";
 import { exitReasonLabel, formatPercent } from "../lib/format";
 import { instrumentsUrl } from "../lib/market";
 import { removeChart } from "../lib/chartLifecycle";
@@ -309,6 +310,8 @@ export function BacktestPanel({ versions, initialVersionId = "", onDeploy, onOpe
               <ul>{skips.map((k) => <li key={`${k.ts}:${k.reason}`}>{k.reason}</li>)}</ul>
             </section>
           )}
+
+          {result.report.premium_breakout && <BreakoutDaysTable block={result.report.premium_breakout} />}
 
           {positions.length > 0 ? (
             <section className="bt-card-block">

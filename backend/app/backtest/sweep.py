@@ -290,6 +290,7 @@ def _run_row(
     if (
         variant.context != in_sample.dsl.context
         or variant.option != in_sample.dsl.option
+        or variant.premium_breakout != in_sample.dsl.premium_breakout
         or (variant.short_entry is None) != (in_sample.dsl.short_entry is None)
     ):  # cannot happen with the allowed paths; the loaded data would not fit the variant
         row["refused"] = _refused("validation", "a sweep cannot change the timeframe or the scope")

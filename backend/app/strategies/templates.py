@@ -143,6 +143,57 @@ TEMPLATES: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "id": "premium_breakout",
+        "name": "Premium breakout: buy the option that moves first",
+        "category": "options",
+        "description": (
+            "Each day the next-week ATM call and put are noted at 09:45. The first one whose "
+            "premium closes a bar 10 points above its 09:45 price is bought at the next bar's "
+            "open; one trade a day, out at 15:15. The entry and exit rules below never fire and "
+            "are not used. Backtest only. Run it on the index (NIFTY 50), not on a contract."
+        ),
+        "dsl_json": {
+            "dsl_schema_version": "1.8",
+            "meta": {
+                "name": "Premium breakout",
+                "description": "Buy the call or the put, whichever premium rises first.",
+            },
+            "context": {
+                "timeframe": "5m",
+                "session_filter": {"start": "09:15", "end": "14:30"},
+                "exit_time": "15:15",
+            },
+            "indicators": [],
+            "entry": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": "<", "right": {"const": "0"}}
+                ],
+            },
+            "exit": {
+                "type": "group",
+                "op": "AND",
+                "conditions": [
+                    {"type": "compare", "left": "close", "op": "<", "right": {"const": "0"}}
+                ],
+            },
+            "premium_breakout": {
+                "reference_time": "09:45",
+                "rise": {"method": "points", "value": "10"},
+                "strike_offset": 0,
+                "expiry": "NEXT_WEEK",
+                "sides": "both",
+            },
+            "risk": {
+                "position_sizing": {"method": "percent_capital", "value": "25"},
+                "stop_loss": {"method": "percent", "value": "30"},
+                "target": {"method": "percent", "value": "60"},
+                "trailing_stop": {"enabled": False},
+            },
+        },
+    },
 ]
 
 

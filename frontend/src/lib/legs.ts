@@ -31,10 +31,11 @@ export const usesVersion15 = (dsl: StrategyDsl): boolean => legsOf(dsl) !== null
 
 /** Which backtest-only features a document uses, in the words the API uses. */
 export function backtestOnlyFeatures(dsl: unknown): string[] {
-  const doc = dsl as { options?: unknown; risk?: { partial_exits?: unknown } } | null;
+  const doc = dsl as { options?: unknown; premium_breakout?: unknown; risk?: { partial_exits?: unknown } } | null;
   const out: string[] = [];
   if (doc?.risk?.partial_exits != null) out.push("partial exits");
   if (Array.isArray(doc?.options)) out.push("multi-leg options");
+  if (doc?.premium_breakout != null) out.push("an option premium breakout");
   return out;
 }
 

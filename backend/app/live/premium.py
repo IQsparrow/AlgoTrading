@@ -8,7 +8,7 @@ DATA_GAP notice (D89); no premium is estimated. Expiry settlement uses intrinsic
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from app.core.time import as_utc
@@ -41,14 +41,20 @@ class LiveOptionPricer(OptionPricer):
         premiums: Mapping[tuple[str, datetime], PremiumBar],
         selector: Selection | None = None,
         pinned: OptionContract | None = None,
+        rights: tuple[str, ...] | None = None,
     ) -> None:
-        super().__init__(underlying, selector=selector, pinned=pinned)
+        super().__init__(underlying, selector=selector, pinned=pinned, rights=rights)
         self._premiums = dict(premiums)
 
     def select(self, decision_close: Decimal, decision_date: object) -> OptionContract:
         # the base selector takes a date; the live loop passes the bar's date as `object`
         contract = super().select(decision_close, decision_date)  # type: ignore[arg-type]
         return _listed(contract)
+
+    def select_as(
+        self, selection: Selection, decision_close: Decimal, decision_date: date
+    ) -> OptionContract:
+        return _listed(super().select_as(selection, decision_close, decision_date))
 
     def premium(self, spot: Decimal, at: datetime, contract: OptionContract) -> Decimal:
         ts = as_utc(at)

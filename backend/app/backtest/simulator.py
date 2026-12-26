@@ -43,6 +43,7 @@ from app.fno.expiry import entry_blocked
 from app.fno.lots import qty_from_lots
 from app.fno.margin import MarginModel, order_margin
 from app.live.errors import LiveDataGap
+from app.options.premium_breakout import BreakoutWatch, DayRecord
 from app.options.pricer import OptionPricer, settlement
 from app.options.selection import OptionContract
 from app.strategies.dsl import StrategyDSL
@@ -51,6 +52,7 @@ from app.strategies.engine import (
     Values,
     entry_allowed,
     exit_met,
+    in_session,
     prepare,
     short_entry_allowed,
     short_exit_met,
@@ -196,6 +198,7 @@ class SimResult:
     bars_in_position: int = 0
     turnover: Decimal = ZERO  # total traded value, both legs
     skipped: list[Skip] = field(default_factory=list)
+    breakout_days: list[DayRecord] = field(default_factory=list)  # premium breakout only (D157)
 
     @property
     def final_equity(self) -> Decimal:
@@ -894,6 +897,11 @@ def simulate(
     pending_signal = -1
     pending_leg = None
     blocked_days: set[date] = set()
+    watch: BreakoutWatch | None = None
+    if dsl.premium_breakout is not None:
+        if config.option_pricer is None:
+            raise SimulationError("a premium breakout needs an option pricer")
+        watch = BreakoutWatch(dsl.premium_breakout, config.option_pricer, dsl.context.timeframe)
 
     for i, bar in enumerate(bars):
         day = days[i]
@@ -1025,9 +1033,24 @@ def simulate(
         if (config.daily_bars or not last_of_day) and i + 1 < n and i + 1 >= first:
             # The time exit applies inside a day only; daily bars have no time of day.
             timed_out = days[i + 1] == day and time_exit_due(dsl, bars[i + 1].ts)
+            breakout_leg: OptionContract | None = None
+            if watch is not None:
+                # The premium decides the entry (D157); `entry` and `exit` are not read.
+                seen = watch.step(
+                    bar.ts,
+                    day,
+                    und_close,
+                    may_enter=book.pos is None and not timed_out and in_session(dsl, bar.ts),
+                )
+                breakout_leg = seen.leg
+                if seen.skip is not None:
+                    result.skipped.append(Skip(bar.ts, seen.skip))
             if book.pos is None:
-                long_ok = not timed_out and entry_allowed(dsl, bars, values, i)
-                short_ok = not timed_out and short_entry_allowed(dsl, bars, values, i)
+                if watch is not None:
+                    long_ok, short_ok = breakout_leg is not None, False
+                else:
+                    long_ok = not timed_out and entry_allowed(dsl, bars, values, i)
+                    short_ok = not timed_out and short_entry_allowed(dsl, bars, values, i)
                 if long_ok and short_ok:
                     result.skipped.append(
                         Skip(bar.ts, "entry and short entry both true; neither taken")
@@ -1041,7 +1064,9 @@ def simulate(
                             )
                     else:
                         chosen = (
-                            config.option_pricer.select(und_close, day)
+                            breakout_leg
+                            if watch is not None
+                            else config.option_pricer.select(und_close, day)
                             if config.option_pricer is not None
                             else None
                         )
@@ -1059,9 +1084,9 @@ def simulate(
                         else:
                             pending, pending_signal = ("ENTER_SHORT" if short_ok else "ENTER"), i
                             pending_leg = chosen
-            elif book.pos.side == "SHORT" and short_exit_met(dsl, values, i):
+            elif watch is None and book.pos.side == "SHORT" and short_exit_met(dsl, values, i):
                 pending, pending_reason = "EXIT", RULE_EXIT
-            elif book.pos.side != "SHORT" and exit_met(dsl, values, i):
+            elif watch is None and book.pos.side != "SHORT" and exit_met(dsl, values, i):
                 pending, pending_reason = "EXIT", RULE_EXIT
             elif timed_out:
                 pending, pending_reason = "EXIT", TIME_EXIT
@@ -1070,6 +1095,8 @@ def simulate(
         raise RuntimeError("simulation ended with an open position")
     result.trades = book.trades
     result.turnover = book.turnover
+    if watch is not None:
+        result.breakout_days = [d for d in watch.days if d.reference_ts is not None]
     return result
 
 
