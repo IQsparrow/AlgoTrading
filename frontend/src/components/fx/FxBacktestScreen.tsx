@@ -22,6 +22,7 @@ import { FxCostInputs } from "./FxCostInputs";
 import { FxHeader, PairSelect } from "./FxHeader";
 import { useBrokerConnections } from "./useBrokerSource";
 import { useSelectedConnection } from "../../lib/mt5Selected";
+import { forSide } from "../../lib/strategyMarket";
 
 const text = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value) : "");
 const dateOnly = (iso: string) => iso.slice(0, 16).replace("T", " ");
@@ -78,8 +79,8 @@ function ForexBacktest({ connections, userId, target, onOpenStrategies }: { conn
     Promise.all([listFxPairs(), listStrategies()])
       .then(([pairBody, list]) => {
         setPairs(pairBody.items);
-        setStrategies(list);
-        setStrategyId((list.find((s) => s.id === target?.strategyId) ?? list[0])?.id ?? "");
+        setStrategies(forSide(list, "forex", target?.strategyId));
+        setStrategyId((list.find((s) => s.id === target?.strategyId) ?? forSide(list, "forex")[0])?.id ?? "");
       })
       .catch((err) => setLoadError(errorText(err)));
   }, [target]);
@@ -201,7 +202,7 @@ function ForexBacktest({ connections, userId, target, onOpenStrategies }: { conn
       {loadError !== "" && <Banner tone="danger" text={loadError} />}
       {seriesError !== "" && <Banner tone="danger" text={seriesError} />}
       {(pairs === null || series === null) && loadError === "" && <p className="ui-field-hint" role="status">Loading...</p>}
-      {strategies !== null && strategies.length === 0 && <EmptyState message="No strategies yet. A backtest runs a saved strategy version, so build one first."
+      {strategies !== null && strategies.length === 0 && <EmptyState message="No Forex strategies yet. A backtest runs a saved strategy version, so build one first."
         action={onOpenStrategies ? { label: "Build a strategy", onClick: onOpenStrategies } : undefined} />}
       {pairs !== null && series !== null && pairs.length === 0 && series.length === 0 && <Banner tone="info" text="No Forex pairs exist yet. Create them from Forex → Pairs and chart." />}
 

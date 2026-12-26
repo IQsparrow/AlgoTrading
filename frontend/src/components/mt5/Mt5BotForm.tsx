@@ -14,6 +14,7 @@ import { HelpTip } from "../ui/HelpTip";
 import { InlineNote } from "../ui/InlineNote";
 import { SelectField } from "../ui/SelectField";
 import { StepForm, StepSummary } from "../ui/StepForm";
+import { forSide } from "../../lib/strategyMarket";
 
 const TIMEFRAMES = Object.keys(TF_SECONDS) as Mt5Timeframe[];
 const PREVIEW_DELAY_MS = 400;
@@ -40,9 +41,9 @@ export function Mt5BotForm({ connection, initial, initialStrategyId = "", onCrea
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((prev) => ({ ...prev, [key]: value }));
 
   useEffect(() => {
-    listStrategies().then(setStrategies).catch((err: unknown) => setError(errorMessage(err)));
+    listStrategies().then((list) => setStrategies(forSide(list, "forex", initialStrategyId))).catch((err: unknown) => setError(errorMessage(err)));
     getMt5Watch(connection.id).then((w) => setWatch(w.symbols)).catch((err: unknown) => setError(errorMessage(err)));
-  }, [connection.id]);
+  }, [connection.id, initialStrategyId]);
 
   useEffect(() => {
     if (strategyId === "") {

@@ -21,10 +21,27 @@ describe("GuidedBuilder", () => {
     }));
   });
 
-  it("keeps the name when another market is picked and starts on Forex on that side", () => {
-    render(<GuidedBuilder forex onCreate={vi.fn()} onOpenInForm={vi.fn()} />);
-    expect(screen.getByRole("button", { name: /^Forex pair/ }).getAttribute("aria-pressed")).toBe("true");
+  it("offers nothing Indian on the Forex side: no market step, no option, lots as the size", () => {
+    const onCreate = vi.fn();
+    render(<GuidedBuilder forex onCreate={onCreate} onOpenInForm={vi.fn()} />);
+    expect(screen.queryByText(/What do you want to trade/)).toBeNull();
+    expect(screen.queryByText(/option|futures|stock|premium/i)).toBeNull();
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual([
+      "1. When should it enter?", "2. At what times?", "3. How much, and when to stop?", "Your strategy "]);
     expect(screen.getByLabelText("Lots per trade")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Strategy name"), { target: { value: "Euro" } });
+    press(/^Create and save$/);
+    expect(onCreate).toHaveBeenCalledWith("Euro", expect.objectContaining({ context: expect.objectContaining({ market_sessions: ["london", "new_york"] }) }));
+  });
+
+  it("does not offer Forex on the Indian side", () => {
+    render(<GuidedBuilder onCreate={vi.fn()} onOpenInForm={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /Forex/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Option spread/ })).toBeTruthy();
+  });
+
+  it("keeps the name when another market is picked", () => {
+    render(<GuidedBuilder onCreate={vi.fn()} onOpenInForm={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Strategy name"), { target: { value: "Keep me" } });
     press(/^Futures/);
     expect((screen.getByLabelText("Strategy name") as HTMLInputElement).value).toBe("Keep me");

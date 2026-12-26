@@ -15,6 +15,7 @@ import { KpiCard } from "../ui/KpiCard";
 import { SelectField } from "../ui/SelectField";
 import { StrategyAlertPanel } from "./StrategyAlertPanel";
 import { price } from "./text";
+import { forSide } from "../../lib/strategyMarket";
 
 const POLL_MS = 3000;
 const BARS = [60, 120, 200];
@@ -66,7 +67,7 @@ export function StrategyTab({ instrument, replay, owner = false, pick, onPick }:
 
   useEffect(() => {
     let gone = false;
-    Promise.all([listStrategies(), getFlowConditions()]).then(([list, known]) => { if (!gone) { setStrategies(list); setMetrics(known); } })
+    Promise.all([listStrategies(), getFlowConditions()]).then(([list, known]) => { if (!gone) { setStrategies(forSide(list, "forex")); setMetrics(known); } })
       .catch((err: unknown) => { if (!gone) setErrors((e) => ({ ...e, list: errorMessage(err) })); });
     return () => { gone = true; };
   }, []);

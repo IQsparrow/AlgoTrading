@@ -24,6 +24,7 @@ import { Toast } from "./ui/Toast";
 import { HelpTip } from "./ui/HelpTip";
 import { InlineNote } from "./ui/InlineNote";
 import { enumLabel } from "../lib/format";
+import { forSide } from "../lib/strategyMarket";
 
 interface Item {
   deployment: PaperDeployment;
@@ -50,7 +51,7 @@ export function SignalsScreen({ onOpen }: { onOpen?: (view: ViewId) => void }) {
   useEffect(() => {
     let active = true;
     setError("");
-    Promise.all([listAccounts(), listStrategies().then((list) => Promise.all(list.map(async (s) => ({ s, versions: await listVersions(s.id) }))))])
+    Promise.all([listAccounts(), listStrategies().then((list) => Promise.all(forSide(list, "india").map(async (s) => ({ s, versions: await listVersions(s.id) }))))])
       .then(async ([accounts, groups]) => {
         const versionName = new Map(groups.flatMap((g) => g.versions.map((v) => [v.id, `${g.s.name} v${v.version_int}`] as const)));
         const lists = await Promise.all(accounts.map(async (a) => (await listDeployments(a.id)).map((d) => ({ a, d }))));

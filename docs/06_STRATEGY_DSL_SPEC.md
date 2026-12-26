@@ -115,4 +115,4 @@ Rules of the document: no `option`, `options`, short rules or partial exits besi
 
 Real premiums: a missing reference premium ends the day with a `REAL_PREMIUM` skip; a missing later bar only mutes that side on that bar. The report gains `premium_breakout` with the rule and one row per day. Only the Indian backtest runs it, on the index or stock and never on a contract; paper, live paper, the Forex simulator, MT5 bots and the OrderFlow check refuse it.
 
-**Guided builder** (`frontend/src/lib/guidedBuilder.ts`, `GuidedBuilder.tsx`): four steps (what to trade, when to enter, times, risk) that write one of the documents above. It adds no rule of its own; the result opens in the form.
+**Guided builder** (`frontend/src/lib/guidedBuilder.ts`, `GuidedBuilder.tsx`): four steps (what to trade, when to enter, times, risk) that write one of the documents above. It adds no rule of its own; the result opens in the form. The India side offers stocks, futures, options and spreads; the Forex side writes a Forex strategy and skips the first step (D158).

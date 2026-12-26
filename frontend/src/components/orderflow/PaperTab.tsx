@@ -16,6 +16,7 @@ import { StatusPill } from "../ui/StatusPill";
 import { RunView } from "./RunView";
 import type { FlowPick } from "./StrategyTab";
 import { RUN_STATUS, amount, periodOf, toneOf } from "./text";
+import { forSide } from "../../lib/strategyMarket";
 
 const POLL_MS = 5000;
 const LIVE = "live";
@@ -60,7 +61,7 @@ export function PaperTab({ instrument, pick, onPick, onOpenAiSettings, onReplay 
     const controller = new AbortController();
     const { signal } = controller;
     const failed = (err: unknown) => { if (!signal.aborted) setStartError(errorMessage(err)); };
-    listStrategies().then((found) => { if (!signal.aborted) setStrategies(found); }).catch(failed);
+    listStrategies().then((found) => { if (!signal.aborted) setStrategies(forSide(found, "forex")); }).catch(failed);
     getReplayDays(signal).then((found) => { if (!signal.aborted) setDays(found); }).catch(failed);
     void load(signal);
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(signal); }, POLL_MS);

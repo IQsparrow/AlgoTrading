@@ -43,6 +43,8 @@ interface Props {
   /** The figures an order-flow rule may use, null while they are not known. */
   metrics?: FlowMetric[] | null;
   offerFlow?: boolean;
+  /** The Forex side leaves out options and other Indian-only parts, unless the document already has them. */
+  forex?: boolean;
 }
 
 const SECTION_TITLES: Record<Section, string> = {
@@ -61,6 +63,11 @@ const SIZING_HINT: Record<string, string> = {
   fixed_qty: "Units per trade; for F&O a whole number of lots (one lot of 65 = 65). Lot sizes change; see Markets › Underlyings.",
   percent_capital: "Percent of cash put into each trade.",
   risk_per_trade: "Rupees you accept to lose if the stop is hit; quantity follows from the stop.",
+};
+const FOREX_SIZING_HINT: Record<string, string> = {
+  fixed_qty: "Lots per trade; 0.01 is a micro lot.",
+  percent_capital: "Position value as a percent of the account; 100 is no leverage.",
+  risk_per_trade: "Percent of the account lost if the stop is hit; the lots follow from the stop.",
 };
 const LEVELS = [{ value: "percent", label: "Percent" }, { value: "points", label: "Points" }, { value: "atr", label: "ATR multiple" }];
 
@@ -96,7 +103,7 @@ function PeriodField({ id, label, value, error, onCommit }: {
 }
 
 /** The strategy as a form. Every edit rewrites the DSL; the JSON editor shows the same document. */
-export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow = false }: Props) {
+export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow = false, forex = false }: Props) {
   const err = (path: string) => issuesFor(issues, path).join(" ") || undefined;
   const id = (path: string) => fieldId(path);
   // A block's own message, not those of the fields inside it, which show at their fields.
@@ -109,6 +116,7 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
   const partial = partialOf(dsl);
   const hasShortRules = dsl.short_entry != null || dsl.short_exit != null;
   const breakout = breakoutOf(dsl);
+  const tradesOption = legs !== null || dsl.option != null || breakout !== null || Boolean(own("options"));
   const levelMethods = legs ? [{ value: "percent", label: "percent of net premium" }, { value: "points", label: "points of net premium" }] : null;
   const premiumOnly = breakout ? [{ value: "percent", label: "Percent of premium" }] : null;
 
@@ -139,7 +147,7 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
           hint="HH:MM IST, optional. Filling it sets the DSL to version 1.3."
           value={dsl.context.exit_time ?? ""} error={err("context.exit_time")}
           onValueChange={(v) => onChange(setExitTime(dsl, v))} />
-        <details className="studio-sessions-box" open={sessions.length > 0 || Boolean(err("context.market_sessions"))}>
+        {(forex || sessions.length > 0 || Boolean(err("context.market_sessions"))) && <details className="studio-sessions-box" open={sessions.length > 0 || Boolean(err("context.market_sessions"))}>
         <summary>Forex market sessions <span className="ui-field-unit">· Forex pairs only{sessions.length > 0 ? ` · ${sessions.length} chosen` : ""}</span></summary>
         <fieldset className="studio-sessions" id={id("context.market_sessions")}>
           <legend className="sr-only">Forex market sessions</legend>
@@ -154,7 +162,7 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
           <p className="ui-field-hint">New entries are decided only while a chosen centre is in business hours. Choosing one sets the DSL to version 1.4. These rules only run on a Forex pair: an Indian instrument refuses them.</p>
           {err("context.market_sessions") && <p className="ui-field-error" role="alert">{err("context.market_sessions")}</p>}
         </fieldset>
-        </details>
+        </details>}
         <p className="ui-field-hint studio-version">DSL version <Badge variant="status">{dsl.dsl_schema_version}</Badge>{(usesVersion15(dsl) || breakout !== null) && <> <Badge variant="review">Backtest only</Badge></>}{usesOrderFlow(dsl) && <> <Badge variant="review">OrderFlow only</Badge> Rules with order flow are checked in OrderFlow, on a gold perpetual. Backtests, paper trading and bots refuse them.</>}</p>
       </section>
 
@@ -204,15 +212,16 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
       <label className="studio-switch">
         <input type="checkbox" checked={shortRulesOn(dsl)} disabled={legs !== null}
           onChange={(e) => onChange(setShortRules(dsl, e.target.checked))} />
-        Also trade short <span className="ui-field-hint">futures, options and intraday equity; starts as the mirror of the long rules</span>
+        Also trade short <span className="ui-field-hint">{forex ? "" : "futures, options and intraday equity; "}starts as the mirror of the long rules</span>
       </label>
       {rules("short_entry")}
       {rules("short_exit")}
       </>}
 
-      <details className="studio-section studio-more" open={legs !== null || dsl.option != null || breakout !== null || Boolean(own("options"))}>
+      {(!forex || tradesOption) && <details className="studio-section studio-more" open={tradesOption}>
       <summary><h3>{breakout ? "Premium breakout" : legs ? "Option legs" : "Trade options"}</h3> <span className="ui-field-hint">{breakout ? "the trade is in the option; run it on the index" : "optional · rules run on the index, the trade is in the option"}</span></summary>
       <section aria-label="Option selector">
+        {forex && <p className="ui-field-error" role="alert">This strategy trades Indian options, so a Forex pair cannot run it. Open it on the India side, or remove the option part here.</p>}
         {breakout ? (
           <PremiumBreakoutFields dsl={dsl} block={breakout} issues={issues} onChange={onChange} />
         ) : legs ? (
@@ -272,13 +281,13 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
         )}
         {own("options") && !legs && !breakout && <p className="ui-field-error" role="alert">{own("options")}</p>}
       </section>
-      </details>
+      </details>}
 
       <section className="studio-section" aria-label="Risk">
         <h3>Risk</h3>
         <div className="studio-pair">
           <SelectField id={id("risk.position_sizing.method")} label="Position sizing" value={dsl.risk.position_sizing.method}
-            options={SIZING} hint={SIZING_HINT[dsl.risk.position_sizing.method]}
+            options={SIZING} hint={(forex ? FOREX_SIZING_HINT : SIZING_HINT)[dsl.risk.position_sizing.method]}
             error={err("risk.position_sizing.method")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "position_sizing", "method"], v))} />
           <FormField id={id("risk.position_sizing.value")} label="Sizing value" value={dsl.risk.position_sizing.value}
             error={err("risk.position_sizing.value")} onValueChange={(v) => onChange(setIn(dsl, ["risk", "position_sizing", "value"], v))} />
@@ -306,7 +315,7 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
           </div>
         )}
         <details className="studio-more" open={trailing.enabled || partial !== null || Boolean(dsl.risk.max_risk_per_trade) || Boolean(dsl.risk.max_daily_loss)}>
-        <summary>More risk settings <span className="ui-field-hint">trailing stop, partial exits, loss caps</span></summary>
+        <summary>More risk settings <span className="ui-field-hint">{forex ? "trailing stop, loss caps" : "trailing stop, partial exits, loss caps"}</span></summary>
         <label className="studio-switch">
           <input id={id("risk.trailing_stop.enabled")} type="checkbox" checked={trailing.enabled} disabled={legs !== null}
             onChange={(e) => onChange(setTrailing(dsl, { enabled: e.target.checked }))} />
@@ -323,11 +332,11 @@ export function StrategyForm({ dsl, issues, onChange, metrics = null, offerFlow 
               onValueChange={(v) => onChange(setTrailing(dsl, { value: v }))} />
           </div>
         )}
-        <label className="studio-switch">
+        {(!forex || partial !== null) && <label className="studio-switch">
           <input id={id("risk.partial_exits")} type="checkbox" checked={partial !== null} disabled={legs !== null || breakout !== null}
             onChange={(e) => onChange(setPartialEnabled(dsl, e.target.checked))} />
           Partial exits
-        </label>
+        </label>}
         {legs && <p className="ui-field-hint">Not available with option legs.</p>}
         {breakout && <p className="ui-field-hint">Not available with a premium breakout.</p>}
         {partial !== null && (

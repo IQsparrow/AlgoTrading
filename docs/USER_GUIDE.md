@@ -302,10 +302,12 @@ A strategy is a set of rules saved as **versions**. A saved version never change
 
 **The quick way: the guided builder.** Strategies opens on it. Answer four steps and give it a name:
 
-1. **What to trade:** stock or index, futures, buy an option, option premium breakout, option spread, or a Forex pair.
+1. **What to trade:** stock or index, futures, buy an option, option premium breakout, or option spread. The Forex side skips this step: it only builds Forex strategies.
 2. **When to enter:** a ready idea (EMA cross, RSI, MACD, VWAP, or a fixed time each day). For a premium breakout: the reference time, the rise, the strike and the expiry.
 3. **Times:** bar size, entry times and the time everything is closed. Forex: the market sessions.
 4. **Risk:** trade size, stop and target. For F&O the size starts as a percent of capital, rounded down to whole lots.
+
+Each side lists its own strategies: an option strategy never shows under Forex. One whose rules fit both shows on the side where you have run it, or on both until you run it.
 
 The builder says the strategy back to you in words. **Create and save** makes the strategy and version 1; then click **Backtest this version**. **Open in the form first** lets you change any part before saving.
 
@@ -321,7 +323,7 @@ The builder says the strategy back to you in words. **Create and save** makes th
 
 | Section | What you do |
 |---|---|
-| **Basics** | Name · Timeframe · Entry session start / end (HH:MM IST; empty for all day, as a new Forex strategy starts) · Exit all positions at (optional, e.g. 15:15). Forex sessions are folded away; Forex pairs only. |
+| **Basics** | Name · Timeframe · Entry session start / end (HH:MM IST; empty for all day, as a new Forex strategy starts) · Exit all positions at (optional, e.g. 15:15). Forex sessions show on the Forex side only; options and partial exits on the India side only. |
 | **Indicators** | Empty at first. Click **+ EMA**, **+ SMA**, **+ RSI**, **+ ATR**, **+ MACD** or **+ VWAP** only when a rule needs it, then set its period. **Remove** is greyed while a rule (or an ATR stop) uses it, and says which one. |
 | **Entry rules (long)** | Match **All of these** or **Any of these**. Each rule reads like a sentence: **When** [price or indicator] **Condition** [is above, is below, crosses above, crosses below, …] **Compared to** [price, indicator or *A number...*]. Nothing is typed by hand except numbers. **Add group** puts rules in a group of their own, so you can say "A, and any of B or C". **Add order-flow rule** (Forex side) adds a rule on delta, walls, the order book, VWAP and more; such a strategy is checked in `OrderFlow › Strategy check` only. |
 | **Exit rules (long)** | Same. |

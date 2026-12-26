@@ -15,6 +15,7 @@ import { SelectField } from "../ui/SelectField";
 import { TextAreaField } from "../ui/TextAreaField";
 import { AiAnswer } from "./AiAnswer";
 import type { FlowPick } from "./StrategyTab";
+import { forSide } from "../../lib/strategyMarket";
 
 const POLL_MS = 5000;
 const MAX_QUESTION = 500;
@@ -44,7 +45,7 @@ export function AnalystTab({ instrument, replay, pick, onPick, onOpenAiSettings 
   useEffect(() => {
     let gone = false;
     // Neither is needed to read the figures, so a failure here only leaves the choice out.
-    listStrategies().then((list) => { if (!gone) setStrategies(list); }).catch(() => undefined);
+    listStrategies().then((list) => { if (!gone) setStrategies(forSide(list, "forex")); }).catch(() => undefined);
     getAiUsage().then((usage) => { if (!gone) setConfigured(usage.configured); }).catch(() => undefined);
     return () => { gone = true; };
   }, []);

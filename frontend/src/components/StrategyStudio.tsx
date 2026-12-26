@@ -12,6 +12,7 @@ import { addOptionSelector, focusTarget, setIn } from "../lib/strategyForm";
 import { blankDsl } from "../lib/strategyBuilder";
 import { usesOrderFlow } from "../lib/orderflowRules";
 import { formatIstDate, formatIstTime } from "../lib/format";
+import { forSide } from "../lib/strategyMarket";
 import { AiDraftPanel } from "./AiDraftPanel";
 import { Mt5StudioTarget } from "./mt5/Mt5StudioTarget";
 import { StrategyImportDrawer } from "./StrategyImportDrawer";
@@ -321,6 +322,8 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
     : [];
   const flowEdges: Edge[] = graph ? graph.edges.map((e) => ({ id: e.id, source: e.source, target: e.target })) : [];
 
+  const side = orderFlow ? "forex" : "india";
+  const listed = forSide(strategies, side, strategyId);
   const selected = strategies.find((s) => s.id === strategyId);
   const target = versions.find((v) => v.id === openedId) ?? versions[versions.length - 1];
   const invalid = !parsed.ok || issues.length > 0;
@@ -330,14 +333,14 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
       <aside className="panel studio-side" aria-label="Strategies">
         <h2>Strategies</h2>
         <Button variant="primary" aria-pressed={editorTab === "guided"} onClick={showGuided}
-          title="Answer four short questions; the rules are written for you">
+          title="Answer a few short questions; the rules are written for you">
           Guided builder
         </Button>
         {loadError && <Banner tone="danger" text={loadError} action={{ label: "Retry", onClick: () => setRetry((n) => n + 1) }} />}
         {listLoading && !loadError && <p className="ui-field-hint" role="status">Loading strategies...</p>}
-        {strategies.length === 0 && !loadError && !listLoading && <EmptyState message="No strategies yet. Create one to save versions." />}
+        {listed.length === 0 && !loadError && !listLoading && <EmptyState message="No strategies yet. Create one to save versions." />}
         <ul className="studio-list">
-          {strategies.map((s) => (
+          {listed.map((s) => (
             <li key={s.id}>
               <Button className="studio-list-item" aria-pressed={s.id === strategyId} onClick={() => selectStrategy(s.id)}>
                 {s.name}
@@ -356,7 +359,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
               Blank strategy
             </Button>
           </li>
-          {templates.map((t) => (
+          {forSide(templates, side).map((t) => (
             <li key={t.id}>
               <Button className="studio-list-item" onClick={() => loadTemplate(t)} title={t.description}>
                 {t.name} {t.category === "signals" && <Badge variant="status">signals</Badge>}
@@ -402,7 +405,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
               onOpenInForm={(dsl) => { setStrategyId(""); openGuided(dsl); setNotice("Loaded in the form. It is not saved: create or pick a strategy, then Save version."); }} />
           )}
           {editorTab === "form" && (parsed.ok ? (
-            <StrategyForm dsl={parsed.dsl} issues={issues} onChange={(next) => setDslText(toText(next))} metrics={metrics} offerFlow={orderFlow || flowRules} />
+            <StrategyForm dsl={parsed.dsl} issues={issues} onChange={(next) => setDslText(toText(next))} metrics={metrics} offerFlow={orderFlow || flowRules} forex={orderFlow} />
           ) : <EmptyState message="Form unavailable while the JSON is invalid." />)}
           {editorTab === "json" && (
             <label className="studio-editor-label">

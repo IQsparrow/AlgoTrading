@@ -404,7 +404,7 @@ describe("Forex backtest", () => {
   it("says what is missing when there are no strategies", async () => {
     vi.mocked(strategies.listStrategies).mockResolvedValue([]);
     render(<FxBacktestScreen />);
-    expect(await screen.findByText(/No strategies yet/)).toBeTruthy();
+    expect(await screen.findByText(/No Forex strategies yet/)).toBeTruthy();
     expect(screen.queryByRole("form", { name: "Backtest settings" })).toBeNull();
   });
 });

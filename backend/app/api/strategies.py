@@ -7,6 +7,7 @@ markers never change as the replay cursor moves (no look-ahead, stable warm-up).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -23,6 +24,7 @@ from app.db.base import get_db
 from app.db.models import Candle, Instrument, Strategy, StrategyVersion, User
 from app.strategies.dsl import StrategyDSL
 from app.strategies.engine import Bar, evaluate
+from app.strategies.markets import BOTH, Side, sides_of, sides_of_strategies
 from app.strategies.orderflow import refuse_orderflow
 from app.strategies.templates import list_templates
 from app.strategies.validator import validate_dsl
@@ -46,11 +48,12 @@ class DslBody(BaseModel):
     dsl_json: dict[str, Any]
 
 
-def _strategy_out(strategy: Strategy) -> dict[str, Any]:
+def _strategy_out(strategy: Strategy, markets: Sequence[Side] = BOTH) -> dict[str, Any]:
     return {
         "id": strategy.id,
         "name": strategy.name,
         "description": strategy.description,
+        "markets": list(markets),
         "created_at": as_utc(strategy.created_at).isoformat(),
     }
 
@@ -88,7 +91,7 @@ def _version(db: Session, strategy: Strategy, version_int: int) -> StrategyVersi
 
 @router.get("/strategy-templates")
 def get_templates(_: User = Depends(get_current_user)) -> list[dict[str, Any]]:
-    return list_templates()
+    return [{**t, "markets": sides_of(t["dsl_json"])} for t in list_templates()]
 
 
 @router.post("/strategies/validate")
@@ -103,7 +106,8 @@ def list_strategies(
     rows = db.scalars(
         select(Strategy).where(Strategy.user_id == user.id).order_by(Strategy.created_at)
     ).all()
-    return [_strategy_out(s) for s in rows]
+    markets = sides_of_strategies(db, rows)
+    return [_strategy_out(s, markets[s.id]) for s in rows]
 
 
 @router.post("/strategies")

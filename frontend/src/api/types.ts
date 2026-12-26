@@ -193,12 +193,17 @@ export interface StrategyDsl {
   risk: StrategyRisk;
 }
 
+/** The two sides of the app. */
+export type AppSide = "india" | "forex";
+
 export interface StrategyTemplate {
   id: string;
   name: string;
   /** "signals" marks the template for outside-signal deployments. */
   category?: string;
   description: string;
+  /** The sides of the app that offer it. */
+  markets?: AppSide[];
   dsl_json: StrategyDsl;
 }
 
@@ -207,6 +212,8 @@ export interface StrategySummary {
   name: string;
   description: string;
   created_at: string;
+  /** The sides of the app that list it, from its rules and where it has been run. */
+  markets?: AppSide[];
 }
 
 export interface StrategyVersion {

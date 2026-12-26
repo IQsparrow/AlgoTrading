@@ -34,6 +34,7 @@ import { Toast } from "./ui/Toast";
 import { HelpTip } from "./ui/HelpTip";
 import { InlineNote } from "./ui/InlineNote";
 import { StepForm, StepSummary } from "./ui/StepForm";
+import { forSide } from "../lib/strategyMarket";
 
 interface VersionOption { id: string; label: string; backtestOnly: boolean }
 interface AccountData {
@@ -83,7 +84,7 @@ export function PaperPanel({ role = null, feed = null, rates = null, onOpenRisk 
     let active = true;
     setLoading(true); setLoadError("");
     Promise.all([listAccounts(), apiRequest<Instrument[]>(instrumentsUrl("", "ALL")),
-      listStrategies().then((list) => Promise.all(list.map(async (strategy) => ({ strategy, versions: await listVersions(strategy.id) })))),
+      listStrategies().then((list) => Promise.all(forSide(list, "india").map(async (strategy) => ({ strategy, versions: await listVersions(strategy.id) })))),
     ]).then(([nextAccounts, nextInstruments, groups]) => {
       if (!active) return;
       setAccounts(nextAccounts); setInstruments(nextInstruments);
