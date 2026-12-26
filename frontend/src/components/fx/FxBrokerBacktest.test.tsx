@@ -128,6 +128,16 @@ describe("Forex backtest on broker symbols", () => {
     await waitFor(() => expect(field("Leverage").value).toBe("500"));
   });
 
+  it("lists Forex strategies only", async () => {
+    vi.mocked(strategies.listStrategies).mockResolvedValue([
+      { id: "o", name: "Option one", description: "", created_at: "", markets: ["india"] },
+      { id: "s1", name: "Euro one", description: "", created_at: "", markets: ["forex"] }]);
+    render(<FxBacktestScreen />);
+    const pick = (await screen.findByLabelText("Strategy")) as HTMLSelectElement;
+    expect([...pick.options].map((o) => o.text)).toEqual(["Euro one"]);
+    expect(pick.value).toBe("s1");
+  });
+
   it("opens on the version that was clicked in Strategies, not on the first strategy", async () => {
     vi.mocked(strategies.listStrategies).mockResolvedValue([
       { id: "s1", name: "Trend", description: "", created_at: "" }, { id: "s2", name: "New one", description: "", created_at: "" }]);

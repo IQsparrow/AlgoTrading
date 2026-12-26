@@ -14,7 +14,7 @@ import { FormField } from "./ui/FormField";
 import { SelectField } from "./ui/SelectField";
 
 interface Props {
-  /** The Forex side of the app starts on a Forex pair; both sides offer every market. */
+  /** The Forex side writes Forex strategies only, the Indian side everything else. */
   forex?: boolean;
   busy?: boolean;
   /** Creates the strategy and saves its first version. */
@@ -30,7 +30,7 @@ const EXPIRIES = [
 ];
 const BACKTEST_ONLY: Market[] = ["premium_breakout", "spread"];
 
-/** Four plain steps (what, idea, times, risk) that write a complete strategy. */
+/** A few plain steps (what, idea, times, risk) that write a complete strategy. */
 export function GuidedBuilder({ forex = false, busy = false, onCreate, onOpenInForm }: Props) {
   const [c, setC] = useState<GuidedChoices>(() => defaultsFor(forex ? "forex" : "equity"));
   const set = (patch: Partial<GuidedChoices>) => setC((now) => ({ ...now, ...patch }));
@@ -38,12 +38,15 @@ export function GuidedBuilder({ forex = false, busy = false, onCreate, onOpenInF
   const ideas = ideasFor(c.market);
   const premium = c.market === "option" || c.market === "premium_breakout" || c.market === "spread";
   const fno = premium || c.market === "futures";
-  const markets = forex ? [...MARKETS].sort((a, b) => Number(Boolean(b.forex)) - Number(Boolean(a.forex))) : MARKETS;
+  const markets = MARKETS.filter((m) => Boolean(m.forex) === forex);
+  // Forex has nothing to choose in the first step, so the steps number themselves.
+  let steps = 0;
+  const step = () => (steps += 1);
 
   return (
     <div className="studio-form guided" aria-label="Guided builder">
-      <section className="studio-section" aria-label="1. What to trade">
-        <h3>1. What do you want to trade?</h3>
+      {markets.length > 1 && <section className="studio-section" aria-label="What to trade">
+        <h3>{step()}. What do you want to trade?</h3>
         <div className="guided-cards" role="group" aria-label="Market">
           {markets.map((m) => (
             <Button key={m.id} className="guided-card" aria-pressed={c.market === m.id} onClick={() => setC((now) => defaultsFor(m.id, now.name))}>
@@ -52,10 +55,10 @@ export function GuidedBuilder({ forex = false, busy = false, onCreate, onOpenInF
             </Button>
           ))}
         </div>
-      </section>
+      </section>}
 
-      <section className="studio-section" aria-label="2. When to enter">
-        <h3>2. When should it enter?</h3>
+      <section className="studio-section" aria-label="When to enter">
+        <h3>{step()}. When should it enter?</h3>
         {ideas.length > 0 && (
           <div className="guided-cards" role="group" aria-label="Idea">
             {ideas.map((i) => (
@@ -108,8 +111,8 @@ export function GuidedBuilder({ forex = false, busy = false, onCreate, onOpenInF
         )}
       </section>
 
-      <section className="studio-section" aria-label="3. Times">
-        <h3>3. At what times?</h3>
+      <section className="studio-section" aria-label="Times">
+        <h3>{step()}. At what times?</h3>
         <SelectField label="Bar size" value={c.timeframe} options={TIMEFRAMES.map((value) => ({ value, disabled: value === "1d" && c.market !== "futures" }))}
           onValueChange={(v) => set({ timeframe: v as Timeframe })} />
         {usesTimes(c) ? (
@@ -139,8 +142,8 @@ export function GuidedBuilder({ forex = false, busy = false, onCreate, onOpenInF
         )}
       </section>
 
-      <section className="studio-section" aria-label="4. Risk">
-        <h3>4. How much, and when to stop?</h3>
+      <section className="studio-section" aria-label="Risk">
+        <h3>{step()}. How much, and when to stop?</h3>
         <div className="studio-pair">
           <SelectField label="Trade size" value={c.sizing} onValueChange={(v) => set({ sizing: v as GuidedChoices["sizing"], quantity: v === "percent_capital" ? "25" : c.market === "forex" ? "0.1" : "1" })}
             options={[{ value: "percent_capital", label: "Percent of capital" }, { value: "fixed_qty", label: c.market === "forex" ? "Fixed lots" : "Fixed quantity" }]} />

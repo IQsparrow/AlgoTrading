@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { errorMessage } from "../api/client";
 import { listStrategies, listVersions } from "../api/strategies";
 import type { ChartTimeframe, StrategySummary, StrategyVersion, Timeframe } from "../api/types";
+import { forSide } from "../lib/strategyMarket";
 
 /** The strategy version whose signals are drawn as markers. */
 export interface StrategyPick {
@@ -27,7 +28,7 @@ export function StrategyBar({ chartTimeframe, onChange }: Props) {
 
   useEffect(() => {
     listStrategies()
-      .then(setStrategies)
+      .then((list) => setStrategies(forSide(list, "india")))
       .catch((err: unknown) => setError(errorMessage(err)));
   }, []);
 

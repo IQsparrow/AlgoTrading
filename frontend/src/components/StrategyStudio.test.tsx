@@ -93,7 +93,8 @@ describe("Strategies editor", () => {
   });
 
   it("choosing Forex sessions writes them and DSL 1.4 into the JSON, and says they run on a Forex pair only", async () => {
-    render(<StrategyStudio />); await ready();
+    vi.mocked(getFlowConditions).mockResolvedValue(FLOW_METRICS);
+    render(<StrategyStudio orderFlow />); await ready();
     expect(screen.getByText(/These rules only run on a Forex pair/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText("London"));
     fireEvent.click(screen.getByLabelText("Tokyo"));
@@ -457,6 +458,46 @@ describe("Strategies editor: partial exits and option legs (rule document 1.5)",
     fireEvent.click(screen.getByRole("button", { name: "Guided builder" }));
     expect(screen.getByRole("tab", { name: "Guided" }).getAttribute("aria-selected")).toBe("true");
     expect(scroll).toHaveBeenCalledWith({ block: "start" });
+  });
+
+  it("lists on each side only its own strategies and templates", async () => {
+    vi.mocked(api.listStrategies).mockResolvedValue([
+      { id: "o", name: "Option one", description: "", created_at: "", markets: ["india"] },
+      { id: "f", name: "Euro one", description: "", created_at: "", markets: ["forex"] },
+      { id: "b", name: "Anywhere", description: "", created_at: "", markets: ["india", "forex"] }]);
+    vi.mocked(api.listTemplates).mockResolvedValue(templates.map((t) => ({ ...t, markets: ["india"] })));
+    vi.mocked(getFlowConditions).mockResolvedValue(FLOW_METRICS);
+    const forex = render(<StrategyStudio orderFlow />); await ready();
+    expect(screen.queryByRole("button", { name: "Option one" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Options buy" })).toBeNull();
+    for (const name of ["Euro one", "Anywhere", "Blank strategy"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+    forex.unmount();
+    render(<StrategyStudio />); await ready();
+    expect(screen.queryByRole("button", { name: "Euro one" })).toBeNull();
+    for (const name of ["Option one", "Anywhere", "Options buy"]) expect(screen.getByRole("button", { name })).toBeTruthy();
+  });
+
+  it("leaves options and partial exits out of the form on Forex, and Forex sessions out on the Indian side", async () => {
+    vi.mocked(getFlowConditions).mockResolvedValue(FLOW_METRICS);
+    const forex = render(<StrategyStudio orderFlow />); await ready();
+    expect(screen.queryByRole("region", { name: "Option selector" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Strategy editor" })).queryByText(/\b(options?|futures|premium)\b/i)).toBeNull();
+    expect(screen.queryByLabelText("Partial exits")).toBeNull();
+    expect(screen.getByLabelText("London")).toBeTruthy();
+    forex.unmount();
+    render(<StrategyStudio />); await ready();
+    expect(screen.queryByLabelText("London")).toBeNull();
+    expect(screen.getByRole("region", { name: "Option selector" })).toBeTruthy();
+  });
+
+  it("says so when an option document is opened on the Forex side, and lets the option part be removed", async () => {
+    vi.mocked(getFlowConditions).mockResolvedValue(FLOW_METRICS);
+    vi.mocked(api.listVersions).mockResolvedValue([{ id: "v1", version_int: 1, created_at: "2026-12-25T10:00:00Z", dsl_json: { ...dsl, option: { underlying: "SPOT", right: "CE", moneyness: "ATM", expiry: "CURRENT_WEEK" } } }] as never);
+    render(<StrategyStudio orderFlow />); await ready();
+    fireEvent.click(screen.getByRole("button", { name: "My strategy" }));
+    expect(await screen.findByText(/a Forex pair cannot run it/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove option selector" }));
+    expect(screen.queryByText(/a Forex pair cannot run it/)).toBeNull();
   });
 
   it("does not offer or ask for order flow on the Indian side", async () => {

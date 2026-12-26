@@ -82,7 +82,8 @@ function bridgeOf(connections: Mt5Connection[] | null, connection: Mt5Connection
 }
 
 interface Drafts {
-  backtestTarget: BacktestTarget | null;
+  /** Belongs to the side it was picked on, so a Forex strategy never opens in the Indian backtest. */
+  backtestTarget: { side: MarketId; pick: BacktestTarget } | null;
   optionHint: "CE" | "PE" | null;
   sweepDraft: SweepDraft | null;
   botDraft: BotDraft | null;
@@ -261,6 +262,8 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
   const tabs = shown.menu === "settings" ? [] : tabsFor(market, shown.menu, role);
   const setDraft = (patch: Partial<Drafts>) => setDrafts((current) => ({ ...current, ...patch }));
 
+  const backtestTarget = drafts.backtestTarget?.side === market ? drafts.backtestTarget.pick : null;
+
   function screen() {
     const { menu, tab } = shown;
     if (menu === "settings") {
@@ -268,11 +271,11 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
     }
     if (menu === "strategies") {
       return (
-        <StrategyStudio
-          onOpenBacktests={(pick) => { setDraft({ backtestTarget: pick }); go(resolvePlace(placeOf(market, "backtests"), role)); }}
+        <StrategyStudio key={market}
+          onOpenBacktests={(pick) => { setDraft({ backtestTarget: { side: market, pick } }); go(resolvePlace(placeOf(market, "backtests"), role)); }}
           optionHint={drafts.optionHint} onOptionHintUsed={() => setDraft({ optionHint: null })} onOpenAiSettings={() => open("ai")}
           sweepDraft={drafts.sweepDraft} onSweepDraftUsed={() => setDraft({ sweepDraft: null })}
-          onCreateBot={(draft) => { setDraft({ botDraft: draft }); open("mt5-bots"); }}
+          onCreateBot={forex ? (draft) => { setDraft({ botDraft: draft }); open("mt5-bots"); } : undefined}
           orderFlow={forex} onCheckOrderFlow={(flowPick) => { setDraft({ flowPick }); go(resolvePlace(placeOf(market, "orderflow", "strategy"), role)); }} />
       );
     }
@@ -294,7 +297,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
       if (menu === "markets") return tab === "underlyings" ? <UnderlyingsScreen /> : tab === "watchlist" ? <Watchlist selectedId={selectedWatch ?? ""} onSelect={(instrument) => setSelectedWatch(instrument.id)} liveQuotes session={status} /> : <OptionChain session={status} onUseInStrategy={(right) => { setDraft({ optionHint: right }); go(resolvePlace(placeOf("india", "strategies"), role)); }} />;
       if (menu === "chart") return <TradingScreen role={role} />;
       if (menu === "backtests") {
-        return <BacktestsScreen target={drafts.backtestTarget} onDeploy={() => open("deployments")} onOpenAiSettings={() => open("ai")}
+        return <BacktestsScreen target={backtestTarget} onDeploy={() => open("deployments")} onOpenAiSettings={() => open("ai")}
           onOpenStrategies={() => go(resolvePlace(placeOf("india", "strategies"), role))}
           onUseSweepValues={(draft) => { setDraft({ sweepDraft: draft }); go(resolvePlace(placeOf("india", "strategies"), role)); }} />;
       }
@@ -304,7 +307,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
     }
     if (menu === "markets") return <Mt5MarketsScreen userId={userId} />;
     if (menu === "chart") return <FxChartScreen role={role} initial={chartRoute} userId={userId} />;
-    if (menu === "backtests") return tab === "tlb" ? <Mt5BotsScreen userId={userId} report /> : <FxBacktestScreen userId={userId} target={drafts.backtestTarget} onOpenStrategies={() => go(resolvePlace(placeOf("forex", "strategies"), role))} />;
+    if (menu === "backtests") return tab === "tlb" ? <Mt5BotsScreen userId={userId} report /> : <FxBacktestScreen userId={userId} target={backtestTarget} onOpenStrategies={() => go(resolvePlace(placeOf("forex", "strategies"), role))} />;
     if (menu === "automation") return <Mt5BotsScreen userId={userId} draft={drafts.botDraft} onDraftUsed={() => setDraft({ botDraft: null })} />;
     if (menu === "activity") return <Mt5ActivityScreen userId={userId} tab={tab as ActivityTab} />;
     return <FxToolsScreen userId={userId} />;

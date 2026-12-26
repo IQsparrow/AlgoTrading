@@ -11,6 +11,7 @@ import { EmptyState } from "./ui/EmptyState";
 import { SelectField } from "./ui/SelectField";
 import { Tabs } from "./ui/Tabs";
 import { HelpTip } from "./ui/HelpTip";
+import { forSide } from "../lib/strategyMarket";
 
 interface Props {
   /** The strategy and version to open first, for example from "Backtest this version". */
@@ -40,7 +41,7 @@ export function BacktestsScreen({ target = null, onDeploy, onOpenAiSettings, onU
       .then((list) => {
         if (!active) return;
         setStrategies(list);
-        setStrategyId((current) => current || list[0]?.id || "");
+        setStrategyId((current) => current || forSide(list, "india")[0]?.id || "");
       })
       .catch((err: unknown) => active && setError(errorMessage(err)))
       .finally(() => active && setLoading(false));
@@ -77,7 +78,7 @@ export function BacktestsScreen({ target = null, onDeploy, onOpenAiSettings, onU
       {strategies.length > 0 && (
         <>
           {tab !== "compare" && <SelectField label="Strategy" value={strategyId} onValueChange={setStrategyId}
-            options={strategies.map((s) => ({ value: s.id, label: s.name }))} />}
+            options={(tab === "sweep" ? strategies : forSide(strategies, "india", strategyId)).map((s) => ({ value: s.id, label: s.name }))} />}
           <Tabs label="Backtest mode" value={tab} onChange={setTab} items={[{ id: "run", label: "Run" }, { id: "sweep", label: "Sweep" }, { id: "compare", label: "Compare" }]} />
           {tab === "compare" ? <CompareRuns />
             : tab === "run"

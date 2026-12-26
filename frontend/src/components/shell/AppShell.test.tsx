@@ -16,9 +16,10 @@ vi.mock("../../api/system", () => ({ getGlobalKillSwitch: vi.fn(), setGlobalKill
 vi.mock("../../api/mt5", async (original) => ({ ...(await original<typeof import("../../api/mt5")>()), listMt5Connections: vi.fn(), listMt5Approvals: vi.fn(), putMt5Risk: vi.fn(), approveMt5Order: vi.fn(), rejectMt5Order: vi.fn() }));
 vi.mock("../Watchlist", () => ({ Watchlist: () => <div>screen:Watchlist</div> }));
 vi.mock("../JournalScreen", () => ({ JournalScreen: () => <div>screen:JournalScreen</div> }));
-vi.mock("../BacktestsScreen", () => ({ BacktestsScreen: () => <div>screen:BacktestsScreen</div> }));
+vi.mock("../BacktestsScreen", () => ({ BacktestsScreen: ({ target }: { target: { strategyId: string } | null }) => <div>screen:BacktestsScreen<i>picked:{target?.strategyId ?? "none"}</i></div> }));
 vi.mock("../SignalsPage", () => ({ SignalsPage: () => <div>screen:SignalsPage</div> }));
-vi.mock("../StrategyStudio", () => ({ StrategyStudio: () => <div>screen:StrategyStudio</div> }));
+vi.mock("../StrategyStudio", () => ({ StrategyStudio: ({ onOpenBacktests }: { onOpenBacktests: (pick: { strategyId: string; versionId: string }) => void }) => (
+  <div>screen:StrategyStudio<button type="button" onClick={() => onOpenBacktests({ strategyId: "euro", versionId: "v1" })}>backtest it</button></div>)  }));
 vi.mock("../TradingScreen", () => ({ TradingScreen: () => <div>screen:TradingScreen</div> }));
 vi.mock("../OptionChain", () => ({ OptionChain: () => <div>screen:OptionChain</div> }));
 vi.mock("../HomeScreen", () => ({ HomeScreen: ({ market }: { market: string }) => <div>screen:Home {market}</div> }));
@@ -26,7 +27,7 @@ vi.mock("../orderflow/OrderFlowPanel", () => ({ OrderFlowPanel: () => <div>scree
 vi.mock("../india-orderflow/IndiaFlowPanel", () => ({ IndiaFlowPanel: () => <div>screen:IndiaFlow</div> }));
 vi.mock("../PaperPanel", () => ({ PaperPanel: () => <div>screen:PaperPanel</div> }));
 vi.mock("../DailySummary", () => ({ DailySummary: () => <div>screen:DailySummary</div> }));
-vi.mock("../fx/FxBacktestScreen", () => ({ FxBacktestScreen: () => <div>screen:FxBacktestScreen</div> }));
+vi.mock("../fx/FxBacktestScreen", () => ({ FxBacktestScreen: ({ target }: { target: { strategyId: string } | null }) => <div>screen:FxBacktestScreen<i>picked:{target?.strategyId ?? "none"}</i></div> }));
 vi.mock("../fx/FxChartScreen", () => ({ FxChartScreen: ({ initial }: { initial: { connection: string; symbol: string } | null }) => <div>screen:FxChartScreen {initial === null ? "none" : `${initial.connection}/${initial.symbol}`}</div> }));
 vi.mock("../fx/FxToolsScreen", () => ({ FxToolsScreen: () => <div>screen:FxToolsScreen</div> }));
 vi.mock("../mt5/Mt5ActivityScreen", () => ({ Mt5ActivityScreen: ({ tab }: { tab: string }) => <div>screen:Mt5Activity {tab}</div> }));
@@ -102,6 +103,19 @@ describe("Shell menu", () => {
     expect(screen.getByText("screen:FxToolsScreen")).toBeTruthy();
     fireEvent.click(pill("Strategies"));
     expect(screen.getByText("screen:StrategyStudio")).toBeTruthy();
+  });
+
+  it("opens a backtest on the strategy picked there, and never carries a Forex pick over to India", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "Forex" }));
+    fireEvent.click(pill("Strategies"));
+    fireEvent.click(screen.getByRole("button", { name: "backtest it" }));
+    expect(screen.getByText("screen:FxBacktestScreen")).toBeTruthy();
+    expect(screen.getByText(/^picked:/).textContent).toBe("picked:euro");
+    fireEvent.click(screen.getByRole("button", { name: "India" }));
+    fireEvent.click(pill("Backtests"));
+    expect(screen.getByText("screen:BacktestsScreen")).toBeTruthy();
+    expect(screen.getByText(/^picked:/).textContent).toBe("picked:none");
   });
 
   it("remembers the market per signed-in user, and not across users", async () => {
