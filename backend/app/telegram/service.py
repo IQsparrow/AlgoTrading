@@ -24,6 +24,8 @@ from app.core.time import as_utc, now_utc
 from app.db.models import (
     Account,
     ExternalSignal,
+    Mt5Connection,
+    Mt5Deployment,
     PaperDeployment,
     TelegramChat,
     TelegramConnection,
@@ -31,6 +33,7 @@ from app.db.models import (
     TelegramMessage,
     User,
 )
+from app.mt5 import signals as mt5_signals
 from app.signals import service as signal_service
 from app.signals.sources import ACTIONS, EXIT
 from app.telegram import parser, registry
@@ -486,6 +489,22 @@ def _target(db: Session, user: User, deployment_id: str) -> PaperDeployment:
     return dep
 
 
+def _target_mt5(db: Session, user: User, deployment_id: str) -> Mt5Deployment:
+    """The user's own outside-signal bot on an MT5 demo account, or a refusal (D155)."""
+    dep = db.get(Mt5Deployment, deployment_id)
+    row = None if dep is None else db.get(Mt5Connection, dep.connection_id)
+    if dep is None or row is None or row.user_id != user.id:
+        raise NotFoundError("bot not found", details={"mt5_deployment_id": deployment_id})
+    if not mt5_signals.is_external(dep):
+        raise ValidationError(
+            "this bot takes its entries from the strategy rules; "
+            "link a bot created with outside signals"
+        )
+    if (row.account_json or {}).get("trade_mode") != "demo":
+        raise ValidationError("Telegram signals reach MT5 demo accounts only")
+    return dep
+
+
 def _label(label: str) -> str:
     clean = clean_text(label, MAX_LABEL + 1)
     if len(clean) > MAX_LABEL:
@@ -521,6 +540,8 @@ def link_public(db: Session, link: TelegramLink) -> dict[str, Any]:
         "chat_id": link.chat_id,
         "chat_title": "" if chat is None else chat.title,
         "deployment_id": link.deployment_id,
+        "mt5_deployment_id": link.mt5_deployment_id,
+        "target": "paper" if link.mt5_deployment_id is None else "mt5",
         "label": link.label,
         "enabled": link.enabled,
         "rules": ParseRules.model_validate(link.rules).model_dump(),
@@ -535,20 +556,30 @@ def create_link(
     user: User,
     *,
     chat_id: int,
-    deployment_id: str,
+    deployment_id: str | None = None,
+    mt5_deployment_id: str | None = None,
     rules: ParseRules,
     label: str = "",
     enabled: bool = False,
 ) -> TelegramLink:
+    """Link a chat to exactly one target: a paper deployment or an MT5 demo bot."""
     connection = get_connection(db, user)
     if connection is None:
         raise ValidationError("save a Telegram connection before linking a chat")
-    dep = _target(db, user, deployment_id)
+    if (deployment_id is None) == (mt5_deployment_id is None):
+        raise ValidationError("give either deployment_id or mt5_deployment_id, not both")
+    paper_id: str | None = None
+    mt5_id: str | None = None
+    if deployment_id is not None:
+        paper_id = _target(db, user, deployment_id).id
+        same = TelegramLink.deployment_id == paper_id
+    else:
+        assert mt5_deployment_id is not None
+        mt5_id = _target_mt5(db, user, mt5_deployment_id).id
+        same = TelegramLink.mt5_deployment_id == mt5_id
     clash = db.scalar(
         select(TelegramLink).where(
-            TelegramLink.user_id == user.id,
-            TelegramLink.chat_id == chat_id,
-            TelegramLink.deployment_id == dep.id,
+            TelegramLink.user_id == user.id, TelegramLink.chat_id == chat_id, same
         )
     )
     if clash is not None:
@@ -559,7 +590,8 @@ def create_link(
     link = TelegramLink(
         user_id=user.id,
         connection_id=connection.id,
-        deployment_id=dep.id,
+        deployment_id=paper_id,
+        mt5_deployment_id=mt5_id,
         chat_id=chat_id,
         label=_label(label),
         enabled=enabled,
@@ -588,7 +620,12 @@ def update_link(
         link.rules = rules.model_dump()
     if enabled is not None:
         if enabled:
-            _target(db, user, link.deployment_id)  # still the user's outside-signal deployment
+            # Still the user's outside-signal deployment or bot.
+            if link.mt5_deployment_id is not None:
+                _target_mt5(db, user, link.mt5_deployment_id)
+            else:
+                assert link.deployment_id is not None
+                _target(db, user, link.deployment_id)
             connection = db.get(TelegramConnection, link.connection_id)
             if connection is not None:
                 _remember_peer(db, connection, link.chat_id)
@@ -670,6 +707,8 @@ def _submit(
 ) -> tuple[str, str, str | None]:
     """Hand one action to the outside-signals path. Returns (outcome, detail, signal id)."""
     key = f"tg:{message.chat_id}:{message.message_id}"
+    if link.mt5_deployment_id is not None:
+        return _submit_mt5(db, user, link, message, action, key)
     dep = db.get(PaperDeployment, link.deployment_id)
     account = None if dep is None else db.get(Account, dep.account_id)
     if dep is None or account is None or account.user_id != user.id or account.mode != PAPER:
@@ -703,6 +742,40 @@ def _submit(
     except ValidationError as exc:
         return REFUSED, exc.message, None
     return SIGNAL, "", signal.id
+
+
+def _submit_mt5(
+    db: Session,
+    user: User,
+    link: TelegramLink,
+    message: IncomingMessage,
+    action: str,
+    key: str,
+) -> tuple[str, str, str | None]:
+    """Hand one action to an MT5 bot's signal queue (D155). The message supplies the action and
+    nothing else: the symbol, the lots, the stop and the limits are the bot's own."""
+    dep = db.get(Mt5Deployment, link.mt5_deployment_id)
+    row = None if dep is None else db.get(Mt5Connection, dep.connection_id)
+    if dep is None or row is None or row.user_id != user.id:
+        link.enabled = False
+        link.status_note = "Switched off: its bot is gone or is no longer yours."
+        return DEPLOYMENT_MISSING, "the linked bot is not available", None
+    handed = mt5_signals.submit(
+        db,
+        dep,
+        action=action,
+        source="telegram",
+        dedupe_key=key,
+        note=f"Telegram chat {message.chat_id} message {message.message_id}",
+        now=now_utc(),  # the server clock; never a time from the message
+    )
+    outcome = {
+        mt5_signals.QUEUED: SIGNAL,
+        mt5_signals.DUPLICATE: DUPLICATE,
+        mt5_signals.NOT_RUNNING: DEPLOYMENT_PAUSED,
+        mt5_signals.RATE_LIMITED: RATE_LIMITED,
+    }.get(handed.outcome, REFUSED)
+    return outcome, handed.detail, handed.signal_id
 
 
 def _handle(

@@ -7,7 +7,7 @@ import {
   type Mt5Connection, type Mt5Deployment, type Mt5DeploymentPreview, type Mt5Timeframe,
 } from "../../api/mt5";
 import { TF_SECONDS } from "../../lib/mt5Chart";
-import { bodyFromForm, EMPTY_FORM, MODE_TEXT, type FormState } from "../../lib/mt5Bots";
+import { bodyFromForm, EMPTY_FORM, MODE_TEXT, SOURCE_HINT, SOURCE_TEXT, type FormState } from "../../lib/mt5Bots";
 import { Button } from "../ui/Button";
 import { FormField } from "../ui/FormField";
 import { HelpTip } from "../ui/HelpTip";
@@ -102,6 +102,9 @@ export function Mt5BotForm({ connection, initial, initialStrategyId = "", onCrea
       <SelectField label="Symbol" value={form.symbol} onValueChange={(v) => set("symbol", v)} options={symbolOptions}
         hint={watch.length === 0 ? "The watch list is empty. Add symbols on the Markets screen." : "Only symbols on the watch list, so that their price arrives."} />
       <SelectField label="Timeframe" value={form.timeframe} onValueChange={(v) => set("timeframe", v as Mt5Timeframe)} options={TIMEFRAMES.map((t) => ({ value: t }))} />
+      <SelectField label="Entries come from" value={form.signalSource} onValueChange={(v) => set("signalSource", v as FormState["signalSource"])}
+        options={(["rules", "external"] as const).map((s) => ({ value: s, label: SOURCE_TEXT[s] }))}
+        hint={form.signalSource === "external" ? SOURCE_HINT : undefined} />
     </div>
   );
   const sizing = (
@@ -131,6 +134,7 @@ export function Mt5BotForm({ connection, initial, initialStrategyId = "", onCrea
       <StepSummary items={[
         { label: "Strategy", value: version ? `${strategyName}, version ${version.version_int}` : "", missing: form.versionId === "" },
         { label: "Symbol and timeframe", value: `${form.symbol} · ${form.timeframe}`, missing: form.symbol === "" },
+        { label: "Entries come from", value: SOURCE_TEXT[form.signalSource] },
         { label: "Size", value: sizeText, missing: form.sizingValue.trim() === "" },
         { label: "Mode", value: MODE_TEXT[form.mode] },
         { label: "When stopped", value: form.onStop === "close" ? "Close its positions" : "Keep its positions open" },

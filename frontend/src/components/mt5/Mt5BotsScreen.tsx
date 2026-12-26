@@ -82,7 +82,7 @@ export function Mt5BotsScreen({ userId, draft = null, onDraftUsed, report = fals
     { key: "bot", label: "Bot", render: (b) => <strong>{b.label || b.strategy_name || "Strategy"}</strong> },
     { key: "strategy", optional: true, label: "Strategy", render: (b) => `${b.strategy_name ?? "?"} v${b.strategy_version ?? "?"}` },
     { key: "symbol", label: "Symbol", render: (b) => <>{b.symbol} <span className="ui-field-hint">· {b.timeframe}</span></> },
-    { key: "mode", label: "Mode", render: (b) => (b.mode === "auto" ? "Auto" : "Approval") },
+    { key: "mode", label: "Mode", render: (b) => `${b.mode === "auto" ? "Auto" : "Approval"}${b.signal_source === "external" ? " · Signals" : ""}` },
     {
       key: "status", label: "Status", render: (b) => (
         <span title={b.status_note}>

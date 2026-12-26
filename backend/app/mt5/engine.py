@@ -37,7 +37,7 @@ from app.db.models import (
     User,
 )
 from app.fx.backtest import in_market_sessions
-from app.mt5 import account_data, bars, bots, clean, history, tlb_bot
+from app.mt5 import account_data, bars, bots, clean, history, signals, tlb_bot
 from app.mt5 import orders as order_flow
 from app.strategies import engine as rules
 from app.strategies.dsl import StrategyDSL
@@ -59,6 +59,7 @@ class Outcome:
     reason: str
     order_id: str | None = None
     approval_id: str | None = None
+    acted: str | None = None  # the outside-signal action this outcome answered, if any
 
 
 def _dsl(db: Session, dep: Mt5Deployment) -> StrategyDSL:
@@ -202,6 +203,35 @@ def _decide(
     gap_after: datetime | None,
     now: datetime,
 ) -> tuple[Outcome, dict[str, Any]]:
+    """One bar's decision. For an outside-signal bot (D155) the requests that arrived in this bar
+    are read first and each is settled with what the bar decided, so none is left to act later."""
+    asked = signals.take(db, dep, at, now) if signals.is_external(dep) else None
+    decision_id = db.info.get("mt5_decision")
+    try:
+        result, values = _decide_bar(db, row, dep, sym, at, gap_after, now, asked)
+    except Exception:
+        if asked:  # a bar that failed answers its requests with "not taken", never later
+            signals.settle(
+                asked, acted=None, detail="the bar failed", decision_id=decision_id, now=now
+            )
+        raise
+    if asked:
+        signals.settle(
+            asked, acted=result.acted, detail=result.reason, decision_id=decision_id, now=now
+        )
+    return result, values
+
+
+def _decide_bar(
+    db: Session,
+    row: Mt5Connection,
+    dep: Mt5Deployment,
+    sym: Mt5Symbol,
+    at: datetime,
+    gap_after: datetime | None,
+    now: datetime,
+    asked: signals.Asked | None,
+) -> tuple[Outcome, dict[str, Any]]:
     seconds = history.TIMEFRAMES[dep.timeframe][1]
     step = timedelta(seconds=seconds)
     if gap_after is not None and dep.gap_from is None:
@@ -239,7 +269,15 @@ def _decide(
         "long_exit": rules.exit_met(dsl, values, i),
         "short_exit": rules.short_exit_met(dsl, values, i),
     }
+    if asked is not None:
+        # An outside-signal bot never enters on the strategy's own entry rules: a request asks,
+        # or nothing does. Its exit rules, exit time, stop and target stay the strategy's.
+        flags["long_entry"] = asked.wants(signals.ENTER_LONG)
+        flags["short_entry"] = asked.wants(signals.ENTER_SHORT)
+    exit_asked = asked is not None and asked.wants(signals.EXIT)
     shown = {**_shown(values, i), "rules": flags}
+    if asked:
+        shown["signals"] = sorted({s.action for s in asked.signals})
     atr_id = atr_indicator_id(dsl)
     atr = None if atr_id is None else values[atr_id]["value"][i]
     next_open = at + step
@@ -249,18 +287,24 @@ def _decide(
     exits = [
         p
         for p in mine.positions
-        if time_exit or flags["long_exit" if p["side"] == "buy" else "short_exit"]
+        if time_exit or exit_asked or flags["long_exit" if p["side"] == "buy" else "short_exit"]
     ]
     if exits:
-        why = "time exit" if time_exit else "exit rules satisfied"
-        return _exit(db, row, dep, exits, why, now), shown
+        why = "time exit" if time_exit else "exit signal" if exit_asked else "exit rules satisfied"
+        result = _exit(db, row, dep, exits, why, now)
+        result.acted = signals.EXIT if exit_asked else None
+        return result, shown
 
     if not flags["long_entry"] and not flags["short_entry"]:
+        if exit_asked:
+            return Outcome("none", "exit signal, but the bot holds no position"), shown
         return Outcome("none", "no entry or exit signal"), shown
     if flags["long_entry"] and flags["short_entry"]:
         return Outcome("none", "long and short entry both hold; no entry is taken"), shown
     side = "buy" if flags["long_entry"] else "sell"
     blocked = _entry_block(db, row, dep, dsl, mine, at, time_exit, now)
+    if blocked is None and asked is not None and not signals.enabled():
+        blocked = signals.SWITCH_OFF
     if blocked is not None:
         return Outcome("blocked", f"{side} signal, not taken: {blocked}"), shown
     if not in_market_sessions(dsl, at):
@@ -268,14 +312,16 @@ def _decide(
             "blocked", f"{side} signal, not taken: outside the strategy's sessions"
         ), shown
     kind = "enter_long" if side == "buy" else "enter_short"
+    acted = None if asked is None else signals.ENTER_LONG if side == "buy" else signals.ENTER_SHORT
     plan = {"side": side, "atr": None if atr is None else clean.show(atr), "bar": at.isoformat()}
     if dep.mode == "approval":
         approval = _ask(db, row, dep, "enter", plan, now)
+        what = "entry rules satisfied" if asked is None else "entry signal"
         return Outcome(
-            kind, "entry rules satisfied; waiting for approval", approval_id=approval.id
+            kind, f"{what}; waiting for approval", approval_id=approval.id, acted=acted
         ), shown
     order, text = _place_entry(db, row, dep, dsl, sym, side, atr, now)
-    return Outcome(kind, text, order_id=None if order is None else order.id), shown
+    return Outcome(kind, text, order_id=None if order is None else order.id, acted=acted), shown
 
 
 MODEL_ENTER = {"buy": "enter_long", "sell": "enter_short"}

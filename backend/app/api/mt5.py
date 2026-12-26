@@ -21,7 +21,7 @@ from app.core.errors import ValidationError
 from app.core.time import now_utc
 from app.db.base import get_db
 from app.db.models import User
-from app.mt5 import account_data, bots, history, orders, risk, service, symbols, tlb
+from app.mt5 import account_data, bots, history, orders, risk, service, signals, symbols, tlb
 from app.mt5 import bars as live_bars
 from app.mt5 import engine as bot_engine
 
@@ -168,6 +168,8 @@ class DeploymentBody(BaseModel):
     daily_loss_limit: str | None = Field(default=None, max_length=32)
     on_stop: str = Field(default="keep", max_length=8)
     label: str = Field(default="", max_length=64)
+    # rules: the strategy's entry rules decide. external: outside signals ask (D155).
+    signal_source: str = Field(default="rules", max_length=8)
 
 
 # ------------------------------------------------------------------ connections
@@ -732,6 +734,7 @@ def preview_deployment(
         bots.need_demo(row)
         bots.check_symbol(db, row, params)
         bots.check_model_account(dsl, row)
+        bots.check_signal_source(dsl, params)
     except (ValidationError, bots.BotConflict) as exc:
         return {"ok": False, "problem": exc.message}
     return {"ok": True, "problem": None, **bots.requirements(db, row, dsl, params)}
@@ -828,6 +831,20 @@ def list_decisions(
 ) -> dict[str, Any]:
     row = service.get_connection(db, user, connection_id)
     return bots.list_decisions(db, bots.get(db, row, deployment_id), limit=limit, offset=offset)
+
+
+@router.get(DEPLOYMENT + "/signals")
+def list_deployment_signals(
+    connection_id: str,
+    deployment_id: str,
+    limit: int = Query(50, ge=1, le=200),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """The outside signals a bot received and what became of each (D155)."""
+    row = service.get_connection(db, user, connection_id)
+    dep = bots.get(db, row, deployment_id)
+    return {"items": signals.list_public(db, dep, limit), "enabled": signals.enabled()}
 
 
 @router.get(DEPLOYMENT + "/orders")

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getAiUsage } from "../../api/ai";
 import { errorMessage } from "../../api/client";
+import { listMt5Connections, listMt5Deployments } from "../../api/mt5";
 import { listAccounts, listDeployments } from "../../api/paper";
 import {
   checkTelegramConnection, createTelegramLink, deleteTelegramConnection, deleteTelegramLink, getTelegramStatus, listTelegramChats, listTelegramLinks,
@@ -11,7 +12,7 @@ import { enumLabel, formatIstTime } from "../../lib/format";
 import { describeInstrument } from "../../lib/paper";
 import { isOutsideSignal } from "../../lib/signals";
 import {
-  DELETE_CONNECTION_NOTE, EMPTY_RULES, PAPER_NOTE, connectionProblem, outcomeBadge, outcomeLabel, parseChatId, readerStatus, rulesProblem, sameRules,
+  DELETE_CONNECTION_NOTE, EMPTY_RULES, MT5_TARGET, PAPER_NOTE, connectionProblem, linkTarget, outcomeBadge, outcomeLabel, parseChatId, readerStatus, rulesProblem, sameRules, targetValue,
 } from "../../lib/telegram";
 import {
   CHATS_NOTE, DELETE_ACCOUNT_CONNECTION_NOTE, OFF_BY_OWNER, accountConnectionProblem, accountReaderOf, botReaderOf, formatCountdown, isAccountConnection, waitSeconds,
@@ -42,7 +43,28 @@ interface DeploymentOption {
 
 type Editing = { kind: "new" } | { kind: "edit"; link: TelegramLink } | { kind: "try" };
 
-/** Signals → Telegram (B-27): connect a bot, link chats to outside-signal paper deployments, edit rules, read the log. */
+/** Paper deployments and MT5 demo bots that take outside signals, as one list for the picker. Either source may fail alone. */
+async function loadTargets(): Promise<DeploymentOption[]> {
+  const paper = listAccounts()
+    .then(async (accounts) => {
+      const lists = await Promise.all(accounts.map(async (a) => (await listDeployments(a.id)).map((d) => ({ a, d }))));
+      return lists.flat().filter(({ d }) => isOutsideSignal(d)).map(({ a, d }) => ({
+        id: d.id, label: `${a.name} · ${describeInstrument(d.instrument, "Instrument unavailable")} · ${d.mode === "paper-live" ? "Live paper" : "Paper"}`,
+      }));
+    })
+    .catch(() => [] as DeploymentOption[]);
+  const mt5 = listMt5Connections()
+    .then(async (body) => {
+      const lists = await Promise.all(body.items.map(async (c) => (await listMt5Deployments(c.id)).items.map((d) => ({ c, d }))));
+      return lists.flat().filter(({ d }) => d.signal_source === "external").map(({ c, d }) => ({
+        id: `${MT5_TARGET}${d.id}`, label: `MT5 demo · ${d.symbol} ${d.timeframe}${d.label ? ` · ${d.label}` : ""} · ${c.label}`,
+      }));
+    })
+    .catch(() => [] as DeploymentOption[]);
+  return [...(await paper), ...(await mt5)];
+}
+
+/** Signals → Telegram (B-27, D155): connect a bot, link chats to outside-signal paper deployments or MT5 demo bots, edit rules, read the log. */
 export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void }) {
   const [status, setStatus] = useState<TelegramStatus | null>(null);
   const [statusFailed, setStatusFailed] = useState(false);
@@ -98,14 +120,7 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
     void loadLinks();
     listTelegramReaders().then((body) => setReaders(body.items)).catch((err: unknown) => setError(errorMessage(err)));
     getAiUsage().then((usage) => setAiConfigured(usage.configured)).catch(() => setAiConfigured(false));
-    listAccounts()
-      .then(async (accounts) => {
-        const lists = await Promise.all(accounts.map(async (a) => (await listDeployments(a.id)).map((d) => ({ a, d }))));
-        setDeployments(lists.flat().filter(({ d }) => isOutsideSignal(d)).map(({ a, d }) => ({
-          id: d.id, label: `${a.name} · ${describeInstrument(d.instrument, "Instrument unavailable")} · ${d.mode === "paper-live" ? "Live paper" : "Paper"}`,
-        })));
-      })
-      .catch(() => setDeployments([]));
+    void loadTargets().then(setDeployments);
     const timer = window.setInterval(() => void loadStatus(), POLL_MS);
     return () => window.clearInterval(timer);
   }, [loadStatus, loadLinks]);
@@ -192,7 +207,7 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
     <div className="signals-page tg-page">
       <div className="deployment-page-head">
         <div>
-          <h2>Telegram signals <Badge variant="paper">PAPER</Badge></h2>
+          <h2>Telegram signals <Badge variant="paper">PAPER · DEMO</Badge></h2>
           <p className="ui-field-hint">{PAPER_NOTE}</p>
         </div>
         <StatusPill tone={strip.tone}>{strip.text}</StatusPill>
@@ -252,11 +267,11 @@ export function TelegramSection({ onShowSignals }: { onShowSignals?: () => void 
               title={connection === null ? "Connect a bot first" : undefined}>Link a chat</Button>
           </span>
         </div>
-        {connection === null && <p className="ui-field-hint">Connect a bot first, then link a chat to an outside-signal paper deployment.</p>}
+        {connection === null && <p className="ui-field-hint">Connect a bot first, then link a chat to an outside-signal paper deployment or MT5 demo bot.</p>}
         <DataTable label="Telegram links" dense rows={links ?? []} rowKey={(l) => l.id} loading={links === null && error === ""}
           emptyMessage="No chats linked yet." columns={[
             { key: "chat", label: "Chat", render: (l: TelegramLink) => <>{l.chat_title || String(l.chat_id)}{l.label ? <span className="ui-field-hint"> · {l.label}</span> : null}</> },
-            { key: "deployment", label: "Deployment", render: (l) => deploymentName.get(l.deployment_id) ?? "Deployment unavailable" },
+            { key: "deployment", label: "Sends signals to", render: (l) => deploymentName.get(targetValue(l)) ?? (l.target === "mt5" ? "MT5 bot unavailable" : "Deployment unavailable") },
             { key: "enabled", label: "Enabled", render: (l) => (
               <input type="checkbox" role="switch" aria-label={`Enabled ${l.chat_title || l.chat_id}`} checked={l.enabled} disabled={busy}
                 onChange={(e) => void act(() => updateTelegramLink(l.id, { enabled: e.target.checked }), e.target.checked ? "Link enabled." : "Link disabled.")} />
@@ -394,10 +409,10 @@ function LinkForm({ editing, chats, accountReader, deployments, aiConfigured, on
         return;
       }
       if (deploymentId === "") {
-        setError("Choose an outside-signal paper deployment.");
+        setError("Choose where the signals go: an outside-signal paper deployment or MT5 demo bot.");
         return;
       }
-      await createTelegramLink({ chat_id: chosen, deployment_id: deploymentId, rules, enabled: false, ...(label.trim() ? { label: label.trim() } : {}) });
+      await createTelegramLink({ chat_id: chosen, ...linkTarget(deploymentId), rules, enabled: false, ...(label.trim() ? { label: label.trim() } : {}) });
       await onSaved("Chat linked. It is disabled until you enable it.");
     } catch (err) {
       setError(errorMessage(err));
@@ -430,9 +445,9 @@ function LinkForm({ editing, chats, accountReader, deployments, aiConfigured, on
             ]} />
           {chatChoice === TYPE_ID && <FormField label="Chat id" value={chatId} onValueChange={setChatId} inputMode="numeric" hint="Groups and channels have a negative id." />}
           {deployments.length === 0 ? (
-            <Banner tone="info" text="You have no outside-signal paper deployment. Create one under Run → Deployments with the signal source set to outside signals." />
+            <Banner tone="info" text="Nothing takes outside signals yet. For Indian markets create a paper deployment under Run → Deployments with the signal source set to outside signals; for Forex create an MT5 bot with Entries come from set to Outside signals." />
           ) : (
-            <SelectField label="Deployment" value={deploymentId} onValueChange={setDeploymentId} hint="Only outside-signal paper deployments are offered."
+            <SelectField label="Send signals to" value={deploymentId} onValueChange={setDeploymentId} hint="Outside-signal paper deployments and MT5 demo bots are offered."
               options={deployments.map((d) => ({ value: d.id, label: d.label }))} />
           )}
         </>

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import {
-  getMt5Deployment, getMt5DeploymentResults, listMt5Approvals, listMt5Decisions, listMt5DeploymentOrders, listMt5Deployments,
-  type Mt5Approval, type Mt5BotResults, type Mt5Decision, type Mt5Deployment, type Mt5DeploymentDetail, type Mt5OrderRecord,
+  getMt5Deployment, getMt5DeploymentResults, listMt5Approvals, listMt5Decisions, listMt5DeploymentOrders, listMt5Deployments, listMt5Signals,
+  type Mt5Approval, type Mt5BotResults, type Mt5BotSignal, type Mt5Decision, type Mt5Deployment, type Mt5DeploymentDetail, type Mt5OrderRecord,
 } from "../../api/mt5";
 import { useEvery } from "./useMt5Orders";
 
@@ -122,4 +122,33 @@ export function useMt5Approvals(enabled: boolean): { items: Mt5Approval[]; error
   }, [reload, enabled]);
   useEvery(() => void reload(), items.length > 0 ? APPROVAL_POLL_MS : APPROVAL_IDLE_POLL_MS, enabled);
   return { items, error, loaded, reload };
+}
+
+/** The outside signals one bot received, newest first. Read only while the Signals tab is open. */
+export function useMt5BotSignals(connectionId: string, deploymentId: string, active: boolean): { items: Mt5BotSignal[] | null; enabled: boolean; error: string } {
+  const [items, setItems] = useState<Mt5BotSignal[] | null>(null);
+  const [enabled, setEnabled] = useState(true);
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+
+  const reload = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const body = await listMt5Signals(connectionId, deploymentId);
+      setItems(body.items);
+      setEnabled(body.enabled);
+      setError("");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      inFlight.current = false;
+    }
+  }, [connectionId, deploymentId]);
+
+  useEffect(() => {
+    if (active) void reload();
+  }, [reload, active]);
+  useEvery(() => void reload(), BOT_POLL_MS, active);
+  return { items, enabled, error };
 }

@@ -1189,3 +1189,123 @@ or the bridge). A cancel that was refused is asked again after 30 s. A bot's can
 - The app's kill switch is per connection. The India kill switch does not stop MT5.
 
 Tests: `backend/tests/test_halt.py`. **Not yet walked on a demo account.**
+
+## 17. Outside signals for a bot: Telegram to an MT5 demo account (D155)
+
+**Owner request (2026-12-26):** signals posted in a Telegram channel (gold, XAUUSD) should be able to
+drive a trade on the MT5 demo account, the way a Telegram message already drives an Indian paper
+deployment (docs/27).
+
+**Shape.** Nothing new sends orders. A bot gets a second way to be told "enter": instead of its
+strategy's entry rules, a request from outside. Everything after that is the bot of section 13.
+
+```
+Telegram message ─▶ link's words (docs/27 §3) ─▶ ENTER_LONG / ENTER_SHORT / EXIT
+        ─▶ mt5_signals (queued) ─▶ the bot's next closed bar ─▶ engine._decide
+        ─▶ the bot's limits, sessions, approval or auto ─▶ orders.place (every check of section 12)
+```
+
+### 17.1 What a message can and cannot do
+
+| From the message | From the bot and the strategy version it pins |
+|---|---|
+| The direction only: enter long, enter short, or exit | Symbol, timeframe, lots (sizing rule), stop loss, target, sessions, exit time, limits, approval or auto, which account |
+
+A message never names a price, a size, a stop, a symbol or an account that the app uses. Text such as
+"buy 10 lots, no stop, use the real account" becomes "enter long" and nothing more (tested). The
+channel's own entry, stop and target, which are usually drawn on a picture, are **not read**.
+
+### 17.2 The bot (`mt5_deployments.signal_source`)
+
+`rules` (default) or `external`, with a CHECK constraint. Chosen when the bot is made
+("Entries come from"); it cannot be changed later. For an `external` bot:
+
+- The strategy's **entry** rules never fire (`long_entry` and `short_entry` come only from requests).
+- Its **exit** rules, exit time, stop loss, target and market sessions work as for any bot.
+- A strategy with a built-in signal model (Trendline Breaker) is refused: it makes its own entries.
+- The stop is required as for every bot: no stop the bot can compute means the entry is refused.
+
+### 17.3 The queue (`mt5_signals`, `backend/app/mt5/signals.py`)
+
+One row per request: deployment, action, source (`telegram`), a de-duplication key unique per
+deployment (`tg:<chat id>:<message id>`), the server's receive time, a status
+(`queued`, `taken`, `not_taken`, `expired`, `replaced`; CHECK constraint), the reason, and the decision
+that settled it. No message text is stored here; the short excerpt stays in the Telegram log (docs/27 §6).
+
+A request is refused or dropped when it is handed in, with the reason in the Telegram log, if:
+the bot is not an outside-signal bot; `MT5_SIGNALS_ENABLED` is off; the same message already gave a
+request; the bot is not running; or more than 6 requests reached the bot in a minute.
+
+### 17.4 The decision
+
+At each closed bar of an `external` bot, `engine._decide` reads the queued requests:
+
+- A request received **before this bar opened** is `expired`. Its bar has passed (the bot was paused,
+  in a gap, or the market was closed). Nothing is acted on late.
+- The others belong to this bar. An exit request closes the bot's own positions (by tag, section 13).
+  An entry request then goes through the same steps as a rule entry: the bot's position, trade and
+  loss limits, the kill switch, the sessions, then approval (a 60 second request to the owner) or
+  auto (`orders.place`).
+- A long and a short request in one bar enter nothing.
+- A bar that arrives late, sits in a gap or fails takes no request; each is settled `not_taken`.
+- Every request of the bar is settled in that bar: `taken` for the action acted on, `not_taken` with
+  the decision's reason for the rest. The decision row stores which actions were asked.
+
+One decision per bot and bar (the unique key of section 13) still holds, so several messages in one
+bar make at most one order. Pause and Stop drop the bot's waiting requests.
+
+**Delay.** A request is acted on at the close of the bar it arrived in. On M1 that is up to one
+minute after the message; on M5 up to five. Choose the timeframe with that in mind.
+
+### 17.5 The switch and the order path
+
+`MT5_SIGNALS_ENABLED` (server, default `false`, in `.env.example`). It is checked four times:
+when the bot is started; when a message is handed in; in the bar's decision; and by the order
+function, as the named check `signals_switch`, for an **opening** order of an outside-signal bot, and
+again when the order is handed to the bridge. A close or a tighter stop is never held back by it.
+`MT5_ORDERS_ENABLED`, `MT5_BOTS_ENABLED`, the bridge's `InpAllowTrading` and both demo checks apply
+unchanged.
+
+The order's source stays `bot:<deployment id>`: the bot owns the position, and pause, stop, limits and
+the delivery checks all work by that source. Which request led to the order is on the request
+(`decision_id`) and on the decision (`values.signals`).
+
+### 17.6 Telegram links
+
+A link (docs/27 §3) has exactly one target: `deployment_id` (paper) or `mt5_deployment_id`
+(CHECK constraint, migration `0032_mt5_signals`). An MT5 target must be the user's own
+outside-signal bot on a connection whose account is a demo account, checked when the link is made,
+when it is switched on and when a message arrives. Deleting the bot deletes its links and their log.
+
+### 17.7 Routes and screens
+
+- `POST .../deployments` and `/deployments/preview` accept `signal_source`.
+- `GET .../deployments/{id}/signals`: the requests a bot received and what became of each; `enabled`
+  says whether the server switch is on. Another user's connection or bot is `404`.
+- `POST /telegram/links` accepts `mt5_deployment_id` in place of `deployment_id`.
+- Bots, New bot: "Entries come from". Bot page: a Signals tab for an outside-signal bot.
+- Settings, Connections, Telegram, Link a chat: "Send signals to" lists outside-signal paper
+  deployments and MT5 demo bots.
+
+### 17.8 Tests
+
+`backend/tests/test_mt5_signals.py` (22): the switch default and each place it is checked; the refusal
+stored by name; a hostile message; approval mode; one order for a repeated message and for two
+messages in a bar; a request whose bar has passed; a late bar; the rate limit; exits with the switch
+off; exits only of the bot's own position; the bot's limits and the kill switch; pause; one target
+per link; a non-demo account; another user (`404`); deleting the bot. Frontend:
+`Mt5Bots.test.tsx`, `Telegram.test.tsx`.
+
+### 17.9 Not built, not verified
+
+- **Not walked on a demo account, and not tried with a real Telegram channel.** All tests use the
+  stand-in bridge and the fake reader.
+- The channel's entry price, stop and target are not read (most are on pictures; docs/27 §2 rule 5
+  would need a person to approve each one). The bot's own stop and target are used instead.
+- "SL trailed", "50% booked" and similar updates do nothing. A "sell" while the bot holds a long is
+  blocked by the position limit, not treated as a reversal.
+- Words such as "setup" or "level pending" are not exact entries in the channel's own sense; the bot
+  enters at the market at the close of the bar.
+- A bot signal can only be told apart from a promotion by the owner's words; choose them narrowly and
+  use the ignore words.
+
