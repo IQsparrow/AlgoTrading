@@ -295,6 +295,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
       if (menu === "chart") return <TradingScreen role={role} />;
       if (menu === "backtests") {
         return <BacktestsScreen target={drafts.backtestTarget} onDeploy={() => open("deployments")} onOpenAiSettings={() => open("ai")}
+          onOpenStrategies={() => go(resolvePlace(placeOf("india", "strategies"), role))}
           onUseSweepValues={(draft) => { setDraft({ sweepDraft: draft }); go(resolvePlace(placeOf("india", "strategies"), role)); }} />;
       }
       if (menu === "automation") return tab === "signals" ? <SignalsPage onOpen={open} /> : <PaperPanel role={role} feed={status} rates={rates} onOpenRisk={() => go(placeOf(market, "settings", "risk"))} />;
@@ -303,7 +304,7 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
     }
     if (menu === "markets") return <Mt5MarketsScreen userId={userId} />;
     if (menu === "chart") return <FxChartScreen role={role} initial={chartRoute} userId={userId} />;
-    if (menu === "backtests") return tab === "tlb" ? <Mt5BotsScreen userId={userId} report /> : <FxBacktestScreen userId={userId} />;
+    if (menu === "backtests") return tab === "tlb" ? <Mt5BotsScreen userId={userId} report /> : <FxBacktestScreen userId={userId} onOpenStrategies={() => go(resolvePlace(placeOf("forex", "strategies"), role))} />;
     if (menu === "automation") return <Mt5BotsScreen userId={userId} draft={drafts.botDraft} onDraftUsed={() => setDraft({ botDraft: null })} />;
     if (menu === "activity") return <Mt5ActivityScreen userId={userId} tab={tab as ActivityTab} />;
     return <FxToolsScreen userId={userId} />;

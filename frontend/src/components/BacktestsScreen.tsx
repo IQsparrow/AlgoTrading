@@ -19,10 +19,11 @@ interface Props {
   onOpenAiSettings?: () => void;
   /** Opens Strategies with sweep values filled in, unsaved. */
   onUseSweepValues?: (draft: { strategyId: string; dsl: StrategyDsl; label: string }) => void;
+  onOpenStrategies?: () => void;
 }
 
 /** Backtests as a screen of its own: choose a strategy, then run and read results. */
-export function BacktestsScreen({ target = null, onDeploy, onOpenAiSettings, onUseSweepValues }: Props) {
+export function BacktestsScreen({ target = null, onDeploy, onOpenAiSettings, onUseSweepValues, onOpenStrategies }: Props) {
   const [tab, setTab] = useState("run");
   const [strategies, setStrategies] = useState<StrategySummary[]>([]);
   const [strategyId, setStrategyId] = useState(target?.strategyId ?? "");
@@ -71,7 +72,8 @@ export function BacktestsScreen({ target = null, onDeploy, onOpenAiSettings, onU
       </div>
       {error && <Banner tone="danger" text={error} action={{ label: "Retry", onClick: () => setRetry((n) => n + 1) }} />}
       {loading && <p className="ui-field-hint" role="status">Loading strategies...</p>}
-      {!loading && strategies.length === 0 && !error && <EmptyState message="No strategies yet. Create one and save a version in Strategies." />}
+      {!loading && strategies.length === 0 && !error && <EmptyState message="No strategies yet. A backtest runs a saved strategy version, so build one first."
+        action={onOpenStrategies ? { label: "Build a strategy", onClick: onOpenStrategies } : undefined} />}
       {strategies.length > 0 && (
         <>
           {tab !== "compare" && <SelectField label="Strategy" value={strategyId} onValueChange={setStrategyId}

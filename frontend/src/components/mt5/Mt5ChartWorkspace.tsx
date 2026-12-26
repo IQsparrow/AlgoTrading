@@ -81,6 +81,12 @@ export function Mt5ChartWorkspace({ route, onBack, embedded = false }: { route: 
     if (userId !== null && layout !== null && loadedFor.current === connectionId) saveLayout(window.localStorage, layoutKey(userId, connectionId), layout);
   }, [userId, connectionId, layout]);
 
+  // A first visit has no symbol chosen: open the first watched one, so the chart is not blank.
+  useEffect(() => {
+    if (layout === null || watch.length === 0 || layout.panes.some((p) => p.symbol !== "")) return;
+    setLayout({ ...layout, panes: layout.panes.map((p) => ({ ...p, symbol: watch[0] })) });
+  }, [layout, watch]);
+
   const active = layout?.active ?? 0;
   const activePane = layout?.panes[active] ?? { symbol: route.symbol, timeframe: route.timeframe ?? "H1" };
   const symbol = activePane.symbol;

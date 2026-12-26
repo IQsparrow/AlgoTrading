@@ -2999,3 +2999,66 @@ details.studio-more:not(.studio-section) > summary { padding: 10px 0 4px; font-w
 .news-detail dd { margin: 0; overflow-wrap: anywhere; }
 .news-notes { white-space: pre-wrap; }
 .news-history { margin: 0; padding-left: 16px; color: var(--text-2); font-size: 12px; }
+
+/* ------------------------------------------------------------------------------------------------
+   UI revisit (26 Dec): one set of sizes for every screen.
+   ------------------------------------------------------------------------------------------------ */
+
+/* Typed passwords: the text font draws its dots very small, so the dots use the system font, larger. */
+input[type="password"]:not(:placeholder-shown) { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 20px; letter-spacing: 0.14em; }
+
+/* A box to type or choose in is never stretched across the page; a text area may be. */
+.ui-field { max-width: 480px; }
+.ui-field:has(> textarea) { max-width: none; }
+
+/* Buttons and boxes that sit in one row are the same height. */
+.ui-button { min-height: 40px; }
+.ui-field input, .ui-field select { min-height: 40px; }
+.cw .ui-button, .chart-page .ui-button, .ui-table .ui-button, .ui-button.ui-drawer-close { min-height: 36px; }
+@media (max-width: 767px) {
+  .ui-button, .ui-field input, .ui-field select { min-height: 44px; }
+}
+
+/* A primary button that cannot be pressed yet reads as switched off, not as a faded bright button. */
+.ui-button-primary:disabled { background: var(--surface-2); color: var(--muted); border-color: var(--border); opacity: 0.8; }
+
+/* Every page title is the same size, whichever screen it is on. */
+.shell-content .ui-heading-row > h2,
+.shell-content > :is(section, div) > h2:first-child,
+.shell-content > :is(section, div) > :is(header, div):first-child > h2,
+.deployments-page h2 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
+
+/* Card headings sit on the card's own spacing, not on the browser's default margins. */
+.ui-card > :is(h2, h3), .ui-card > p { margin: 0; }
+
+/* Empty states: the icon sits in a soft disc so the message reads as a place, not a stray line. */
+.ui-empty { gap: 12px; padding: 32px 24px; font-size: 14px; }
+.ui-empty > span[aria-hidden="true"] { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); color: var(--text-2); }
+
+/* Option chain: underlying, mode and date share one row; the expiries get the next. */
+.chain-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
+.chain-controls > .ui-field { flex: 0 1 240px; }
+.chain-controls > .ui-field:has(input[type="date"]), .chain-controls > .ui-field:has(input[type="number"]) { flex-basis: 176px; order: 2; }
+.chain-controls > .ui-tabs { order: 1; padding-bottom: 0; }
+.chain-controls > .ui-field-hint { order: 3; flex-basis: 100%; margin: 0; }
+.chain-controls > .ui-tabs ~ .ui-tabs { order: 4; flex-basis: 100%; }
+
+/* Home: the first steps, shown until something is running. */
+.home-start { gap: 12px; }
+.home-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.home-steps > li { display: grid; grid-template-rows: auto auto 1fr auto; justify-items: start; gap: 8px; min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-well); background: var(--surface-2); }
+.home-steps > li.is-next { border-color: var(--line-strong); }
+.home-steps > li.is-done { opacity: 0.7; }
+.home-step-mark { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 12px; font-weight: 600; }
+.home-steps > li.is-done .home-step-mark { border-color: var(--up); color: var(--up); }
+.home-steps .ui-field-hint { margin: 0; }
+@media (max-width: 1023px) { .home-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 767px) { .home-steps { grid-template-columns: minmax(0, 1fr); } }
+
+/* Home: the cards beside the curve pack from the top, so no gap opens under a short one. */
+.home-grid > .home-curve { grid-row: span 3; }
+
+/* The last stretched boxes and page titles. */
+.shell-content > .watchlist > .search { max-width: 480px; }
+@media (min-width: 768px) { .calendar-add { grid-template-columns: minmax(160px, 220px) minmax(200px, 480px) auto; justify-content: start; } }
+.shell-content .deployment-page-head h2 { font-size: 24px; }

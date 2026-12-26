@@ -4,11 +4,12 @@ import { getHome, type ForexHome, type HomeAutomation, type HomeSummary, type In
 import { accountKind } from "../lib/mt5";
 import { useSelectedConnection } from "../lib/mt5Selected";
 import { getMt5Quotes, getMt5Watch, type Mt5QuoteRow } from "../api/mt5";
-import { formatMoney } from "../lib/format";
+import { formatIstDate, formatMoney } from "../lib/format";
 import { curveChange, curveShape, homeSentence } from "../lib/home";
 import { secondsLeft } from "../lib/mt5Bots";
 import type { MarketId } from "../lib/nav";
 import { loadWatchlists } from "../lib/watchlistStore";
+import { HomeStart } from "./HomeStart";
 import { useMt5Approvals } from "./mt5/useMt5Bots";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
@@ -19,7 +20,7 @@ import { Delta, Money } from "./ui/Money";
 import { StatusPill } from "./ui/StatusPill";
 
 /** Where a Home link goes: a menu item of this market, and a tab in it. */
-export type HomeTarget = "automation" | "markets" | "chart" | "connections" | "activity";
+export type HomeTarget = "automation" | "markets" | "chart" | "connections" | "activity" | "strategies" | "backtests";
 
 interface Props {
   market: MarketId;
@@ -68,6 +69,7 @@ export function HomeScreen({ market, onGo, userId = null }: Props) {
       </div>
       {error !== "" && <InlineNote tone="danger" text={`Could not read the summary: ${error}`} action={{ label: "Retry", onClick: load }} />}
       <p className="home-sentence" role="status" aria-live="polite">{shown ? homeSentence(shown) : error === "" ? "Reading the summary..." : ""}</p>
+      {shown && <HomeStart summary={shown} userId={userId} onGo={onGo} />}
       {shown?.market === "india" && <IndiaTiles s={shown} />}
       {shown?.market === "forex" && <ForexTiles s={shown} />}
       {shown === null && error === "" && <div className="home-tiles">{[0, 1, 2, 3].map((i) => <KpiCard key={i} label="..." value="" context="" loading />)}</div>}
@@ -136,9 +138,9 @@ function Curve({ s }: { s: HomeSummary }) {
             <path className="home-curve-line" d={shape.line} vectorEffect="non-scaling-stroke" />
           </svg>
           <figcaption className="home-curve-axis">
-            <span>{first.day}</span>
+            <span>{formatIstDate(first.day)}</span>
             <span className="ui-number">low {formatMoney(shape.min)} · high {formatMoney(shape.max)}</span>
-            <span>{last.day}</span>
+            <span>{formatIstDate(last.day)}</span>
           </figcaption>
         </figure>
       )}
