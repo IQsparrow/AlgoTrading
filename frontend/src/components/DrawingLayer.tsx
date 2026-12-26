@@ -7,8 +7,12 @@ import {
   type Bounds, type Mark, type PointShape, type Pt, type Shape,
 } from "../lib/drawingGeometry";
 import { isChartAlive } from "../lib/chartLifecycle";
-import { MAX_BRUSH_POINTS, MAX_TEXT, POINT_COUNT, newDrawingId, type AnchorPoint, type Drawing, type DrawingTool } from "../lib/drawingsStore";
-import { PATTERN_LETTERS, TOOL_INFO, fibLevels, legRatios, measureLabel, positionLabels, shownPrice } from "../lib/drawingTools";
+import {
+  MAX_TEXT, duplicateDrawing, isOpenKind, maxPoints, newDrawingId,
+  type AnchorPoint, type Drawing, type DrawingStyle, type DrawingTool, type PointKind,
+} from "../lib/drawingsStore";
+import { PATTERN_LETTERS, TOOL_INFO, dateRangeLabel, fibLevels, legRatios, measureLabel, positionLabels, priceRangeLabel, shownPrice } from "../lib/drawingTools";
+import { DrawingStyleBar } from "./DrawingStyleBar";
 
 interface Props {
   host: HTMLElement | null;
@@ -35,7 +39,17 @@ interface Item {
   id: string;
   shape: Shape;
   label?: string;
+  style?: DrawingStyle;
 }
+
+/** Where words are being typed: a note at `at`, or a callout whose pointer starts at `from`. */
+interface Typing {
+  at: Pt;
+  from?: Pt;
+}
+
+const styleClass = (style: DrawingStyle | undefined): string =>
+  `${style?.color ? ` drawing-c-${style.color}` : ""}${style?.width ? ` drawing-w-${style.width}` : ""}${style?.dash ? ` drawing-d-${style.dash}` : ""}`;
 
 /** A measurement is shown like a drawing and never saved. */
 type Shown = Drawing | { id: string; kind: "measure"; points: AnchorPoint[] };
@@ -64,17 +78,12 @@ function sameFrame(a: Frame | null, b: Frame | null): boolean {
 function startShape(tool: DrawingTool, p: Pt, bounds: Bounds, stamp: string): Shape | null {
   switch (tool) {
     case "select":
-    case "zoom": return tool === "zoom" ? { kind: "rect", a: p, b: p } : null;
+    case "text": return null;
+    case "zoom": return { kind: "rect", a: p, b: p };
     case "hline": return { kind: "hline", y: p.y };
     case "vline": return { kind: "vline", x: p.x };
     case "trend":
     case "rect": return { kind: tool, a: p, b: p };
-    case "ray":
-    case "extended":
-    case "fib":
-    case "measure": return { kind: tool, pts: [p, p] };
-    case "hray":
-    case "brush": return { kind: tool, pts: [p] };
     case "stamp": return { kind: tool, pts: [p], text: stamp };
     case "long":
     case "short": {
@@ -83,7 +92,12 @@ function startShape(tool: DrawingTool, p: Pt, bounds: Bounds, stamp: string): Sh
       const x = p.x + POSITION_WIDTH;
       return { kind: tool, pts: [p, { x, y: p.y + up * 2 * size }, { x, y: p.y - up * size }] };
     }
-    default: return null; // placed point by point
+    default: {
+      const gesture = TOOL_INFO[tool].gesture;
+      if (gesture === "drag") return { kind: tool, pts: [p, p] };
+      if (gesture === "click" || gesture === "free") return { kind: tool, pts: [p] };
+      return null; // placed point by point
+    }
   }
 }
 
@@ -91,10 +105,11 @@ function paintMark(mark: Mark, key: number) {
   const tone = "tone" in mark && mark.tone && mark.tone !== "plain" ? ` drawing-${mark.tone}` : "";
   switch (mark.type) {
     case "line": return <line key={key} className={`${mark.dashed ? "drawing-dashed" : ""}${tone}`} x1={mark.x1} y1={mark.y1} x2={mark.x2} y2={mark.y2} />;
-    case "rect": return <rect key={key} className={tone} x={mark.x} y={mark.y} width={mark.width} height={mark.height} />;
+    case "rect": return <rect key={key} className={`${mark.box ? "drawing-box" : ""}${tone}`} x={mark.x} y={mark.y} width={mark.width} height={mark.height} />;
+    case "ellipse": return <ellipse key={key} cx={mark.cx} cy={mark.cy} rx={mark.rx} ry={mark.ry} />;
     case "path": {
       const d = mark.points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ") + (mark.closed ? " Z" : "");
-      return <path key={key} className={`${mark.closed ? "drawing-filled" : ""}${mark.dashed ? " drawing-dashed" : ""}`} d={d} />;
+      return <path key={key} className={`${mark.solid ? "drawing-solid" : mark.closed ? "drawing-filled" : ""}${mark.dashed ? " drawing-dashed" : ""}`} d={d} />;
     }
     case "text": return <text key={key} className={`${mark.big ? "drawing-big" : ""}${tone}`} x={mark.x} y={mark.y} textAnchor={mark.anchor ?? "start"}>{mark.text}</text>;
   }
@@ -104,8 +119,8 @@ function paintMark(mark: Mark, key: number) {
 export function DrawingLayer(props: Props) {
   const { host, tool, selectedId } = props;
   const [frame, setFrame] = useState<Frame | null>(null);
-  /** Where a text note is being typed, or null. */
-  const [typing, setTyping] = useState<Pt | null>(null);
+  /** Where words are being typed, or null. */
+  const [typing, setTyping] = useState<Typing | null>(null);
   const clipId = `drawing-clip-${useId().replace(/:/g, "")}`;
   const live = useRef(props);
   live.current = props;
@@ -170,9 +185,15 @@ export function DrawingLayer(props: Props) {
       });
     } else if (d.kind === "long" || d.kind === "short") {
       shape.labels = positionLabels(d, live.current.bars);
-    } else if (d.kind === "hray") {
+    } else if (d.kind === "hray" || d.kind === "cross" || d.kind === "pricelabel") {
       shape.labels = [shownPrice(Number(d.points[0].price))];
-    } else if (d.kind === "text" || d.kind === "stamp") {
+    } else if (d.kind === "info" || d.kind === "range") {
+      shape.labels = [measureLabel(d.points[0], d.points[1] ?? d.points[0], live.current.bars)];
+    } else if (d.kind === "pricerange") {
+      shape.labels = [priceRangeLabel(d.points[0], d.points[1] ?? d.points[0])];
+    } else if (d.kind === "daterange") {
+      shape.labels = [dateRangeLabel(d.points[0], d.points[1] ?? d.points[0], live.current.bars)];
+    } else if (d.kind === "text" || d.kind === "stamp" || d.kind === "callout") {
       shape.text = d.text;
     } else {
       const letters = PATTERN_LETTERS[d.kind];
@@ -232,9 +253,11 @@ export function DrawingLayer(props: Props) {
     const items: Item[] = [];
     const shown: Shown[] = d ? [...list.filter((x) => x.id !== d.id), d] : [...list];
     if (measure && measure.id !== d?.id) shown.push(measure);
+    // A drawing being moved is rebuilt from its pixels, so its look is read from the saved one.
+    const styles = new Map(list.map((x) => [x.id, x.style]));
     for (const item of shown) {
       const shape = shapeOf(item, h);
-      if (shape) items.push({ id: item.id, shape, label: item.kind === "hline" ? item.price : undefined });
+      if (shape) items.push({ id: item.id, shape, label: item.kind === "hline" ? item.price : undefined, style: styles.get(item.id) });
     }
     const next: Frame = { bounds: h.bounds, maxX: lastX ?? undefined, items };
     if (!sameFrame(frameRef.current, next)) {
@@ -358,11 +381,13 @@ export function DrawingLayer(props: Props) {
       schedule.current();
     };
     /** The shape of a point-by-point tool: the placed points, with the pointer standing for the rest. */
-    const placedShape = (kind: "channel" | "fibext" | "abcd" | "xabcd" | "shoulders", pts: Pt[], p: Pt): PointShape => {
-      const count = POINT_COUNT[kind];
-      const all = [...pts, ...Array.from({ length: count - pts.length }, () => p)];
-      return { kind, pts: kind === "channel" && pts.length < 2 ? all.slice(0, 2) : all };
+    const placedShape = (kind: PointKind, pts: Pt[], p: Pt): PointShape => {
+      if (kind === "polyline") return { kind, pts: [...pts, p] };
+      const all = [...pts, ...Array.from({ length: maxPoints(kind) - pts.length }, () => p)];
+      const twoFirst = kind === "channel" || kind === "pitchfork" || kind === "triangle";
+      return { kind, pts: twoFirst && pts.length < 2 ? all.slice(0, 2) : all };
     };
+    const freehand = (t: DrawingTool) => t === "brush" || t === "highlighter";
 
     const onDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
@@ -399,17 +424,21 @@ export function DrawingLayer(props: Props) {
       }
       take();
       const free = clampPoint(p, h.bounds);
-      const start = t === "brush" || t === "zoom" || t === "text" || t === "stamp" ? free : snap(free, h);
+      const start = freehand(t) || t === "zoom" || t === "text" || t === "stamp" ? free : snap(free, h);
       if (t === "text") {
         gesture = { mode: "text", start };
         return;
       }
       if (TOOL_INFO[t].gesture === "points") {
-        const kind = t as "channel" | "fibext" | "abcd" | "xabcd" | "shoulders";
+        const kind = t as PointKind;
         const placed = placedRef.current ?? { id: newDrawingId(), pts: [] };
-        placed.pts.push(start);
+        // A path has no fixed number of corners: a double-click, or a click on its last corner, ends it.
+        const last = placed.pts[placed.pts.length - 1];
+        const closing = kind === "polyline" && last !== undefined && (event.detail >= 2 || distance(last, start) <= HANDLE_REACH);
+        if (!closing) placed.pts.push(start);
         lock(false);
-        if (placed.pts.length >= POINT_COUNT[kind]) {
+        if (closing && placed.pts.length < 2) return;
+        if (closing || placed.pts.length >= maxPoints(kind)) {
           placedRef.current = null;
           draftRef.current = null;
           commit(drawingFrom(placed.id, { kind, pts: placed.pts }, h));
@@ -434,11 +463,11 @@ export function DrawingLayer(props: Props) {
       const free = clampPoint(point(event), h.bounds);
       const { tool: t } = live.current;
       // Moving a whole drawing, the brush and the zoom box follow the pointer exactly.
-      const exact = gesture?.mode === "move" || (gesture?.mode === "draw" && (gesture.tool === "brush" || gesture.tool === "zoom"));
+      const exact = gesture?.mode === "move" || (gesture?.mode === "draw" && (freehand(gesture.tool) || gesture.tool === "zoom"));
       const p = exact ? free : snap(free, h);
       if (!gesture) {
         const placed = placedRef.current;
-        if (placed) draft(placed.id, placedShape(t as "channel" | "fibext" | "abcd" | "xabcd" | "shoulders", placed.pts, p));
+        if (placed) draft(placed.id, placedShape(t as PointKind, placed.pts, p));
         return;
       }
       if (gesture.mode === "text") return;
@@ -459,11 +488,11 @@ export function DrawingLayer(props: Props) {
       if (shape.kind === "hline") shape = { kind: "hline", y: p.y };
       else if (shape.kind === "vline") shape = { kind: "vline", x: p.x };
       else if ("a" in shape) shape = { ...shape, b: p };
-      else if (shape.kind === "brush") {
+      else if (shape.kind === "brush" || shape.kind === "highlighter") {
         const last = shape.pts[shape.pts.length - 1];
-        if (distance(last, p) < BRUSH_STEP || shape.pts.length >= MAX_BRUSH_POINTS) return;
+        if (distance(last, p) < BRUSH_STEP || shape.pts.length >= maxPoints(shape.kind)) return;
         shape = { ...shape, pts: [...shape.pts, p] };
-      } else if (shape.kind === "ray" || shape.kind === "extended" || shape.kind === "fib" || shape.kind === "measure") {
+      } else if (TOOL_INFO[g.tool].gesture === "drag" && shape.pts.length === 2) {
         shape = { ...shape, pts: [g.start, p] };
       } else return; // placed where it was clicked
       g.shape = shape;
@@ -476,7 +505,17 @@ export function DrawingLayer(props: Props) {
       gesture = null;
       lock(false);
       if (g.mode === "text") {
-        setTyping(g.start);
+        setTyping({ at: g.start });
+        return;
+      }
+      if (g.mode === "draw" && g.tool === "callout" && isPointShape(g.shape)) {
+        // The pointer line stays on the chart while the words are typed at its far end.
+        if (distance(g.start, point(event)) < MIN_DRAG) {
+          draftRef.current = null;
+          schedule.current();
+          return;
+        }
+        setTyping({ at: g.shape.pts[1], from: g.shape.pts[0] });
         return;
       }
       const d = draftRef.current;
@@ -485,7 +524,8 @@ export function DrawingLayer(props: Props) {
       const { drawings: list, onChange, onToolChange, chart } = live.current;
       const moved = distance(g.start, point(event));
       if (g.mode === "move" || g.mode === "handle") {
-        if (d && d.kind !== "measure" && moved >= 1) onChange(list.map((x) => (x.id === d.id ? d : x)));
+        // The look is not part of the pixels, so it is carried over from the saved drawing.
+        if (d && d.kind !== "measure" && moved >= 1) onChange(list.map((x) => (x.id === d.id ? ({ ...d, ...(x.style ? { style: x.style } : {}) } as Drawing) : x)));
         return;
       }
       const needsDrag = TOOL_INFO[g.tool].gesture === "drag";
@@ -506,7 +546,7 @@ export function DrawingLayer(props: Props) {
         schedule.current();
         return;
       }
-      if (g.tool === "brush" && (!d || d.kind !== "brush" || d.points.length < 2)) return;
+      if (freehand(g.tool) && (!d || !("points" in d) || !isOpenKind(d.kind) || d.points.length < 2)) return;
       commit(d);
       const bounds = helpers()?.bounds;
       if (bounds && isPointShape(g.shape) && isPosition(g.shape.kind)) makeRoom(g.shape.pts[1].x, bounds.width);
@@ -533,18 +573,34 @@ export function DrawingLayer(props: Props) {
   }, [host, tool]);
 
   const finishText = (words: string) => {
-    const at = typing;
+    const typed = typing;
     setTyping(null);
+    draftRef.current = null;
+    schedule.current();
     const h = helpers();
     const note = words.trim().slice(0, MAX_TEXT);
-    if (!at || !h || !note) {
+    if (!typed || !h || !note) {
       props.onToolChange("select");
       return;
     }
-    commit(drawingFrom(newDrawingId(), { kind: "text", pts: [at], text: note }, h));
+    const shape: PointShape = typed.from ? { kind: "callout", pts: [typed.from, typed.at], text: note } : { kind: "text", pts: [typed.at], text: note };
+    commit(drawingFrom(newDrawingId(), shape, h));
   };
 
-  const input = typing && <TextNote at={typing} onDone={finishText} />;
+  const input = typing && <TextNote at={typing.at} onDone={finishText} />;
+  const chosen = tool === "select" && !props.locked && !typing ? props.drawings.find((d) => d.id === selectedId) : undefined;
+  const restyle = (style: DrawingStyle) => props.onChange(props.drawings.map((d) => (d.id === chosen?.id ? { ...d, style } : d)));
+  const copy = () => {
+    if (!chosen) return;
+    const twin = duplicateDrawing(chosen, barStepSeconds(props.bars.map((bar) => bar.time as number)));
+    props.onChange([...props.drawings, twin]);
+    props.onSelect(twin.id);
+  };
+  const remove = () => {
+    props.onChange(props.drawings.filter((d) => d.id !== chosen?.id));
+    props.onSelect(null);
+  };
+  const bar = chosen && <DrawingStyleBar name={TOOL_INFO[chosen.kind].label} style={chosen.style} onStyle={restyle} onDuplicate={copy} onDelete={remove} />;
   if (!frame) return input || null;
   const { bounds, maxX, items } = frame;
   const limit = maxX === undefined ? bounds.width : Math.max(0, Math.min(bounds.width, maxX));
@@ -556,7 +612,7 @@ export function DrawingLayer(props: Props) {
         </clipPath>
         {items.map((item) => {
           const selected = item.id === selectedId;
-          const cls = `drawing drawing-${item.shape.kind}${selected ? " drawing-selected" : ""}`;
+          const cls = `drawing drawing-${item.shape.kind}${styleClass(item.style)}${selected ? " drawing-selected" : ""}`;
           // A position entered before the replay cursor is shown whole: its right side holds no bars, only the plan.
           const whole = isPointShape(item.shape) && (item.shape.kind === "long" || item.shape.kind === "short") && item.shape.pts[0].x <= limit + 0.5;
           const handles = selected ? handlesOf(item.shape).filter((p) => whole || p.x <= limit) : [];
@@ -585,6 +641,7 @@ export function DrawingLayer(props: Props) {
           );
         })}
       </svg>
+      {bar}
       {input}
     </>
   );

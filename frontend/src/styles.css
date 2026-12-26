@@ -1782,15 +1782,34 @@ body {
 .drawing-toolbar .ui-button { min-width: 40px; padding: 4px 8px; }
 .drawing-hint { flex: 1 1 220px; min-width: 0; }
 .drawing-layer { position: absolute; top: 0; left: 0; overflow: hidden; pointer-events: none; z-index: 1; }
-.drawing line { stroke: var(--info); stroke-width: 1.5; }
-.drawing rect { stroke: var(--info); stroke-width: 1.5; fill: color-mix(in srgb, var(--info) 14%, transparent); }
-.drawing-trend line { stroke: var(--accent); }
-.drawing-vline line { stroke: var(--text-2); stroke-dasharray: 4 4; }
+/* A drawing's look is three values: a kind sets its own, and the style bar's classes replace them. */
+.drawing { --d-color: var(--accent); --d-width: 1.5px; --d-dash: none; }
+.drawing-hline, .drawing-rect { --d-color: var(--info); }
+.drawing-vline { --d-color: var(--text-2); --d-dash: 4 4; }
+.drawing-c-default { --d-color: var(--text); }
+.drawing-c-muted { --d-color: var(--muted); }
+.drawing-c-up { --d-color: var(--up); }
+.drawing-c-down { --d-color: var(--down); }
+.drawing-c-wait { --d-color: var(--wait); }
+.drawing-w-1 { --d-width: 1px; }
+.drawing-w-2 { --d-width: 2px; }
+.drawing-w-3 { --d-width: 3px; }
+.drawing-w-4 { --d-width: 4px; }
+.drawing-d-solid { --d-dash: none; }
+.drawing-d-dashed { --d-dash: 7 5; }
+.drawing-d-dotted { --d-dash: 1.5 5; }
+.drawing line, .drawing rect, .drawing ellipse { stroke: var(--d-color); stroke-width: var(--d-width); stroke-dasharray: var(--d-dash); stroke-linecap: round; }
+.drawing rect, .drawing ellipse { fill: color-mix(in srgb, var(--d-color) 14%, transparent); }
 .drawing text { fill: var(--info); font: 11px var(--font-mono); }
-.drawing-selected line, .drawing-selected rect { stroke-width: 3; }
+.drawing-selected line, .drawing-selected rect, .drawing-selected ellipse { stroke-width: calc(var(--d-width) + 1.5px); }
 .drawing-selected { filter: drop-shadow(0 0 3px var(--accent)); }
-.drawing-marks line, .drawing-marks path { stroke: var(--accent); stroke-width: 1.5; fill: none; }
-.drawing-marks .drawing-filled { fill: color-mix(in srgb, var(--accent) 8%, transparent); }
+.drawing-marks line, .drawing-marks path { stroke: var(--d-color); stroke-width: var(--d-width); stroke-dasharray: var(--d-dash); stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.drawing-marks .drawing-filled { fill: color-mix(in srgb, var(--d-color) 10%, transparent); }
+.drawing-marks rect.drawing-box { fill: var(--surface); stroke-dasharray: none; }
+.drawing-marks path.drawing-solid { fill: var(--d-color); stroke-dasharray: none; }
+.drawing-highlighter .drawing-marks path { stroke-width: calc(var(--d-width) * 9); opacity: 0.35; stroke-dasharray: none; }
+.drawing-text .drawing-marks text.drawing-big, .drawing-callout .drawing-marks text, .drawing-pricelabel .drawing-marks text { fill: var(--d-color); }
+.drawing-callout .drawing-marks text, .drawing-pricelabel .drawing-marks text { stroke: none; font-size: 12px; }
 .drawing-marks .drawing-dashed { stroke-dasharray: 4 4; stroke-width: 1; }
 .drawing-marks text { fill: var(--text-2); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 .drawing-marks text.drawing-big { fill: var(--text); font-size: 16px; }
@@ -1798,7 +1817,19 @@ body {
 .drawing-marks rect.drawing-down { stroke: var(--down); fill: color-mix(in srgb, var(--down) 18%, transparent); }
 .drawing-marks text.drawing-up { fill: var(--up); }
 .drawing-marks text.drawing-down { fill: var(--down); }
-.drawing-selected .drawing-marks line, .drawing-selected .drawing-marks path { stroke-width: 2.5; }
+.drawing-selected .drawing-marks line, .drawing-selected .drawing-marks path { stroke-width: calc(var(--d-width) + 1px); }
+.drawing-selected.drawing-highlighter .drawing-marks path { stroke-width: calc(var(--d-width) * 9 + 2px); }
+.drawing-stylebar { position: absolute; top: 44px; left: 50%; z-index: 4; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 16px); padding: 4px; overflow-x: auto; border: 1px solid var(--line-strong); border-radius: var(--radius-well); background: var(--surface); box-shadow: var(--shadow-card); transform: translateX(-50%); scrollbar-width: none; }
+.drawing-stylebar .ui-button { flex: none; min-width: 32px; min-height: 32px; padding: 4px 8px; }
+.drawing-swatches { display: flex; flex: none; gap: 2px; }
+.drawing-stylebar .drawing-swatch-button { padding: 4px; }
+.drawing-swatch { display: block; width: 16px; height: 16px; border: 1px solid var(--line-strong); border-radius: 50%; }
+.drawing-swatch-default { background: var(--text); }
+.drawing-swatch-muted { background: var(--muted); }
+.drawing-swatch-up { background: var(--up); }
+.drawing-swatch-down { background: var(--down); }
+.drawing-swatch-wait { background: var(--wait); }
+.drawing-swatch-button[aria-pressed="true"] { border-color: var(--text); }
 .drawing-handle { fill: var(--bg); stroke: var(--text); stroke-width: 1.5; }
 .drawing-text-input { position: absolute; z-index: 3; width: 200px; max-width: 60%; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
 .drawing-group { display: flex; }
@@ -1847,6 +1878,12 @@ body {
 .watch-quote-cell { display: inline-flex; align-items: baseline; gap: 4px; }
 .watch-quote-label { color: var(--muted); font-size: 12px; }
 .watch-quote-note { color: var(--wait); font-size: 12px; }
+/* On a wide screen a watched instrument is one row: name, quote, actions. */
+@media (min-width: 1024px) {
+  .shell-content > .watchlist .watch-saved-live .watch-item { flex-wrap: nowrap; align-items: center; gap: 12px; }
+  .shell-content > .watchlist .watch-saved-live .instrument-row { flex: 0 1 320px; }
+  .shell-content > .watchlist .watch-saved-live .watch-quote { flex: 1 1 0; padding: 0; }
+}
 
 .cw .watchlist { overflow-y: auto; }
 
@@ -2289,10 +2326,10 @@ button,
 .cw-drawing .drawing-toolbar { flex-direction: column; flex-wrap: nowrap; gap: 2px; padding: 0; border: 0; background: transparent; }
 .cw-drawing .drawing-toolbar .ui-button { min-height: 32px; }
 .cw-drawing .drawing-separator { flex: none; }
-/* On a shorter screen one column would push Delete and Remove all out of sight, so the rail takes two. */
+/* One column of tools, as on other charting tools; on a short screen the buttons are lower and the rail scrolls if it must. */
+.cw-drawing .drawing-toolbar .ui-button { flex: none; }
 @media (min-width: 768px) and (max-height: 1000px) {
-  .cw-drawing .drawing-toolbar { display: grid; grid-template-columns: repeat(2, auto); align-content: start; }
-  .cw-drawing .drawing-separator { grid-column: 1 / -1; }
+  .cw-drawing .drawing-toolbar .ui-button { min-height: 28px; padding: 2px 8px; }
 }
 /* In the workspace the hint is a tooltip on each tool; it stays readable to screen readers. */
 .cw-drawing .drawing-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -2337,9 +2374,11 @@ button,
   .cw-toolbar-end { margin-left: 0; }
   .cw-popover { position: fixed; top: 25vh; right: 16px; left: 16px; width: auto; max-width: none; max-height: 60vh; }
   .cw-chart-area { height: 60vh; min-height: 360px; flex: none; }
-  .cw-drawing { flex-direction: row; flex-wrap: wrap; border-right: 0; }
+  .cw-drawing { flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 4px 8px; border-right: 0; }
   .cw-chart-area { flex-direction: column; }
-  .cw-drawing .drawing-toolbar { flex-direction: row; flex-wrap: wrap; }
+  .cw-drawing .drawing-toolbar { flex-direction: row; flex-wrap: nowrap; gap: 4px; }
+  .cw-drawing .drawing-separator { align-self: center; width: 1px; height: 24px; margin: 0 2px; }
+  .drawing-stylebar { top: 88px; }
   .cw-dock-body { height: auto; padding: 0; }
   .cw .ui-button { min-height: 44px; }
 }
@@ -2365,6 +2404,9 @@ button,
 .ui-help { position: relative; display: inline-flex; vertical-align: middle; margin-left: 4px; }
 .ui-help-button { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: transparent; color: var(--text-2); font-size: 12px; font-weight: 600; line-height: 1; cursor: help; }
 .ui-help-button:hover, .ui-help-button:focus-visible { color: var(--text); border-color: var(--text-2); }
+/* The mark stays small; the area that answers a finger is larger. */
+.ui-help-button { position: relative; }
+.ui-help-button::after { content: ""; position: absolute; inset: -8px; }
 .ui-help-text { position: absolute; top: calc(100% + 6px); left: 50%; z-index: 60; width: max-content; max-width: min(320px, calc(100vw - 32px)); padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 400; line-height: 1.45; text-align: left; white-space: normal; box-shadow: var(--shadow-card); transform: translateX(-50%); visibility: hidden; opacity: 0; pointer-events: none; }
 .ui-help:hover .ui-help-text, .ui-help.open .ui-help-text, .ui-help-button:focus-visible + .ui-help-text { visibility: visible; opacity: 1; }
 .ui-help-para { display: block; }

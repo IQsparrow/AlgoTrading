@@ -2,7 +2,7 @@
  * words written next to a drawing. Numbers here are for reading off a chart; no order or money uses them. */
 import type { Bar } from "./candles";
 import { priceString } from "./drawingGeometry";
-import type { AnchorPoint, DrawingTool, PointDrawing } from "./drawingsStore";
+import type { AnchorPoint, DrawingColor, DrawingDash, DrawingTool, PointDrawing } from "./drawingsStore";
 
 /** `click` places it at once, `drag` needs a press and release, `points` takes one click per point, `free` follows the pointer. */
 export type Gesture = "none" | "click" | "drag" | "points" | "free";
@@ -24,7 +24,25 @@ export const TOOL_INFO: Record<DrawingTool, { label: string; hint: string; gestu
   long: { label: "Long position", hint: "Click the entry price; then drag the dots to set target and stop.", gesture: "click" },
   short: { label: "Short position", hint: "Click the entry price; then drag the dots to set target and stop.", gesture: "click" },
   brush: { label: "Brush", hint: "Press and drag to draw freely.", gesture: "free" },
+  highlighter: { label: "Highlighter", hint: "Press and drag to mark an area with a wide see-through stroke.", gesture: "free" },
   rect: { label: "Rectangle", hint: "Drag on the chart across the corners of the rectangle.", gesture: "drag" },
+  circle: { label: "Circle", hint: "Drag from the centre out to the edge.", gesture: "drag" },
+  ellipse: { label: "Ellipse", hint: "Drag across the box the ellipse fills.", gesture: "drag" },
+  triangle: { label: "Triangle", hint: "Click the three corners.", gesture: "points" },
+  polyline: { label: "Path", hint: "Click each corner; double-click, or click the last point again, to finish.", gesture: "points" },
+  arrow: { label: "Arrow", hint: "Drag from the tail to the head.", gesture: "drag" },
+  info: { label: "Info line", hint: "Drag across two points to read the price change, percent, bars and time on the line.", gesture: "drag" },
+  angle: { label: "Trend angle", hint: "Drag across two points to read the angle of the line on the screen.", gesture: "drag" },
+  cross: { label: "Cross line", hint: "Click to place a price line and a time line through one point.", gesture: "click" },
+  pitchfork: { label: "Pitchfork", hint: "Click the pivot, then the two ends of the swing.", gesture: "points" },
+  fibfan: { label: "Fibonacci fan", hint: "Drag from the start of the move to its end.", gesture: "drag" },
+  fibtime: { label: "Fibonacci time zones", hint: "Drag across one span of time; the lines repeat it at Fibonacci counts.", gesture: "drag" },
+  gannfan: { label: "Gann fan", hint: "Drag from the pivot to the point the 1/1 line passes through.", gesture: "drag" },
+  pricerange: { label: "Price range", hint: "Drag between two prices to keep the change and percent on the chart.", gesture: "drag" },
+  daterange: { label: "Date range", hint: "Drag between two times to keep the bars and time on the chart.", gesture: "drag" },
+  range: { label: "Date and price range", hint: "Drag a box to keep the price change, percent, bars and time on the chart.", gesture: "drag" },
+  callout: { label: "Callout", hint: "Drag from the point to where the words go, type, then press Enter.", gesture: "drag" },
+  pricelabel: { label: "Price label", hint: "Click to pin the price of a point.", gesture: "click" },
   text: { label: "Text", hint: "Click the chart, type, then press Enter.", gesture: "click" },
   stamp: { label: "Symbol", hint: "Click the chart to place the symbol.", gesture: "click" },
   measure: { label: "Measure", hint: "Drag to read the price change, percent, bars and time. Nothing is saved.", gesture: "drag" },
@@ -34,16 +52,20 @@ export const TOOL_INFO: Record<DrawingTool, { label: string; hint: string; gestu
 /** The rail, top to bottom. A group with more than one tool opens a menu. */
 export const TOOL_GROUPS: { id: string; label: string; tools: DrawingTool[] }[] = [
   { id: "cursor", label: "Cursor", tools: ["select"] },
-  { id: "lines", label: "Line tools", tools: ["trend", "ray", "extended", "hline", "hray", "vline", "channel"] },
-  { id: "fib", label: "Fibonacci tools", tools: ["fib", "fibext"] },
+  { id: "lines", label: "Line tools", tools: ["trend", "ray", "info", "extended", "angle", "hline", "hray", "vline", "cross", "arrow", "channel", "pitchfork"] },
+  { id: "fib", label: "Fibonacci and Gann tools", tools: ["fib", "fibext", "fibfan", "fibtime", "gannfan"] },
   { id: "patterns", label: "Pattern tools", tools: ["xabcd", "abcd", "shoulders"] },
-  { id: "positions", label: "Position tools", tools: ["long", "short"] },
-  { id: "shapes", label: "Brush and shapes", tools: ["brush", "rect"] },
-  { id: "text", label: "Text", tools: ["text"] },
+  { id: "positions", label: "Position and range tools", tools: ["long", "short", "pricerange", "daterange", "range"] },
+  { id: "shapes", label: "Brush and shapes", tools: ["brush", "highlighter", "rect", "circle", "ellipse", "triangle", "polyline"] },
+  { id: "text", label: "Text and notes", tools: ["text", "callout", "pricelabel"] },
   { id: "stamps", label: "Symbols", tools: ["stamp"] },
   { id: "measure", label: "Measure", tools: ["measure"] },
   { id: "zoom", label: "Zoom in", tools: ["zoom"] },
 ];
+
+/** What a colour, a width and a line style are called in the style bar. */
+export const COLOR_TEXT: Record<DrawingColor, string> = { default: "Default", muted: "Grey", up: "Green", down: "Red", wait: "Amber" };
+export const DASH_TEXT: Record<DrawingDash, string> = { solid: "Solid", dashed: "Dashed", dotted: "Dotted" };
 
 export const STAMPS = ["▲", "▼", "★", "✓", "✕", "⚑", "⚠", "🚀", "🔥", "🎯"];
 
@@ -104,6 +126,20 @@ export function positionLabels(d: PointDrawing, bars: Bar[]): string[] {
   ];
 }
 
+/** Price change and percent between two points. */
+export function priceRangeLabel(a: AnchorPoint, b: AnchorPoint): string {
+  const change = value(b) - value(a);
+  return `${signed(change, value(a))} (${percent(change, value(a))})`;
+}
+
+/** Bars and time between two points. */
+export function dateRangeLabel(a: AnchorPoint, b: AnchorPoint, bars: Bar[]): string {
+  const low = Math.min(a.time, b.time);
+  const high = Math.max(a.time, b.time);
+  const count = bars.filter((bar) => (bar.time as number) > low && (bar.time as number) <= high).length;
+  return `${count} bar${count === 1 ? "" : "s"} · ${spanText(b.time - a.time)}`;
+}
+
 /** Seconds as the two largest units, for example "2d 4h" or "35m". */
 export function spanText(seconds: number): string {
   let left = Math.abs(Math.round(seconds));
@@ -119,11 +155,7 @@ export function spanText(seconds: number): string {
 
 /** Price change, percent, bars and time between the two points of a measurement. */
 export function measureLabel(a: AnchorPoint, b: AnchorPoint, bars: Bar[]): string {
-  const change = value(b) - value(a);
-  const low = Math.min(a.time, b.time);
-  const high = Math.max(a.time, b.time);
-  const count = bars.filter((bar) => (bar.time as number) > low && (bar.time as number) <= high).length;
-  return `${signed(change, value(a))} (${percent(change, value(a))}) · ${count} bar${count === 1 ? "" : "s"} · ${spanText(b.time - a.time)}`;
+  return `${priceRangeLabel(a, b)} · ${dateRangeLabel(a, b, bars)}`;
 }
 
 /** The retracement ratios of a harmonic pattern, one per leg after the first: this leg's size against the one before. */

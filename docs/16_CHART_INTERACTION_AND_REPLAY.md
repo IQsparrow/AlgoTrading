@@ -202,3 +202,41 @@ Below them: magnet, lock, hide, delete selected, remove all (asks first). With t
 - **Long and Short position:** starts with the target twice as far as the stop. Entry, target, stop and right edge have their own dot; the target stays on the winning side. The labels show prices, points, percent, reward to risk, and what later bars did: the first bar that touched the stop or the target (a bar that touched both counts as the stop), otherwise the open points at the last bar. Only loaded bars are read, so a replay never looks ahead. It is a drawing: it places no order and no paper trade.
 - In replay, drawings still stop at the cursor, except a position entered at or before it: its box is shown whole, because the space to the right holds no bars. A position clicked to the right of the cursor starts at the cursor. A position placed near the right edge scrolls the chart along to make room, and new data keeps that room: the chart follows the newest bar only once that bar leaves the view or sits in its left quarter. On screens under 1000 px high the rail has two columns.
 - Drawings stay in the browser per instrument and timeframe, as before. Older saved drawings still load. Prices keep up to five decimals (currency pairs).
+
+## 12. C-7: more drawing tools, a look for each drawing, undo (2026-12-26, D156)
+
+Owner request: "all lines, boxes" as on the charting apps. Same rail, same storage, same three charts (Indian, MT5, Forex sample). Our own icons and drawing code.
+
+| Group | Added tools | Placed by |
+|---|---|---|
+| Lines | info line (change, percent, bars, time on the line), trend angle, cross line, arrow, pitchfork | drag; click (cross line); three clicks (pitchfork: pivot, then the two ends of the swing) |
+| Fibonacci and Gann | Fibonacci fan, Fibonacci time zones, Gann fan (1/8 to 8/1, the 1/1 through the second point) | drag |
+| Positions and ranges | price range, date range, date and price range (saved, unlike Measure) | drag |
+| Brush and shapes | highlighter, circle, ellipse, triangle, path | drag; three clicks (triangle); a click a corner, then a double-click or a click on the last corner (path, at most 30 corners) |
+| Text and notes | callout (a pointer and boxed words), price label | drag then type; click |
+
+- **Style bar.** While one drawing is selected, a bar over the chart sets its colour, line width (1 to 4 px) and line style (solid, dashed, dotted), and copies or deletes it. Colours are the five named colours of the theme (default, grey, green, red, amber), so a drawing follows light and dark and no new colour value enters the app. The look is saved with the drawing; a value the app does not know drops that drawing on load, like any other bad item.
+- **Undo and redo.** Ctrl or Cmd with Z, and with Shift+Z or Y, while the chart has focus; also two buttons on the rail. Up to 50 steps for a chart, forgotten when the chart shows another instrument or timeframe, or when another chart saves the same list.
+- **Stay in drawing mode.** A pin on the rail: the tool stays picked after each drawing, until Escape or another tool. Zoom and Measure still act once.
+- **The rail** is one column at every desktop height (lower buttons on a short screen; it scrolls if it still does not fit) and one row that scrolls sideways on a phone. Delete moved from the rail to the style bar; the Delete key works as before.
+- A trend angle is the angle of the line on the screen, so it changes with the zoom. A copy is placed three bars later and 0.2 percent lower.
+- **Not built:** regression channel, Fibonacci circles and arcs, Gann box, Elliott waves, curves and arcs, anchored VWAP, a free colour picker, text size, a fill switch, a list of all drawings, templates, sync between browsers. Drawings are still kept in this browser only.
+
+## 12. C-7: more drawing tools, a look for each drawing, undo (2026-12-26, D156)
+
+Owner request: "all lines, boxes" as on the charting apps. Same rail, same storage, same three charts (Indian, MT5, Forex sample). Our own icons and drawing code.
+
+| Group | Added tools | Placed by |
+|---|---|---|
+| Lines | info line (change, percent, bars, time on the line), trend angle, cross line, arrow, pitchfork | drag; click (cross line); three clicks (pitchfork: pivot, then the two ends of the swing) |
+| Fibonacci and Gann | Fibonacci fan, Fibonacci time zones, Gann fan (1/8 to 8/1, the 1/1 through the second point) | drag |
+| Positions and ranges | price range, date range, date and price range (saved, unlike Measure) | drag |
+| Brush and shapes | highlighter, circle, ellipse, triangle, path | drag; three clicks (triangle); a click a corner, then a double-click or a click on the last corner (path, at most 30 corners) |
+| Text and notes | callout (a pointer and boxed words), price label | drag then type; click |
+
+- **Style bar.** While one drawing is selected, a bar over the chart sets its colour, line width (1 to 4 px) and line style (solid, dashed, dotted), and copies or deletes it. Colours are the five named colours of the theme (default, grey, green, red, amber), so a drawing follows light and dark and no new colour value enters the app. The look is saved with the drawing; a value the app does not know drops that drawing on load, like any other bad item.
+- **Undo and redo.** Ctrl or Cmd with Z, and with Shift+Z or Y, while the chart has focus; also two buttons on the rail. Up to 50 steps for a chart, forgotten when the chart shows another instrument or timeframe, or when another chart saves the same list.
+- **Stay in drawing mode.** A pin on the rail: the tool stays picked after each drawing, until Escape or another tool. Zoom and Measure still act once.
+- **The rail** is one column at every desktop height (lower buttons on a short screen; it scrolls if it still does not fit) and one row that scrolls sideways on a phone. Delete moved from the rail to the style bar; the Delete key works as before.
+- A trend angle is the angle of the line on the screen, so it changes with the zoom. A copy is placed three bars later and 0.2 percent lower.
+- **Not built:** regression channel, Fibonacci circles and arcs, Gann box, Elliott waves, curves and arcs, anchored VWAP, a free colour picker, text size, a fill switch, a list of all drawings, templates, sync between browsers. Drawings are still kept in this browser only.

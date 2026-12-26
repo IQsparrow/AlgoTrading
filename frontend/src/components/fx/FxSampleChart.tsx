@@ -235,7 +235,7 @@ function FxSamplePane({ index, count, active, pair, pairs, timeframe, zone, onPa
           replay={replay.active}
           onDrawingsChange={drawings.changeDrawings}
           onSelectDrawing={drawings.setSelectedDrawingId}
-          onToolChange={drawings.setTool}
+          onToolChange={drawings.toolDone}
           syncTime={syncTime}
           onCrosshairTime={(time) => onCrosshairTime(index, time)}
         />
@@ -265,10 +265,7 @@ function FxSamplePane({ index, count, active, pair, pairs, timeframe, zone, onPa
         {replay.message !== "" && <span className="ui-field-hint" role="status">{replay.message}</span>}
       </WorkspaceSlot>
       <WorkspaceSlot name="drawing" active={active}>
-        <DrawingToolbar tool={drawings.tool} hasSelection={drawings.selectedDrawingId !== null} count={drawings.drawings.length} replay={replay.active}
-          stamp={drawings.stamp} hidden={drawings.hidden} onTool={drawings.setTool} onStamp={drawings.setStamp} onHidden={drawings.toggleHidden}
-          magnet={drawings.magnet} locked={drawings.locked} onMagnet={drawings.toggleMagnet} onLocked={drawings.toggleLocked}
-          onDelete={drawings.deleteSelected} onClear={drawings.clearAll} />
+        <DrawingToolbar {...drawings.toolbar} replay={replay.active} />
       </WorkspaceSlot>
       <WorkspaceSlot name="status" active={active}>
         <span>{shown.length.toLocaleString("en-US")} bars</span>

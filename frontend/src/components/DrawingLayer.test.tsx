@@ -111,6 +111,72 @@ describe("DrawingLayer", () => {
     expect(ray.changes).toHaveLength(0);
   });
 
+  it("draws a two-point tool by dragging and a one-point tool by clicking", async () => {
+    const circle = setup("circle");
+    circle.down(100, 100);
+    circle.move(140, 130);
+    circle.up(140, 130);
+    expect(last(circle.changes)[0]).toMatchObject({ kind: "circle", points: [{ time: 600, price: "900.00" }, { time: 840, price: "870.00" }] });
+    cleanup();
+    const cross = setup("cross");
+    cross.click(200, 300);
+    expect(last(cross.changes)[0]).toMatchObject({ kind: "cross", points: [{ time: 1200, price: "700.00" }] });
+    await waitFor(() => expect(document.querySelector("g.drawing-cross text")?.textContent).toBe("700.00"));
+    cleanup();
+    const range = setup("pricerange");
+    range.down(100, 300);
+    range.move(150, 200);
+    range.up(150, 200);
+    await waitFor(() => expect(document.querySelector("g.drawing-pricerange text")?.textContent).toBe("+100.00 (+14.29%)"));
+  });
+
+  it("takes a path corner by corner and ends it on a double-click", () => {
+    const path = setup("polyline");
+    path.click(100, 100);
+    path.click(150, 60);
+    path.click(200, 120);
+    expect(path.changes).toHaveLength(0); // still being drawn
+    fireEvent.pointerDown(document.body.firstElementChild as HTMLElement, { button: 0, clientX: 200, clientY: 120, detail: 2 });
+    const [d] = last(path.changes);
+    expect(d).toMatchObject({ kind: "polyline" });
+    expect("points" in d && d.points).toHaveLength(3);
+  });
+
+  it("types the words of a callout after its pointer is dragged out", () => {
+    const callout = setup("callout");
+    callout.down(100, 200);
+    callout.move(180, 120);
+    callout.up(180, 120);
+    expect(callout.changes).toHaveLength(0);
+    const box = screen.getByLabelText("Note text");
+    fireEvent.change(box, { target: { value: "resistance" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(last(callout.changes)[0]).toMatchObject({ kind: "callout", text: "resistance", points: [{ time: 600, price: "800.00" }, { time: 1080, price: "880.00" }] });
+  });
+
+  it("restyles, copies and deletes the selected drawing from its bar, and a move keeps the look", async () => {
+    const line: Drawing = { id: "t", kind: "trend", a: { time: 600, price: "800.00" }, b: { time: 1800, price: "800.00" } };
+    const s = setup("select", [line]);
+    await waitFor(() => expect(document.querySelector("g.drawing-trend")).toBeTruthy());
+    expect(screen.queryByRole("toolbar", { name: "Trend line style" })).toBeNull();
+    s.click(120, 200); // on the line: selects it
+    fireEvent.click(await screen.findByRole("button", { name: "Green colour" }));
+    fireEvent.click(screen.getByRole("button", { name: "Line width 2, change" }));
+    fireEvent.click(screen.getByRole("button", { name: "Line style Solid, change" }));
+    expect(last(s.changes)[0]).toMatchObject({ id: "t", style: { color: "up", width: 3, dash: "dashed" } });
+    await waitFor(() => expect(document.querySelector("g.drawing-trend")?.getAttribute("class")).toContain("drawing-c-up drawing-w-3 drawing-d-dashed"));
+    s.down(120, 200);
+    s.move(120, 260);
+    s.up(120, 260);
+    expect(last(s.changes)[0]).toMatchObject({ id: "t", a: { price: "740.00" }, style: { color: "up", width: 3, dash: "dashed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate drawing" }));
+    expect(last(s.changes)).toHaveLength(2);
+    expect(last(s.changes)[1]).toMatchObject({ kind: "trend", style: { color: "up" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Delete drawing" })); // the copy is the selected one now
+    expect(last(s.changes).map((d) => d.id)).toEqual(["t"]);
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Trend line style" })).toBeNull());
+  });
+
   it("types a text note and places a symbol", () => {
     const note = setup("text");
     note.click(100, 100);

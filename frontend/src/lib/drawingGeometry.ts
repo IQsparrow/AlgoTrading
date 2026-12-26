@@ -32,8 +32,9 @@ export type Tone = "plain" | "up" | "down";
 
 export type Mark =
   | { type: "line"; x1: number; y1: number; x2: number; y2: number; tone?: Tone; dashed?: boolean }
-  | { type: "rect"; x: number; y: number; width: number; height: number; tone?: Tone }
-  | { type: "path"; points: Pt[]; closed?: boolean; dashed?: boolean }
+  | { type: "rect"; x: number; y: number; width: number; height: number; tone?: Tone; box?: boolean }
+  | { type: "ellipse"; cx: number; cy: number; rx: number; ry: number }
+  | { type: "path"; points: Pt[]; closed?: boolean; dashed?: boolean; solid?: boolean }
   | { type: "text"; x: number; y: number; text: string; anchor?: "start" | "middle" | "end"; tone?: Tone; big?: boolean };
 
 export function isPointShape(shape: Shape): shape is PointShape {
@@ -52,6 +53,42 @@ function runOn(a: Pt, b: Pt, bounds: Bounds, back: boolean): [Pt, Pt] {
 }
 
 const line = (a: Pt, b: Pt, extra: { tone?: Tone; dashed?: boolean } = {}): Mark => ({ type: "line", x1: a.x, y1: a.y, x2: b.x, y2: b.y, ...extra });
+
+/** The share of the first move each line of a Fibonacci fan stands for. */
+export const FAN_RATIOS = [0.236, 0.382, 0.5, 0.618, 0.786, 1];
+/** Gann angles as price units per time unit; "1/1" passes through the second point. */
+export const GANN_ANGLES: readonly [string, number, number][] = [["1/8", 1, 8], ["1/4", 1, 4], ["1/3", 1, 3], ["1/2", 1, 2], ["1/1", 1, 1], ["2/1", 2, 1], ["3/1", 3, 1], ["4/1", 4, 1], ["8/1", 8, 1]];
+/** How many first-to-second-point spans from the start each Fibonacci time line stands. */
+export const TIME_ZONES = [0, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89];
+
+const LABEL_HEIGHT = 22;
+/** The width a label needs; text is not measured, so this is a close guess in the mono font. */
+const labelWidth = (text: string): number => Math.max(24, [...text].length * 7.5 + 16);
+
+/** A label in a box whose left middle is at `at`. */
+function boxed(text: string | undefined, at: Pt): Mark[] {
+  if (!text) return [];
+  return [
+    { type: "rect", x: at.x, y: at.y - LABEL_HEIGHT / 2, width: labelWidth(text), height: LABEL_HEIGHT, box: true },
+    { type: "text", x: at.x + 8, y: at.y + 4, text, anchor: "start" },
+  ];
+}
+
+/** The head of an arrow that ends at `tip`, coming from `from`. */
+function arrowHead(from: Pt, tip: Pt, size = 10): Mark[] {
+  const length = Math.hypot(tip.x - from.x, tip.y - from.y);
+  if (length === 0) return [];
+  const ux = (tip.x - from.x) / length;
+  const uy = (tip.y - from.y) / length;
+  const back = { x: tip.x - ux * size, y: tip.y - uy * size };
+  const half = size * 0.45;
+  return [{ type: "path", closed: true, solid: true, points: [tip, { x: back.x - uy * half, y: back.y + ux * half }, { x: back.x + uy * half, y: back.y - ux * half }] }];
+}
+
+/** The angle of the line from `a` to `b` on the screen, in degrees; up and to the right is positive. */
+export function screenAngle(a: Pt, b: Pt): number {
+  return (Math.atan2(a.y - b.y, b.x - a.x) * 180) / Math.PI;
+}
 
 /** What a point drawing paints, in pixels. */
 export function marksOf(shape: PointShape, bounds: Bounds): Mark[] {
@@ -113,7 +150,86 @@ export function marksOf(shape: PointShape, bounds: Bounds): Mark[] {
         ...words(shape.labels?.[2], { x: left + 4, y: c.y > a.y ? c.y + 13 : c.y - 4 }, "start", "down"),
       ];
     }
-    case "brush": return [{ type: "path", points: shape.pts }];
+    case "brush":
+    case "highlighter":
+    case "polyline": return [{ type: "path", points: shape.pts }];
+    case "info": return b ? [line(a, b), ...words(shape.labels?.[0], { x: (a.x + b.x) / 2, y: Math.min(a.y, b.y) - 8 }, "middle")] : [];
+    case "angle": {
+      if (!b) return [];
+      const reach = Math.min(48, Math.hypot(b.x - a.x, b.y - a.y));
+      return [
+        line(a, b),
+        line(a, { x: a.x + reach, y: a.y }, { dashed: true }),
+        { type: "text", x: a.x + reach + 6, y: a.y + 4, text: `${screenAngle(a, b).toFixed(1)}°`, anchor: "start" },
+      ];
+    }
+    case "arrow": return b ? [line(a, b), ...arrowHead(a, b)] : [];
+    case "cross": return [
+      line({ x: 0, y: a.y }, { x: bounds.width, y: a.y }),
+      line({ x: a.x, y: 0 }, { x: a.x, y: bounds.height }),
+      ...words(shape.labels?.[0], { x: bounds.width - 4, y: a.y - 4 }, "end"),
+    ];
+    case "pitchfork": {
+      if (!b) return [];
+      if (!c) return [line(a, b)];
+      const mid = { x: (b.x + c.x) / 2, y: (b.y + c.y) / 2 };
+      const along = (from: Pt): Pt => ({ x: from.x + mid.x - a.x, y: from.y + mid.y - a.y });
+      return [line(...runOn(a, mid, bounds, false)), line(b, c), line(...runOn(b, along(b), bounds, false)), line(...runOn(c, along(c), bounds, false))];
+    }
+    case "fibfan": {
+      if (!b) return [];
+      return [
+        line(a, b, { dashed: true }),
+        ...FAN_RATIOS.flatMap((ratio): Mark[] => {
+          const through = { x: b.x, y: a.y + (b.y - a.y) * ratio };
+          return [line(...runOn(a, through, bounds, false)), { type: "text", x: through.x + 4, y: through.y - 3, text: String(ratio), anchor: "start" }];
+        }),
+      ];
+    }
+    case "gannfan": {
+      if (!b) return [];
+      return GANN_ANGLES.flatMap(([name, price, time]): Mark[] => {
+        const through = price >= time ? { x: a.x + (b.x - a.x) / price, y: b.y } : { x: b.x, y: a.y + (b.y - a.y) / time };
+        return [line(...runOn(a, through, bounds, false)), { type: "text", x: through.x + 4, y: through.y - 3, text: name, anchor: "start" }];
+      });
+    }
+    case "fibtime": {
+      if (!b) return [];
+      const span = b.x - a.x;
+      return TIME_ZONES.flatMap((zone): Mark[] => {
+        const x = a.x + span * zone;
+        if (x < -1 || x > bounds.width + 1) return [];
+        return [line({ x, y: 0 }, { x, y: bounds.height }), { type: "text", x: x + 4, y: bounds.height - 6, text: String(zone), anchor: "start" }];
+      });
+    }
+    case "circle": {
+      if (!b) return [];
+      const radius = Math.hypot(b.x - a.x, b.y - a.y);
+      return [{ type: "ellipse", cx: a.x, cy: a.y, rx: radius, ry: radius }];
+    }
+    case "ellipse": return b ? [{ type: "ellipse", cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, rx: Math.abs(b.x - a.x) / 2, ry: Math.abs(b.y - a.y) / 2 }] : [];
+    case "triangle": {
+      if (!b) return [];
+      return c ? [{ type: "path", points: [a, b, c], closed: true }] : [line(a, b)];
+    }
+    case "pricerange":
+    case "daterange":
+    case "range": {
+      if (!b) return [];
+      const tone: Tone = shape.kind === "daterange" ? "plain" : b.y <= a.y ? "up" : "down";
+      const r = normalizeRect(a, b);
+      const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const guides: Mark[] = [];
+      if (shape.kind !== "daterange") guides.push(line({ x: middle.x, y: a.y }, { x: middle.x, y: b.y }, { dashed: true }), ...arrowHead({ x: middle.x, y: a.y }, { x: middle.x, y: b.y }, 8));
+      if (shape.kind !== "pricerange") guides.push(line({ x: a.x, y: middle.y }, { x: b.x, y: middle.y }, { dashed: true }), ...arrowHead({ x: a.x, y: middle.y }, { x: b.x, y: middle.y }, 8));
+      return [
+        { type: "rect", ...r, tone },
+        ...guides,
+        ...words(shape.labels?.[0], { x: middle.x, y: b.y <= a.y ? r.y - 6 : r.y + r.height + 14 }, "middle", tone),
+      ];
+    }
+    case "callout": return b ? [line(a, b), ...arrowHead(b, a, 8), ...boxed(shape.text, b)] : [];
+    case "pricelabel": return [line(a, { x: a.x + 14, y: a.y - 14 }), ...boxed(shape.labels?.[0], { x: a.x + 14, y: a.y - 14 })];
     case "text": return [{ type: "text", x: a.x, y: a.y, text: shape.text ?? "", anchor: "start", big: true }];
     case "stamp": return [{ type: "text", x: a.x, y: a.y + 8, text: shape.text ?? "", anchor: "middle", big: true }];
     case "measure": {
@@ -137,6 +253,11 @@ function hitMark(mark: Mark, p: Pt, tolerance: number): boolean {
   switch (mark.type) {
     case "line": return distanceToSegment(p, { x: mark.x1, y: mark.y1 }, { x: mark.x2, y: mark.y2 }) <= tolerance;
     case "rect": return p.x >= mark.x - tolerance && p.x <= mark.x + mark.width + tolerance && p.y >= mark.y - tolerance && p.y <= mark.y + mark.height + tolerance;
+    case "ellipse": {
+      const rx = mark.rx + tolerance;
+      const ry = mark.ry + tolerance;
+      return ((p.x - mark.cx) / rx) ** 2 + ((p.y - mark.cy) / ry) ** 2 <= 1;
+    }
     case "path": {
       const points = mark.closed ? [...mark.points, mark.points[0]] : mark.points;
       return points.some((point, i) => i > 0 && distanceToSegment(p, points[i - 1], point) <= tolerance);
@@ -153,7 +274,7 @@ function hitMark(mark: Mark, p: Pt, tolerance: number): boolean {
 /** The dots a selected drawing can be reshaped by. A position: entry, target, stop, right edge. */
 export function handlesOf(shape: Shape): Pt[] {
   if (shape.kind === "trend" || shape.kind === "rect") return "a" in shape ? [shape.a, shape.b] : [];
-  if (!isPointShape(shape) || shape.kind === "brush" || shape.kind === "measure") return [];
+  if (!isPointShape(shape) || shape.kind === "brush" || shape.kind === "highlighter" || shape.kind === "measure") return [];
   if (shape.kind === "long" || shape.kind === "short") {
     const [entry, target, stop] = shape.pts;
     return [entry, { x: entry.x, y: target.y }, { x: entry.x, y: stop.y }, { x: target.x, y: entry.y }];
