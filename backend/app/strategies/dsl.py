@@ -17,14 +17,16 @@ import json
 from collections.abc import Iterator
 from datetime import time
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
     BeforeValidator,
     ConfigDict,
     Field,
+    SerializerFunctionWrapHandler,
     StringConstraints,
+    model_serializer,
     model_validator,
 )
 
@@ -38,7 +40,9 @@ DSL_SCHEMA_VERSION_FX_SESSIONS = "1.4"
 DSL_SCHEMA_VERSION_PARTIAL_MULTILEG = "1.5"  # partial exits and multi-leg options (D111)
 DSL_SCHEMA_VERSION_SIGNAL_MODEL = "1.6"  # built-in signal models, MT5 bots only (D117)
 DSL_SCHEMA_VERSION_ORDERFLOW = "1.7"  # order-flow conditions, OrderFlow only (D148)
-VERSIONS_FROM_15 = ("1.5", "1.6", "1.7")
+DSL_SCHEMA_VERSION_PREMIUM_BREAKOUT = "1.8"  # option premium breakout, backtest only (D157)
+VERSIONS_FROM_15 = ("1.5", "1.6", "1.7", "1.8")
+MAX_STRIKE_OFFSET = 5
 MAX_PARTIAL_STEPS = 3
 MIN_OPTION_LEGS = 2
 MAX_OPTION_LEGS = 4
@@ -261,6 +265,32 @@ class OptionSelector(StrictModel):
         return self
 
 
+class PremiumRise(StrictModel):
+    """How far a premium must rise above its reference: points of premium, or percent of it."""
+
+    method: Literal["points", "percent"]
+    value: PositiveDecimal
+
+
+class PremiumBreakout(StrictModel):
+    """v1.8 (D157): buy the option whose premium rises first.
+
+    Each IST day the strike is fixed from the index close of the reference bar (the first bar that
+    ends at or after `reference_time`), and the premium of each watched side at that close is its
+    reference. On a later bar's close, a side whose premium is `rise` above its reference is bought
+    at the next bar's open. One entry a day. `strike_offset` counts strikes out of the money
+    (negative: in the money) for both sides. `entry` and `exit` stay in the document and are
+    ignored. Indian backtest only."""
+
+    reference_time: HHMM
+    rise: PremiumRise
+    strike_offset: Annotated[
+        int, Field(strict=True, ge=-MAX_STRIKE_OFFSET, le=MAX_STRIKE_OFFSET)
+    ] = 0
+    expiry: Literal["CURRENT_WEEK", "NEXT_WEEK", "CURRENT_MONTH"]
+    sides: Literal["both", "CE", "PE"] = "both"
+
+
 class OptionLeg(StrictModel):
     """One leg of a multi-leg option position (v1.5, backtest only). Strike and expiry use the
     single selector's vocabulary; `ratio` is a whole number of lots per lot of the structure."""
@@ -309,9 +339,9 @@ class StrategyDSL(StrictModel):
     (and may use shorts and the option selector). v1.4 adds Forex market sessions (and may use
     everything before it). v1.5 adds partial exits and a list of option legs, for the Indian
     backtest only (docs/28). v1.6 adds built-in signal models. v1.7 adds order-flow conditions.
-    Older documents stay valid."""
+    v1.8 adds the option premium breakout. Older documents stay valid."""
 
-    dsl_schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7"]
+    dsl_schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8"]
     meta: Meta
     context: Context
     indicators: list[IndicatorSpec] = Field(default_factory=list, max_length=MAX_INDICATORS)
@@ -327,6 +357,17 @@ class StrategyDSL(StrictModel):
     # v1.6: a built-in signal model decides entries, stops and targets. `entry` and `exit` stay in
     # the document (the format needs them) and are ignored while a model is set.
     signal_model: SignalModel | None = None
+    # v1.8: the premium of an option decides the entry. `entry` and `exit` are ignored while set.
+    premium_breakout: PremiumBreakout | None = None
+
+    @model_serializer(mode="wrap")
+    def _older_documents_unchanged(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """A document without the 1.8 block is written exactly as before 1.8, so an older
+        document keeps the same stored form."""
+        data: dict[str, Any] = handler(self)
+        if data.get("premium_breakout") is None:
+            data.pop("premium_breakout", None)
+        return data
 
     @model_validator(mode="after")
     def _version_features(self) -> StrategyDSL:
@@ -344,6 +385,7 @@ class StrategyDSL(StrictModel):
             "1.5",
             "1.6",
             "1.7",
+            "1.8",
         ):
             raise ValueError(
                 "option selector requires dsl_schema_version 1.2; stored 1.0 and 1.1 documents "
@@ -355,6 +397,7 @@ class StrategyDSL(StrictModel):
             "1.5",
             "1.6",
             "1.7",
+            "1.8",
         ):
             raise ValueError("exit_time requires dsl_schema_version 1.3")
         if self.context.market_sessions is not None and self.dsl_schema_version not in (
@@ -362,6 +405,7 @@ class StrategyDSL(StrictModel):
             "1.5",
             "1.6",
             "1.7",
+            "1.8",
         ):
             raise ValueError("market_sessions requires dsl_schema_version 1.4")
         if self.dsl_schema_version not in VERSIONS_FROM_15:
@@ -373,6 +417,10 @@ class StrategyDSL(StrictModel):
             DSL_SCHEMA_VERSION_SIGNAL_MODEL
         ):
             raise ValueError("signal_model requires dsl_schema_version 1.6")
+        if self.premium_breakout is not None and self.dsl_schema_version != (
+            DSL_SCHEMA_VERSION_PREMIUM_BREAKOUT
+        ):
+            raise ValueError("premium_breakout requires dsl_schema_version 1.8")
         groups = (self.entry, self.exit, self.short_entry, self.short_exit)
         if self.dsl_schema_version != DSL_SCHEMA_VERSION_ORDERFLOW and any(
             isinstance(cond, OrderFlow) for group in groups if group for cond in _leaves(group)

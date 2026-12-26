@@ -33,6 +33,7 @@ from app.strategies.dsl import (
 )
 from app.strategies.issues import ValidationIssue
 from app.strategies.orderflow import check_orderflow
+from app.strategies.premium_breakout import check_premium_breakout
 
 
 @dataclass
@@ -87,6 +88,7 @@ def validate_dsl(raw: Any) -> ValidationResult:
     check_partial_exits(dsl, errors)
     check_option_legs(dsl, errors)
     check_orderflow(dsl, errors)
+    check_premium_breakout(dsl, errors)
     if errors:
         return ValidationResult(dsl=None, errors=errors)
     return ValidationResult(dsl=dsl)
@@ -222,7 +224,7 @@ def _check_risk(dsl: StrategyDSL, errors: list[ValidationIssue]) -> None:
         errors.append(
             ValidationIssue("risk.trailing_stop.value", "percent trailing stop must be at most 100")
         )
-    if dsl.option is not None:
+    if dsl.option is not None or dsl.premium_breakout is not None:
         _check_option_stops(dsl, errors)
     if risk.max_risk_per_trade is not None and risk.max_daily_loss is not None:
         if risk.max_risk_per_trade > risk.max_daily_loss:

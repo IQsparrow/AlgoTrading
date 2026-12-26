@@ -48,6 +48,7 @@ from app.fno.rates import rate
 from app.fno.series import load_continuous, load_specific
 from app.fno.underlyings import config_lot_size
 from app.live.errors import LiveDataGap
+from app.options.premium_breakout import BREAKOUT_NOTE
 from app.options.pricer import OptionPricer
 from app.strategies.checks_v15 import refuse_signal_model
 from app.strategies.dsl import StrategyDSL
@@ -255,6 +256,12 @@ def _build_report(
     }
     if positions.numbered(dsl):  # D111: fields are added, never changed (docs/28)
         positions.extend_report(report, dsl, result.trades, real_premiums=real_premiums)
+    if dsl.premium_breakout is not None:  # D157: a field is added, none is changed
+        report["premium_breakout"] = {
+            "rule": dsl.premium_breakout.model_dump(mode="json"),
+            "days": [day.to_json() for day in result.breakout_days],
+            "note": BREAKOUT_NOTE,
+        }
     return report
 
 

@@ -177,6 +177,8 @@ describe("tradesOptions", () => {
     const { tradesOptions } = await import("./backtest");
     expect(tradesOptions({ option: { right: "CE" } })).toBe(true);
     expect(tradesOptions({ options: [{ action: "BUY" }, { action: "SELL" }] })).toBe(true);
+    expect(tradesOptions({ premium_breakout: { reference_time: "09:45" } })).toBe(true);
+    expect(tradesOptions({ premium_breakout: null, options: [] })).toBe(false);
     expect(tradesOptions({ options: [] })).toBe(false);
     expect(tradesOptions({})).toBe(false);
     expect(tradesOptions(undefined)).toBe(false);

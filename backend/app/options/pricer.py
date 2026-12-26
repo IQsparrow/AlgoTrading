@@ -81,12 +81,16 @@ class OptionPricer:
         selector: Selection | None = None,
         pinned: OptionContract | None = None,
         step: Decimal | None = None,
+        rights: tuple[str, ...] | None = None,
     ) -> None:
         if (selector is None) == (pinned is None):
             raise ValueError("set a selector or a pinned contract, not both")
         self.underlying = underlying
         self.selector = selector
         self.pinned = pinned
+        # The rights this run may trade. A premium breakout watches both; others trade one.
+        own = selector.right if selector is not None else pinned.right if pinned else ""
+        self.rights: tuple[str, ...] = rights or (own,)
         self.step = step if step is not None else strike_step(underlying)
         self.weekday = expiry_weekday(underlying)
         self.rate = risk_free_rate()
@@ -97,11 +101,17 @@ class OptionPricer:
         if self.pinned is not None:
             return self.pinned
         assert self.selector is not None
+        return self.select_as(self.selector, decision_close, decision_date)
+
+    def select_as(
+        self, selection: Selection, decision_close: Decimal, decision_date: date
+    ) -> OptionContract:
+        """Resolve a contract for a selection other than the run's own (premium breakout)."""
         return select_contract(
             self.underlying,
             decision_close,
             decision_date,
-            self.selector,
+            selection,
             step=self.step,
             weekday=self.weekday,
         )

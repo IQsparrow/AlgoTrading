@@ -300,6 +300,17 @@ A strategy is a set of rules saved as **versions**. A saved version never change
 
 ### 6.1 Create
 
+**The quick way: the guided builder.** Strategies opens on it. Answer four steps and give it a name:
+
+1. **What to trade:** stock or index, futures, buy an option, option premium breakout, option spread, or a Forex pair.
+2. **When to enter:** a ready idea (EMA cross, RSI, MACD, VWAP, or a fixed time each day). For a premium breakout: the reference time, the rise, the strike and the expiry.
+3. **Times:** bar size, entry times and the time everything is closed. Forex: the market sessions.
+4. **Risk:** trade size, stop and target. For F&O the size starts as a percent of capital, rounded down to whole lots.
+
+The builder says the strategy back to you in words. **Create and save** makes the strategy and version 1; then click **Backtest this version**. **Open in the form first** lets you change any part before saving.
+
+**The full way: the form.**
+
 1. Open **Strategies**.
 2. Type a name and click **Create strategy**. The editor starts **blank**: no indicators, one entry rule and one exit rule to fill in. You can also pick **Blank strategy** or a template under *New from template*, or **Import** one (docs/26).
 3. Clicking a strategy in the list opens its latest saved version.
@@ -322,7 +333,7 @@ A strategy is a set of rules saved as **versions**. A saved version never change
 
 | Method | Sizing value means |
 |---|---|
-| Fixed quantity | A fixed quantity. For F&O it must be a whole number of lots (e.g. 75 for one lot of 75). |
+| Fixed quantity | A fixed quantity. For F&O it must be a whole number of lots (65 for one lot of 65), or every trade is skipped. Lot sizes change: check them in Markets › Underlyings, or use percent of capital, which is rounded down to whole lots. |
 | % of capital | Percent of cash put into each trade. |
 | Amount at risk per trade | Amount you accept to lose if the stop is hit; quantity is worked out from the stop distance. |
 
@@ -426,7 +437,20 @@ Rules to know:
 
 Worked examples with exact numbers: docs/28 §3.6.
 
-### 7.5 Checklist before you trust a result
+### 7.5 Premium breakout: buy the call or put that rises first
+
+Example: note the next-week ATM call and put at 09:45; buy the first one whose premium rises 10 points.
+
+1. Strategies › **Guided builder** › **Option premium breakout** (or the *Premium breakout* template). Set the reference time, the rise (points or percent), the strike and the expiry, then **Create and save**.
+2. **Backtest this version**. Instrument: the **index** (NIFTY 50), not a contract. Contract mode `specific`.
+3. The result has a table **Premium breakout by day**: the strike, both premiums at the reference time, which side was bought and when.
+
+- The rise is checked when a bar **closes**, and the option is bought at the next bar's open. Use a small bar size (1m or 5m) to react sooner.
+- One trade a day. The stop and target are a percent of the premium.
+- Backtest only: it cannot be deployed to paper yet.
+- This rule depends on the option's own price, so trust it only when the premium source says **REAL**. With model prices it shows how the rule behaves, not what it would have earned.
+
+### 7.6 Checklist before you trust a result
 
 - [ ] The data label is what you expected (REAL or SYNTHETIC).
 - [ ] Premium source is REAL, or you accept the model's rough prices.

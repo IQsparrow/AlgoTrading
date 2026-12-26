@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ReactFlow, { Background, Controls } from "reactflow";
 import type { Edge, Node } from "reactflow";
 import "reactflow/dist/style.css";
@@ -16,6 +16,7 @@ import { AiDraftPanel } from "./AiDraftPanel";
 import { Mt5StudioTarget } from "./mt5/Mt5StudioTarget";
 import { StrategyImportDrawer } from "./StrategyImportDrawer";
 import { StrategyForm } from "./StrategyForm";
+import { GuidedBuilder } from "./GuidedBuilder";
 import { Badge } from "./ui/Badge";
 import { Banner } from "./ui/Banner";
 import { Button } from "./ui/Button";
@@ -63,7 +64,8 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   const [loadError, setLoadError] = useState("");
   const [listLoading, setListLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [editorTab, setEditorTab] = useState("form");
+  // With nothing opened yet the screen starts on the guided builder.
+  const [editorTab, setEditorTab] = useState("guided");
   const [railTab, setRailTab] = useState("validation");
   const [retry, setRetry] = useState(0);
   const [aiDraft, setAiDraft] = useState(false);
@@ -71,6 +73,15 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   const [importOpen, setImportOpen] = useState(false);
   const [sweepLabel, setSweepLabel] = useState("");
   const [metrics, setMetrics] = useState<FlowMetric[] | null>(null);
+
+  /** A loaded document is shown in the form; the JSON and Graph tabs stay where they are. */
+  const mainRef = useRef<HTMLElement>(null);
+  // On a phone the editor sits below the strategy list, so the button also brings it into view.
+  const showGuided = () => {
+    setEditorTab("guided");
+    mainRef.current?.scrollIntoView?.({ block: "start" });
+  };
+  const leaveGuided = () => setEditorTab((tab) => (tab === "guided" ? "form" : tab));
 
   const parsed = useMemo(() => parseDsl(dslText), [dslText]);
   const graph: StrategyGraph | null = useMemo(() => {
@@ -120,6 +131,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   useEffect(() => {
     if (optionHint === null || !parsed.ok) return;
     setDslText(toText(addOptionSelector(setIn(parsed.dsl, ["option"], undefined), optionHint)));
+    leaveGuided();
     setNotice(`Option selector added (${optionHint}). Check the moneyness and expiry.`);
     onOptionHintUsed?.();
     // The hint is applied once, when it arrives and a DSL is loaded.
@@ -128,6 +140,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
 
   useEffect(() => {
     if (sweepDraft === null) return;
+    leaveGuided();
     setStrategyId(sweepDraft.strategyId);
     setDslText(toText(sweepDraft.dsl));
     setOpenedId("");
@@ -168,6 +181,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   }, [parsed]);
 
   const loadTemplate = (t: StrategyTemplate) => {
+    leaveGuided();
     setDslText(toText(t.dsl_json));
     setAiDraft(false);
     setImported(false);
@@ -177,6 +191,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   };
 
   const startBlank = (name?: string) => {
+    leaveGuided();
     setDslText(toText(blankDsl(name, orderFlow)));
     setAiDraft(false);
     setImported(false);
@@ -196,6 +211,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
   };
 
   const openVersion = (v: StrategyVersion) => {
+    leaveGuided();
     setDslText(toText(v.dsl_json));
     setAiDraft(false);
     setImported(false);
@@ -249,6 +265,41 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
     }
   };
 
+  /** The guided builder's document: checked first, then a new strategy with it as version 1. */
+  const runGuided = async (name: string, dsl: StrategyDsl) => {
+    setBusy(true);
+    try {
+      const result = await validateDsl(dsl);
+      if (!result.valid) {
+        openGuided(dsl);
+        setNotice(`Not saved: ${result.errors.length} issue(s) found. Fix them in the form.`);
+        return;
+      }
+      const created = await createStrategy(name);
+      const saved = await saveVersion(created.id, dsl);
+      setStrategies(await listStrategies());
+      setStrategyId(created.id);
+      setVersions(await listVersions(created.id));
+      openGuided(dsl);
+      setOpenedId(saved.id);
+      setNotice(`Created ${created.name} and saved v${saved.version_int}. Next: Backtest this version.`);
+    } catch (err) {
+      setNotice(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openGuided = (dsl: StrategyDsl) => {
+    setDslText(toText(dsl));
+    setAiDraft(false);
+    setImported(false);
+    setSweepLabel("");
+    setOpenedId("");
+    setEditorTab("form");
+    setRailTab("validation");
+  };
+
   const focusIssue = (path: string) => {
     setEditorTab("form");
     window.setTimeout(() => {
@@ -278,6 +329,10 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
     <div className="studio studio-grid">
       <aside className="panel studio-side" aria-label="Strategies">
         <h2>Strategies</h2>
+        <Button variant="primary" aria-pressed={editorTab === "guided"} onClick={showGuided}
+          title="Answer four short questions; the rules are written for you">
+          Guided builder
+        </Button>
         {loadError && <Banner tone="danger" text={loadError} action={{ label: "Retry", onClick: () => setRetry((n) => n + 1) }} />}
         {listLoading && !loadError && <p className="ui-field-hint" role="status">Loading strategies...</p>}
         {strategies.length === 0 && !loadError && !listLoading && <EmptyState message="No strategies yet. Create one to save versions." />}
@@ -311,7 +366,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
         </ul>
       </aside>
 
-      <section className="panel studio-main" aria-label="Strategy editor">
+      <section ref={mainRef} className="panel studio-main" aria-label="Strategy editor">
         <div className="studio-head">
           <div>
             <h2>{selected?.name ?? "No strategy selected"}</h2>
@@ -339,9 +394,13 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
         </div>
         {!parsed.ok && <Banner tone="danger" text="The DSL is not valid JSON. Fix it in the JSON tab; the form returns when it parses." />}
         <Tabs label="Editor" value={editorTab} onChange={setEditorTab} items={[
-          { id: "form", label: "Form" }, { id: "json", label: "JSON" }, { id: "graph", label: "Graph" },
+          { id: "guided", label: "Guided" }, { id: "form", label: "Form" }, { id: "json", label: "JSON" }, { id: "graph", label: "Graph" },
         ]} />
         <div role="tabpanel">
+          {editorTab === "guided" && (
+            <GuidedBuilder forex={orderFlow} busy={busy} onCreate={(name, dsl) => void runGuided(name, dsl)}
+              onOpenInForm={(dsl) => { setStrategyId(""); openGuided(dsl); setNotice("Loaded in the form. It is not saved: create or pick a strategy, then Save version."); }} />
+          )}
           {editorTab === "form" && (parsed.ok ? (
             <StrategyForm dsl={parsed.dsl} issues={issues} onChange={(next) => setDslText(toText(next))} metrics={metrics} offerFlow={orderFlow || flowRules} />
           ) : <EmptyState message="Form unavailable while the JSON is invalid." />)}
@@ -369,7 +428,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
           ...(onCreateBot ? [{ id: "mt5", label: "MT5" }] : []),
         ]} />
         <div role="tabpanel">
-          {railTab === "validation" && (!parsed.ok ? <Banner tone="danger" text="The DSL is not valid JSON." />
+          {railTab === "validation" && (editorTab === "guided" ? <p className="ui-field-hint">The builder checks the strategy when you create it. Any problem it finds is listed here.</p> : !parsed.ok ? <Banner tone="danger" text="The DSL is not valid JSON." />
             : !validated ? <p className="ui-field-hint" role="status">Checking...</p>
             : issues.length === 0 ? <p role="status">DSL is valid.</p> : (
               <ul className="studio-issues" aria-label="Validation issues">
@@ -384,6 +443,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
             ))}
           {railTab === "ai" && (
             <AiDraftPanel onOpenAiSettings={onOpenAiSettings} onLoad={(dsl) => {
+              leaveGuided();
               setDslText(toText(dsl));
               setAiDraft(true);
               setImported(false);
@@ -408,6 +468,7 @@ export function StrategyStudio({ onOpenBacktests, optionHint = null, onOptionHin
         </div>
       </aside>
       <StrategyImportDrawer open={importOpen} onClose={() => setImportOpen(false)} onOpenAiSettings={onOpenAiSettings} onLoad={(dsl) => {
+        leaveGuided();
         setDslText(toText(dsl));
         setImported(true);
         setSweepLabel("");

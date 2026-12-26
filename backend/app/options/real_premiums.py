@@ -122,7 +122,7 @@ def _contracts(
                 Instrument.segment == "OPT",
                 Instrument.underlying_symbol == pricer.underlying,
                 Instrument.data_source.in_(sorted(REAL_SOURCES)),
-                Instrument.option_type == pricer.selector.right,
+                Instrument.option_type.in_(pricer.rights),
                 Instrument.strike.is_not(None),
                 Instrument.expiry_date >= to_ist(from_ts).date(),
             )
@@ -182,7 +182,11 @@ def resolve_premiums(
         },
         rows=rows,
         pricer=LiveOptionPricer(
-            pricer.underlying, premiums=premiums, selector=pricer.selector, pinned=pricer.pinned
+            pricer.underlying,
+            premiums=premiums,
+            selector=pricer.selector,
+            pinned=pricer.pinned,
+            rights=pricer.rights,
         ),
         snapshot={
             "premium_source": REAL,

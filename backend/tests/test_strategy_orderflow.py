@@ -81,16 +81,15 @@ def test_a_document_with_nested_groups_round_trips():
 
 
 def test_older_documents_are_stored_as_before():
-    """The same bytes, so the same hash. The digests are of the code before 1.7."""
-    for template in list_templates():
+    """The same bytes, so the same hash. The digests are of the code before 1.7. A template that
+    came later (1.8, D157) is a new document, not an older one."""
+    older = [t for t in list_templates() if t["dsl_json"]["dsl_schema_version"] != "1.8"]
+    for template in older:
         raw = template["dsl_json"]
         dumped = StrategyDSL.model_validate(raw).model_dump(mode="json")
         assert "orderflow" not in json.dumps(dumped) and dumped["dsl_schema_version"] != "1.7"
     text = json.dumps(
-        [
-            StrategyDSL.model_validate(t["dsl_json"]).model_dump(mode="json")
-            for t in list_templates()
-        ],
+        [StrategyDSL.model_validate(t["dsl_json"]).model_dump(mode="json") for t in older],
         sort_keys=True,
     )
     assert hashlib.sha256(text.encode()).hexdigest() == TEMPLATES_BEFORE

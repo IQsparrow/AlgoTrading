@@ -153,7 +153,7 @@ def refuse(dsl: StrategyDSL) -> None:
     """Documents that need something other than one contract's bars and order flow."""
     if dsl.context.timeframe == "1d":
         raise ValidationError("order flow is checked on bars of 1m to 60m")
-    if dsl.option is not None or dsl.options is not None:
+    if dsl.option is not None or dsl.options is not None or dsl.premium_breakout is not None:
         raise ValidationError("an option strategy cannot be checked on a gold perpetual")
     if dsl.signal_model is not None:
         raise ValidationError("a built-in signal model is not checked here; only MT5 bots run it")

@@ -132,7 +132,7 @@ export function rateBadges(costModel: Record<string, string>): RateBadges {
   };
 }
 
-/** A rule document that trades options: the single selector or a list of legs. */
-export function tradesOptions(dsl: { option?: unknown; options?: unknown } | null | undefined): boolean {
-  return Boolean(dsl?.option) || (Array.isArray(dsl?.options) && dsl.options.length > 0);
+/** A rule document that trades options: the single selector, a premium breakout or a list of legs. */
+export function tradesOptions(dsl: { option?: unknown; options?: unknown; premium_breakout?: unknown } | null | undefined): boolean {
+  return Boolean(dsl?.option) || Boolean(dsl?.premium_breakout) || (Array.isArray(dsl?.options) && dsl.options.length > 0);
 }

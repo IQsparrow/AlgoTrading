@@ -22,6 +22,7 @@ from app.fno.underlyings import (
     resolve_underlying,
     underlying_strike_step,
 )
+from app.options.premium_breakout import side_selection, sides
 from app.options.pricer import OptionPricer
 from app.options.pricing import Right
 from app.options.selection import OptionContract, Selection, option_symbol
@@ -44,8 +45,27 @@ def pricer_for(
     db: Session, dsl: StrategyDSL, instrument: Instrument, contract_mode: str
 ) -> OptionPricer | None:
     """None when this run is not an option overlay. Raises ValueError on a bad option request."""
-    if contract_mode == "continuous" and (dsl.option is not None or instrument.segment == "OPT"):
+    if contract_mode == "continuous" and (
+        dsl.option is not None or dsl.premium_breakout is not None or instrument.segment == "OPT"
+    ):
         raise ValueError("options do not use the continuous futures series")
+    if dsl.premium_breakout is not None:
+        if instrument.segment in ("FUT", "OPT"):
+            raise ValueError(
+                "a premium breakout runs on the index or stock and picks the option itself; "
+                "choose the underlying, not a contract"
+            )
+        key = underlying_key(db, instrument)
+        if key is None:
+            raise ValueError("a premium breakout needs a known underlying")
+        spec = dsl.premium_breakout
+        watched = sides(spec)
+        return OptionPricer(
+            key,
+            selector=side_selection(spec, watched[0]),
+            step=_step_for(db, key),
+            rights=watched,
+        )
     if dsl.option is not None:
         if instrument.segment == "FUT":
             raise ValueError("an option selector trades the underlying, not a futures contract")
