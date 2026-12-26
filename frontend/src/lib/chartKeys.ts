@@ -1,5 +1,5 @@
 /** Keys a chart answers while it has focus (docs/30 section 3.2). Typing in a field never reaches them. */
-export type ChartKeyAction = "forward" | "back" | "play" | "delete" | "escape" | "fullscreen";
+export type ChartKeyAction = "forward" | "back" | "play" | "delete" | "escape" | "fullscreen" | "undo" | "redo";
 
 /** True when the key press belongs to a text field, a select or an editable element. */
 export function isTypingTarget(target: EventTarget | null): boolean {
@@ -9,8 +9,14 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return editable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
 }
 
-export function chartKeyAction(event: Pick<KeyboardEvent, "key" | "target" | "altKey" | "ctrlKey" | "metaKey">): ChartKeyAction | null {
-  if (isTypingTarget(event.target) || event.altKey || event.ctrlKey || event.metaKey) return null;
+export function chartKeyAction(event: Pick<KeyboardEvent, "key" | "target" | "altKey" | "ctrlKey" | "metaKey"> & { shiftKey?: boolean }): ChartKeyAction | null {
+  if (isTypingTarget(event.target) || event.altKey) return null;
+  if (event.ctrlKey || event.metaKey) {
+    // Undo and redo of drawings: Ctrl or Cmd with Z, and with Shift+Z or Y.
+    const key = event.key.toLowerCase();
+    if (key === "z") return event.shiftKey ? "redo" : "undo";
+    return key === "y" ? "redo" : null;
+  }
   switch (event.key) {
     case "ArrowRight": return "forward";
     case "ArrowLeft": return "back";

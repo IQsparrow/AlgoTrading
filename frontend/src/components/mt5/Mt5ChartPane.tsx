@@ -309,7 +309,7 @@ export function Mt5ChartPane({
           replay={replay.active}
           onDrawingsChange={drawings.changeDrawings}
           onSelectDrawing={drawings.setSelectedDrawingId}
-          onToolChange={drawings.setTool}
+          onToolChange={drawings.toolDone}
           syncTime={syncTime}
           onCrosshairTime={(time) => {
             pointerTime.current = time;
@@ -359,10 +359,7 @@ export function Mt5ChartPane({
       </WorkspaceSlot>
 
       <WorkspaceSlot name="drawing" active={active}>
-        <DrawingToolbar tool={drawings.tool} hasSelection={drawings.selectedDrawingId !== null} count={drawings.drawings.length} replay={replay.active}
-          stamp={drawings.stamp} hidden={drawings.hidden} onTool={drawings.setTool} onStamp={drawings.setStamp} onHidden={drawings.toggleHidden}
-          magnet={drawings.magnet} locked={drawings.locked} onMagnet={drawings.toggleMagnet} onLocked={drawings.toggleLocked}
-          onDelete={drawings.deleteSelected} onClear={drawings.clearAll} />
+        <DrawingToolbar {...drawings.toolbar} replay={replay.active} />
       </WorkspaceSlot>
 
       <WorkspaceSlot name="status" active={active}>

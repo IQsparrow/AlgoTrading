@@ -283,10 +283,12 @@ The tab `Replay` plays a recorded day on the same screens (heatmap, footprint, D
    - **Show lines** off keeps only the markers; **Show markers** off keeps only the lines.
    - On the Indian chart this is a drawing only: it places no order and no paper trade. Bots that trade it exist for Forex (MT5 demo) only.
 4. **Draw** with the tool rail on the left of the chart. A button with several tools opens a list:
-   - **Lines:** trend line, ray, extended line, horizontal line and ray, vertical line, parallel channel. **Fibonacci:** retracement and extension. **Patterns:** XABCD, ABCD, head and shoulders.
+   - **Lines:** trend line, ray, info line, extended line, trend angle, horizontal line and ray, vertical line, cross line, arrow, parallel channel, pitchfork. **Fibonacci and Gann:** retracement, extension, Fibonacci fan, Fibonacci time zones, Gann fan. **Patterns:** XABCD, ABCD, head and shoulders.
    - **Long position / Short position:** click the entry price. A green box runs to the target and a red box to the stop; drag the dots to set them. The labels show the prices, points, percent, reward to risk, and whether later candles hit the stop or the target. It is a drawing only: no order is placed.
-   - **Brush, rectangle, text, symbols.** **Measure:** drag to read the change, percent, bars and time. **Zoom in:** drag across the candles you want to see.
-   - Below them: **magnet** (new points stick to a candle's open, high, low or close), **lock**, hide drawings, delete the selected one, remove all. To move a drawing choose the cursor and drag it. Drawings are kept in this browser for each symbol and timeframe. On shorter screens the tool rail has two columns.
+   - **Price range, date range, date and price range:** drag; the box and its numbers stay on the chart.
+   - **Brush, highlighter, rectangle, circle, ellipse, triangle, path** (click each corner, double-click to finish). **Text, callout** (drag from the point to where the words go, then type), **price label, symbols.** **Measure:** drag to read the change, percent, bars and time; it is not kept. **Zoom in:** drag across the candles you want to see.
+   - **Change how a drawing looks:** choose the cursor and click the drawing. A small bar appears over the chart: five colours, line width, line style (solid, dashed, dotted), a copy and delete. Drag the drawing to move it, or drag one of its dots to reshape it.
+   - Below the tools: **magnet** (new points stick to a candle's open, high, low or close), **stay in drawing mode** (the pin: the tool stays picked so you can draw several; Escape stops), **lock**, hide drawings, **undo** and **redo** (also Ctrl+Z and Ctrl+Shift+Z, or Cmd on a Mac, after clicking the chart), remove all. Drawings are kept in this browser for each symbol and timeframe. On a phone the tool rail is one row; swipe it sideways for more tools.
 5. **Bar replay**: step through history bar by bar to see how a setup unfolds, without seeing the future.
 6. **Import CSV bars for this series** (owner): adds your own bars to the selected series.
 

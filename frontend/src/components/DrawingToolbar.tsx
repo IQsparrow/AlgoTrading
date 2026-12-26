@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from "react";
 import {
-  Activity, AlignJustify, ArrowRight, Brush, BrushCleaning, Crosshair, Eye, EyeOff, Lock, LockOpen, Magnet, Minus, MoveDiagonal, MoveUpRight, Rows3, Ruler, SeparatorVertical,
-  Slash, Smile, Spline, Square, Trash2, TrendingDown, TrendingUp, TrendingUpDown, Type, Waypoints, ZoomIn,
+  Activity, AlignJustify, ArrowRight, ArrowUpRight, Brush, BrushCleaning, Circle, Crosshair, DraftingCompass, Expand, Eye, EyeOff, Fan, GitFork, Highlighter, Info, Lock, LockOpen,
+  Magnet, MessageSquare, Minus, MoveDiagonal, MoveHorizontal, MoveUpRight, MoveVertical, PencilLine, Pin, Plus, Radius, Redo2, Rows3, Ruler, SeparatorVertical, Slash, Smile, Spline,
+  Square, Tag, Timer, TrendingDown, TrendingUp, TrendingUpDown, Triangle, Type, Undo2, Waypoints, ZoomIn,
 } from "lucide-react";
 import type { DrawingTool } from "../lib/drawingsStore";
 import { STAMPS, TOOL_GROUPS, TOOL_INFO } from "../lib/drawingTools";
@@ -12,6 +13,8 @@ const ICONS: Record<DrawingTool, typeof Minus> = {
   select: Crosshair, trend: Slash, ray: MoveUpRight, extended: MoveDiagonal, hline: Minus, hray: ArrowRight, vline: SeparatorVertical,
   channel: TrendingUpDown, fib: AlignJustify, fibext: Rows3, xabcd: Waypoints, abcd: Spline, shoulders: Activity, long: TrendingUp,
   short: TrendingDown, brush: Brush, rect: Square, text: Type, stamp: Smile, measure: Ruler, zoom: ZoomIn,
+  info: Info, angle: DraftingCompass, arrow: ArrowUpRight, cross: Plus, pitchfork: GitFork, fibfan: Fan, fibtime: Timer, gannfan: Radius, circle: Circle, ellipse: Circle,
+  triangle: Triangle, polyline: PencilLine, highlighter: Highlighter, pricerange: MoveVertical, daterange: MoveHorizontal, range: Expand, callout: MessageSquare, pricelabel: Tag,
 };
 
 const PHONE = 768;
@@ -20,7 +23,6 @@ const ROW_HEIGHT = 36;
 
 interface Props {
   tool: DrawingTool;
-  hasSelection: boolean;
   count: number;
   replay: boolean;
   /** The symbol the Symbols tool places. */
@@ -28,17 +30,23 @@ interface Props {
   hidden: boolean;
   magnet: boolean;
   locked: boolean;
+  /** Stay in drawing mode: the tool stays picked after a drawing is placed. */
+  keep: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
   onMagnet: () => void;
   onLocked: () => void;
+  onKeep: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
   onTool: (tool: DrawingTool) => void;
   onStamp: (stamp: string) => void;
   onHidden: () => void;
-  onDelete: () => void;
   onClear: () => void;
 }
 
 /** The drawing rail: pick a tool, then click or drag on the chart. A group with several tools opens a menu. */
-export function DrawingToolbar({ tool, hasSelection, count, replay, stamp, hidden, magnet, locked, onTool, onStamp, onHidden, onMagnet, onLocked, onDelete, onClear }: Props) {
+export function DrawingToolbar({ tool, count, replay, stamp, hidden, magnet, locked, keep, canUndo, canRedo, onTool, onStamp, onHidden, onMagnet, onLocked, onKeep, onUndo, onRedo, onClear }: Props) {
   const [open, setOpen] = useState<{ id: string; top: number; left: number } | null>(null);
   /** The tool last used in each group: the one its button shows. */
   const [last, setLast] = useState<Record<string, DrawingTool>>({});
@@ -103,14 +111,21 @@ export function DrawingToolbar({ tool, hasSelection, count, replay, stamp, hidde
       <Button aria-label="Magnet" title="Magnet: new points stick to a candle's open, high, low or close" aria-pressed={magnet} variant={magnet ? "primary" : "secondary"} onClick={onMagnet}>
         <Magnet size={18} aria-hidden="true" />
       </Button>
+      <Button aria-label="Stay in drawing mode" title="Stay in drawing mode: the tool stays picked after each drawing. Press Escape to stop." aria-pressed={keep} variant={keep ? "primary" : "secondary"} onClick={onKeep}>
+        <Pin size={18} aria-hidden="true" />
+      </Button>
       <Button aria-label="Lock drawings" title={locked ? "Unlock drawings" : "Lock drawings so they cannot be moved"} aria-pressed={locked} variant={locked ? "primary" : "secondary"} onClick={onLocked}>
         {locked ? <Lock size={18} aria-hidden="true" /> : <LockOpen size={18} aria-hidden="true" />}
       </Button>
       <Button aria-label="Hide drawings" title={hidden ? "Show drawings" : "Hide drawings"} aria-pressed={hidden} onClick={onHidden}>
         {hidden ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
       </Button>
-      <Button aria-label="Delete selected drawing" title="Delete selected drawing (Delete key)" disabled={!hasSelection} onClick={onDelete}>
-        <Trash2 size={18} aria-hidden="true" />
+      <span className="drawing-separator" aria-hidden="true" />
+      <Button aria-label="Undo" title="Undo the last drawing change (Ctrl+Z)" disabled={!canUndo} onClick={onUndo}>
+        <Undo2 size={18} aria-hidden="true" />
+      </Button>
+      <Button aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={onRedo}>
+        <Redo2 size={18} aria-hidden="true" />
       </Button>
       <Button aria-label="Remove all drawings" title="Remove all drawings on this chart" disabled={count === 0}
         onClick={() => { if (window.confirm(`Remove all ${count} drawing${count === 1 ? "" : "s"} on this chart?`)) onClear(); }}>

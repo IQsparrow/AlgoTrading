@@ -379,7 +379,7 @@ export function ChartPane({
 
   const drawingsStorageKey = instrumentId ? drawingsKey(instrumentId, timeframe) : null;
   const {
-    drawings, visibleDrawings, tool, setTool, stamp, setStamp, hidden, toggleHidden, magnet, toggleMagnet, locked, toggleLocked, selectedDrawingId, setSelectedDrawingId, changeDrawings, deleteSelected, clearAll, handleKey,
+    visibleDrawings, tool, toolDone, stamp, magnet, locked, selectedDrawingId, setSelectedDrawingId, changeDrawings, handleKey, toolbar,
   } = useDrawings(drawingsStorageKey, active);
 
   /** Keys of the focused chart: Left and Right step a replay, Space plays or pauses it, Delete and Escape edit drawings. */
@@ -449,7 +449,7 @@ export function ChartPane({
           replay={replay}
           onDrawingsChange={changeDrawings}
           onSelectDrawing={setSelectedDrawingId}
-          onToolChange={setTool}
+          onToolChange={toolDone}
           syncTime={syncTime}
           onCrosshairTime={(time) => onCrosshairTime(index, time)}
         />
@@ -513,8 +513,7 @@ export function ChartPane({
         {replay && <span className="caption">Bars after the cursor are hidden. Click the chart, then use Left, Right and Space.</span>}
       </WorkspaceSlot>
       <WorkspaceSlot name="drawing" active={active}>
-        <DrawingToolbar tool={tool} hasSelection={selectedDrawingId !== null} count={drawings.length} replay={replay} stamp={stamp} hidden={hidden} magnet={magnet} locked={locked} onMagnet={toggleMagnet} onLocked={toggleLocked}
-          onTool={setTool} onStamp={setStamp} onHidden={toggleHidden} onDelete={deleteSelected} onClear={clearAll} />
+        <DrawingToolbar {...toolbar} replay={replay} />
       </WorkspaceSlot>
       <WorkspaceSlot name="info" active={active}>
         <section className="cw-info" aria-label="Instrument">
