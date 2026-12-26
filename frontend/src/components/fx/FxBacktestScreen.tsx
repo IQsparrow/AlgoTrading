@@ -10,6 +10,7 @@ import { exitReasonLabel, formatPercent } from "../../lib/format";
 import { BRIDGE_TIMEFRAME, EMPTY_COSTS, accountLeverage, costProblems, formatPrice, fxCostRows, isSynthetic, money, pairLabel, runOptions, runProblems, utcRange, type CostForm, type Problems, type RunForm } from "../../lib/fx";
 import { Badge } from "../ui/Badge";
 import { Banner } from "../ui/Banner";
+import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/Button";
 import { DataTable } from "../ui/DataTable";
 import { FormField } from "../ui/FormField";
@@ -43,16 +44,16 @@ function EquityLine({ curve }: { curve: { ts: string; equity: string }[] }) {
 }
 
 /** Forex backtest: the connection's broker symbols that have stored bars come first, then the offline sample pairs (docs/29 section 11.4). */
-export function FxBacktestScreen({ userId = null }: { userId?: string | null }) {
+export function FxBacktestScreen({ userId = null, onOpenStrategies }: { userId?: string | null; onOpenStrategies?: () => void }) {
   const { connections } = useBrokerConnections();
   if (connections === null) return <p className="ui-field-hint" role="status">Loading...</p>;
-  return <ForexBacktest connections={connections} userId={userId} />;
+  return <ForexBacktest connections={connections} userId={userId} onOpenStrategies={onOpenStrategies} />;
 }
 
 const SAMPLE_START = { currency: "USD", leverage: "30" };
 
 /** Forex backtest (B-24, W-6): run a saved strategy version on a broker symbol with stored bars or on a sample pair, and read the result. */
-function ForexBacktest({ connections, userId }: { connections: Mt5Connection[]; userId: string | null }) {
+function ForexBacktest({ connections, userId, onOpenStrategies }: { connections: Mt5Connection[]; userId: string | null; onOpenStrategies?: () => void }) {
   const [pairs, setPairs] = useState<FxPair[] | null>(null);
   const [picked, setConnectionId] = useSelectedConnection(userId);
   const connectionId = connections.some((c) => c.id === picked) ? picked : connections[0]?.id ?? "";
@@ -197,7 +198,8 @@ function ForexBacktest({ connections, userId }: { connections: Mt5Connection[]; 
       {loadError !== "" && <Banner tone="danger" text={loadError} />}
       {seriesError !== "" && <Banner tone="danger" text={seriesError} />}
       {(pairs === null || series === null) && loadError === "" && <p className="ui-field-hint" role="status">Loading...</p>}
-      {strategies !== null && strategies.length === 0 && <Banner tone="info" text="No strategies yet. Save one under Build → Strategies first." />}
+      {strategies !== null && strategies.length === 0 && <EmptyState message="No strategies yet. A backtest runs a saved strategy version, so build one first."
+        action={onOpenStrategies ? { label: "Build a strategy", onClick: onOpenStrategies } : undefined} />}
       {pairs !== null && series !== null && pairs.length === 0 && series.length === 0 && <Banner tone="info" text="No Forex pairs exist yet. Create them from Forex → Pairs and chart." />}
 
       {pairs !== null && series !== null && (pairs.length > 0 || series.length > 0) && strategies !== null && strategies.length > 0 && (

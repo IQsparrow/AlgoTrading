@@ -25,7 +25,7 @@ import {
   type ChainMode,
   type StrikeRow,
 } from "../lib/chain";
-import { formatMoney } from "../lib/format";
+import { formatIstDate, formatMoney } from "../lib/format";
 import { formatAsOf } from "../lib/market";
 import { sessionMissing } from "../lib/brokerSession";
 import { Badge } from "./ui/Badge";
@@ -185,7 +185,7 @@ export function OptionChain({ onUseInStrategy, session = null }: { onUseInStrate
           <p className="ui-field-hint">The as-of snapshot has synthetic prices only for the offline sample names. {underlying} has the live chain only.</p>
         )}
         {expiries.length > 0 && (
-          <Tabs label="Expiry" value={expiry} items={expiries.map((day) => ({ id: day, label: day }))}
+          <Tabs label="Expiry" value={expiry} items={expiries.map((day) => ({ id: day, label: formatIstDate(day) }))}
             onChange={(day) => {
               setExpiry(day);
               setAsOf(defaultAsOf(day, todayIst()));
