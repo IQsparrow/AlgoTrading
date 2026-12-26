@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { addWord, removeWord } from "../../lib/telegram";
 import { Button } from "../ui/Button";
 
@@ -10,13 +10,21 @@ interface Props {
   disabled?: boolean;
 }
 
-/** A list of words or phrases: type one, press Add or Enter; remove with the × on each. */
+/** A list of words or phrases: type one and press Add or Enter, or just move on; remove with the × on each. */
 export function WordListField({ label, hint, words, onChange, disabled }: Props) {
   const id = useId();
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  // Leaving the box adds what was typed, so a word is never lost for want of pressing Add.
+  const addedOnLeave = useRef(false);
+
   function add() {
+    if (addedOnLeave.current && draft.trim() === "") { // the Add press that took focus away: already added
+      addedOnLeave.current = false;
+      return;
+    }
+    addedOnLeave.current = false;
     const result = addWord(words, draft);
     setError(result.error);
     if (result.error === null) {
@@ -31,7 +39,8 @@ export function WordListField({ label, hint, words, onChange, disabled }: Props)
       <div className="tg-words-entry">
         <input id={id} type="text" value={draft} disabled={disabled} maxLength={80} aria-invalid={error !== null}
           aria-describedby={`${id}-hint${error !== null ? ` ${id}-error` : ""}`}
-          onChange={(event) => { setDraft(event.target.value); setError(null); }}
+          onChange={(event) => { setDraft(event.target.value); setError(null); addedOnLeave.current = false; }}
+          onBlur={() => { if (draft.trim() !== "") { add(); addedOnLeave.current = true; } }}
           onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); add(); } }} />
         <Button onClick={add} disabled={disabled} aria-label={`Add to ${label}`}>Add</Button>
       </div>
