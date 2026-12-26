@@ -60,7 +60,12 @@ outside text and must be rendered as plain text.
 
 A **signal link** joins one chat (by its numeric chat id) to one deployment the user owns. The deployment
 must be an outside-signal deployment (`signal_source = "external"`) on a paper account; a rules
-deployment is refused when the link is made and again when a message arrives. One chat may feed several
+deployment is refused when the link is made and again when a message arrives.
+
+Since D155 a link may instead point at an **MT5 demo bot** that takes outside signals
+(`mt5_deployment_id`; exactly one of the two targets is set). The reading, the rules, the log and
+everything in sections 2 and 4 to 7 are the same; what happens after the action is found is in
+`docs/29` section 17. Forex needs `MT5_SIGNALS_ENABLED=true` as well as the reader switch. One chat may feed several
 deployments (one link each); the pair chat + deployment is unique per user.
 
 Rules (`ParseRules`, stored as JSON on the link):

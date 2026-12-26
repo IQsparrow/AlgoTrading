@@ -1,4 +1,4 @@
-import type { Mt5BotMode, Mt5BotStatus, Mt5Decision, Mt5DecisionOutcome, Mt5DeploymentBody, Mt5OrderRecord } from "../api/mt5";
+import type { Mt5BotMode, Mt5BotSignal, Mt5BotStatus, Mt5Decision, Mt5DecisionOutcome, Mt5DeploymentBody, Mt5OrderRecord, Mt5SignalSource } from "../api/mt5";
 import type { Bar } from "./candles";
 import { SIGNAL_DOWN, SIGNAL_UP, type SignalMarker } from "./signals";
 import { cmp, fixed, nonNegative, parse, whole } from "./decimalQ";
@@ -16,6 +16,28 @@ export const STATUS_TEXT: Record<Mt5BotStatus, string> = {
 export const MODE_TEXT: Record<Mt5BotMode, string> = {
   approval: "Approval: you confirm each order",
   auto: "Auto: orders are sent at once",
+};
+
+export const SOURCE_TEXT: Record<Mt5SignalSource, string> = {
+  rules: "The strategy's entry rules",
+  external: "Outside signals (Telegram)",
+};
+
+export const SOURCE_HINT =
+  "The bot enters only when a linked Telegram chat asks. The stop, target and lots stay this bot's own; a message never sets them.";
+
+export const SIGNAL_STATUS_TEXT: Record<Mt5BotSignal["status"], string> = {
+  queued: "Waiting for the bar to close",
+  taken: "Taken",
+  not_taken: "Not taken",
+  expired: "Dropped",
+  replaced: "Replaced",
+};
+
+export const SIGNAL_ACTION_TEXT: Record<Mt5BotSignal["action"], string> = {
+  ENTER_LONG: "Enter long",
+  ENTER_SHORT: "Enter short",
+  EXIT: "Exit",
 };
 
 export const OUTCOME_TEXT: Record<Mt5DecisionOutcome, string> = {
@@ -131,11 +153,12 @@ export interface FormState {
   lossLimit: string;
   onStop: Mt5DeploymentBody["on_stop"];
   label: string;
+  signalSource: Mt5SignalSource;
 }
 
 export const EMPTY_FORM: FormState = {
   versionId: "", symbol: "", timeframe: "M5", sizingMethod: "fixed_lots", sizingValue: "0.01", mode: "approval",
-  maxOpen: "1", maxTrades: "", lossLimit: "", onStop: "keep", label: "",
+  maxOpen: "1", maxTrades: "", lossLimit: "", onStop: "keep", label: "", signalSource: "rules",
 };
 
 /** The request body from the form, or the first thing wrong with it. Amounts stay text. */
@@ -162,6 +185,7 @@ export function bodyFromForm(form: FormState): { body: Mt5DeploymentBody } | { e
       daily_loss_limit: form.lossLimit === "" ? null : form.lossLimit,
       on_stop: form.onStop,
       label: form.label.trim(),
+      signal_source: form.signalSource,
     },
   };
 }

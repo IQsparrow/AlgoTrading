@@ -105,7 +105,10 @@ export interface TelegramLink {
   id: string;
   chat_id: number;
   chat_title: string;
-  deployment_id: string;
+  /** Exactly one of the two is set: a paper deployment, or an MT5 demo bot that takes outside signals. */
+  deployment_id: string | null;
+  mt5_deployment_id: string | null;
+  target: "paper" | "mt5";
   label: string;
   enabled: boolean;
   rules: TelegramRules;
@@ -153,7 +156,9 @@ export const checkTelegramConnection = (): Promise<{ ok: boolean; message: strin
 export const listTelegramChats = (): Promise<{ items: TelegramChat[] }> => apiRequest(`${BASE}/chats`);
 export const listTelegramLinks = (): Promise<{ items: TelegramLink[] }> => apiRequest(`${BASE}/links`);
 
-export const createTelegramLink = (body: { chat_id: number; deployment_id: string; rules: TelegramRules; label?: string; enabled?: boolean }): Promise<TelegramLink> =>
+export const createTelegramLink = (
+  body: { chat_id: number; rules: TelegramRules; label?: string; enabled?: boolean } & ({ deployment_id: string } | { mt5_deployment_id: string }),
+): Promise<TelegramLink> =>
   apiRequest(`${BASE}/links`, json("POST", body));
 export const updateTelegramLink = (id: string, body: Partial<Pick<TelegramLink, "label" | "rules" | "enabled">>): Promise<TelegramLink> =>
   apiRequest(`${BASE}/links/${id}`, json("PATCH", body));

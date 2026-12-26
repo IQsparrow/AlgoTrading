@@ -19,7 +19,7 @@ vi.mock("../../api/mt5", async (importOriginal) => ({
   listMt5Connections: vi.fn(), listMt5Deployments: vi.fn(), previewMt5Deployment: vi.fn(), createMt5Deployment: vi.fn(), getMt5Deployment: vi.fn(),
   startMt5Deployment: vi.fn(), pauseMt5Deployment: vi.fn(), stopMt5Deployment: vi.fn(), deleteMt5Deployment: vi.fn(), listMt5Decisions: vi.fn(),
   listMt5DeploymentOrders: vi.fn(), getMt5DeploymentResults: vi.fn(), listMt5Approvals: vi.fn(), approveMt5Order: vi.fn(), rejectMt5Order: vi.fn(),
-  getMt5Watch: vi.fn(), putMt5Risk: vi.fn(), listMt5Symbols: vi.fn(), getMt5Indicator: vi.fn(),
+  listMt5Signals: vi.fn(), getMt5Watch: vi.fn(), putMt5Risk: vi.fn(), listMt5Symbols: vi.fn(), getMt5Indicator: vi.fn(),
 }));
 vi.mock("../../api/strategies", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/strategies")>()),
@@ -35,7 +35,7 @@ const conn = (over: Partial<Mt5Connection> = {}): Mt5Connection => ({
 
 const bot = (over: Partial<Mt5Deployment> = {}): Mt5Deployment => ({
   id: "d1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", connection_id: "c1", label: "EMA cross", strategy_id: "s1", strategy_name: "EMA 9/21", strategy_version_id: "v1", strategy_version: 2, signal_model: null,
-  symbol: "EURUSD.m", timeframe: "M1", sizing: { method: "fixed_lots", value: "0.01" }, mode: "auto",
+  symbol: "EURUSD.m", timeframe: "M1", sizing: { method: "fixed_lots", value: "0.01" }, mode: "auto", signal_source: "rules",
   limits: { max_open_positions: 1, max_trades_per_day: null, daily_loss_limit: null }, on_stop: "keep", status: "running", status_note: "", bars_needed: 100,
   last_bar_at: null, gap: null, open_positions: [], pending_entries: 0, today: "0.00", started_at: null, stopped_at: null, created_at: "2026-12-04T10:00:00+00:00", ...over,
 });
@@ -96,6 +96,8 @@ describe("bot helpers", () => {
   it("builds the request from the form with amounts as text, and names the first problem", () => {
     const ok = bodyFromForm({ ...EMPTY_FORM, versionId: "v1", symbol: "EURUSD.m", sizingValue: "0.010", lossLimit: "50.5", maxTrades: "4" });
     expect(ok).toEqual({ body: expect.objectContaining({ sizing: { method: "fixed_lots", value: "0.010" }, daily_loss_limit: "50.5", max_trades_per_day: 4, max_open_positions: 1 }) });
+    expect(ok).toEqual({ body: expect.objectContaining({ signal_source: "rules" }) }); // the strategy's own rules unless chosen otherwise
+    expect(bodyFromForm({ ...EMPTY_FORM, versionId: "v1", symbol: "XAUUSD.m", signalSource: "external" })).toEqual({ body: expect.objectContaining({ signal_source: "external" }) });
     expect(bodyFromForm({ ...EMPTY_FORM, symbol: "EURUSD.m" })).toEqual({ error: "Choose a strategy version." });
     expect(bodyFromForm({ ...EMPTY_FORM, versionId: "v1" })).toEqual({ error: "Choose a symbol." });
     expect(bodyFromForm({ ...EMPTY_FORM, versionId: "v1", symbol: "X", sizingValue: "0" })).toEqual({ error: "Lots must be a number above zero." });
@@ -125,7 +127,7 @@ describe("Bots screen", () => {
       bots_enabled: true,
       items: [
         bot({ open_positions: [{ ticket: 5, side: "buy", volume: "0.01", price_open: "1.08", sl: "1.07", tp: "1.09", profit: "1.20" }], today: "-1.40" }),
-        bot({ id: "d2", label: "RSI rule", symbol: "XAUUSD.m", timeframe: "M5", mode: "approval", status: "paused", today: "3.00" }),
+        bot({ id: "d2", label: "RSI rule", symbol: "XAUUSD.m", timeframe: "M5", mode: "approval", status: "paused", today: "3.00", signal_source: "external" }),
       ],
     });
     render(<Mt5BotsScreen userId="u1" />);
@@ -138,7 +140,8 @@ describe("Bots screen", () => {
     expect(rows[1].textContent).toContain("Running");
     expect(rows[1].textContent).toContain("buy 0.01");
     expect(rows[1].textContent).toContain("-1.40");
-    expect(rows[2].textContent).toContain("Approval");
+    expect(rows[1].textContent).not.toContain("Signals");
+    expect(rows[2].textContent).toContain("Approval · Signals"); // a bot fed by outside signals says so
     expect(rows[2].textContent).toContain("Paused");
     expect(rows[2].textContent).toContain("+3.00");
     expect(screen.getAllByText("DEMO").length).toBeGreaterThan(0);
@@ -235,6 +238,26 @@ describe("Create flow", () => {
     expect(vi.mocked(api.createMt5Deployment).mock.calls[0][0]).toBe("c1");
   });
 
+  it("makes a bot that takes outside signals, and says the message never sets the stop or the size", async () => {
+    vi.mocked(api.previewMt5Deployment).mockResolvedValue({
+      ok: true, problem: null, bars_needed: 100, history_days: 4, late_window_seconds: 10, margin_mode: "hedging",
+      checks: [{ name: "signals_switch", text: "MT5_SIGNALS_ENABLED is true on the server (outside-signal bots)" }],
+      bot_checks: ["the stop loss, target and lots are this bot's own, never the message's"],
+    });
+    vi.mocked(api.createMt5Deployment).mockResolvedValue(bot({ signal_source: "external" }));
+    render(<Mt5BotForm connection={conn()} onCreated={vi.fn()} onCancel={vi.fn()} />);
+    const source = (await screen.findByLabelText("Entries come from")) as HTMLSelectElement;
+    expect(source.value).toBe("rules");
+    fireEvent.change(source, { target: { value: "external" } });
+    expect(screen.getByText(/a message never sets them/)).toBeTruthy();
+    await fill();
+    expect(screen.getByRole("region", { name: "Review" }).textContent).toContain("Outside signals (Telegram)");
+    expect(await screen.findByText("signals_switch", {}, { timeout: 3000 })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Create bot" }));
+    await waitFor(() => expect(api.createMt5Deployment).toHaveBeenCalled());
+    expect(vi.mocked(api.createMt5Deployment).mock.calls[0][1]).toMatchObject({ signal_source: "external", mode: "approval" });
+  });
+
   it("shows the server's reason when a bot cannot be made, and keeps Create disabled", async () => {
     vi.mocked(api.previewMt5Deployment).mockResolvedValue({ ok: false, problem: "this strategy uses partial exits, which run in the Indian backtest only" });
     render(<Mt5BotForm connection={conn()} onCreated={vi.fn()} onCancel={vi.fn()} />);
@@ -271,6 +294,31 @@ describe("Bot page", () => {
     expect(rows[1].textContent).toContain("rules true: long entry");
     expect(rows[2].textContent).toContain("Late, no action");
     expect(rows[2].textContent).toContain("arrived 12 s after its close");
+  });
+
+  it("shows the signals an outside-signal bot received and what became of each, and no Signals tab for a rules bot", async () => {
+    load({ signal_source: "external" });
+    vi.mocked(api.listMt5Signals).mockResolvedValue({ enabled: false, items: [
+      { id: "g1", action: "ENTER_SHORT", source: "telegram", note: "Telegram chat -1001234567890 message 41", status: "taken", detail: "order queued: 0.01 lots sell", received_at: "2026-12-04T10:05:20+00:00", settled_at: "2026-12-04T10:06:01+00:00" },
+      { id: "g2", action: "ENTER_LONG", source: "telegram", note: "", status: "expired", detail: "its bar had passed; nothing is acted on late", received_at: "2026-12-04T09:00:00+00:00", settled_at: "2026-12-04T10:06:01+00:00" },
+    ] });
+    const view = page();
+    expect(await screen.findByText(/Entries come only from outside signals/)).toBeTruthy();
+    expect(api.listMt5Signals).not.toHaveBeenCalled(); // read only once the tab is open
+    fireEvent.click(screen.getByRole("tab", { name: "Signals" }));
+    const table = await screen.findByRole("region", { name: "Outside signals this bot received" });
+    const rows = within(table).getAllByRole("row");
+    expect(rows[1].textContent).toContain("Enter short");
+    expect(rows[1].textContent).toContain("Taken");
+    expect(rows[2].textContent).toContain("Dropped");
+    expect(rows[2].textContent).toContain("nothing is acted on late");
+    expect(screen.getByText(/Outside signals are switched off on this server/)).toBeTruthy();
+    view.unmount();
+
+    load();
+    page();
+    await screen.findByRole("region", { name: "Decisions, one for each closed bar" });
+    expect(screen.queryByRole("tab", { name: "Signals" })).toBeNull();
   });
 
   it("shows the bot's orders and its results from the deals", async () => {

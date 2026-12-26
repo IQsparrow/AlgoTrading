@@ -105,6 +105,8 @@ class Settings(BaseSettings):
     public_app_url: str = ""
     mt5_orders_enabled: bool = False  # D115: the server switch for MT5 orders (demo accounts only)
     mt5_bots_enabled: bool = False  # D116: the server switch for MT5 bots; orders must be on too
+    # D155: the server switch for outside signals (Telegram) on MT5 bots; orders and bots too
+    mt5_signals_enabled: bool = False
 
     # Alerts (Q5). Every channel is optional and configured only here; secrets are never logged.
     telegram_bot_token: SecretStr = SecretStr("")

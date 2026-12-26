@@ -52,7 +52,9 @@ class LoginPassword(BaseModel):
 class LinkCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     chat_id: int = Field(ge=-(2**62), le=2**62)
-    deployment_id: str = Field(min_length=1, max_length=64)
+    # Exactly one target: an outside-signal paper deployment, or an outside-signal MT5 bot (D155).
+    deployment_id: str | None = Field(default=None, min_length=1, max_length=64)
+    mt5_deployment_id: str | None = Field(default=None, min_length=1, max_length=64)
     rules: ParseRules
     label: str = Field(default="", max_length=64)
     enabled: bool = False
@@ -215,6 +217,7 @@ def create_link(
         user,
         chat_id=body.chat_id,
         deployment_id=body.deployment_id,
+        mt5_deployment_id=body.mt5_deployment_id,
         rules=body.rules,
         label=body.label,
         enabled=body.enabled,

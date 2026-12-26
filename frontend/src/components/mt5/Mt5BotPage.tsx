@@ -2,11 +2,11 @@ import { useState } from "react";
 import { errorMessage } from "../../api/client";
 import {
   deleteMt5Deployment, pauseMt5Deployment, startMt5Deployment, stopMt5Deployment,
-  type Mt5BotTrade, type Mt5Connection,
+  type Mt5BotSignal, type Mt5BotTrade, type Mt5Connection,
 } from "../../api/mt5";
 import { chartHref } from "../../lib/mt5Chart";
 import { encodeTlb } from "../../lib/mt5Tlb";
-import { canStart, isLive, MODE_TEXT, moneyTone, signedMoney, STATUS_TEXT } from "../../lib/mt5Bots";
+import { canStart, isLive, MODE_TEXT, moneyTone, SIGNAL_ACTION_TEXT, SIGNAL_STATUS_TEXT, signedMoney, STATUS_TEXT } from "../../lib/mt5Bots";
 import { istUtcTextIso } from "../../lib/mt5Market";
 import { trim } from "../../lib/mt5Orders";
 import { Badge } from "../ui/Badge";
@@ -15,10 +15,11 @@ import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { DataTable, type TableColumn } from "../ui/DataTable";
+import { InlineNote } from "../ui/InlineNote";
 import { KpiCard } from "../ui/KpiCard";
 import { Tabs } from "../ui/Tabs";
 import { Mt5OrdersLog } from "./Mt5OrdersLog";
-import { useMt5BotPage } from "./useMt5Bots";
+import { useMt5BotPage, useMt5BotSignals } from "./useMt5Bots";
 import { decisionColumns } from "./decisionColumns";
 
 const timeCell = (iso: string) => {
@@ -38,6 +39,14 @@ const tradeColumns = (currency: string): TableColumn<Mt5BotTrade>[] => [
   { key: "net", label: `Net (${currency})`, numeric: true, render: (t) => <span className={`ui-value-${moneyTone(t.net)}`}>{signedMoney(t.net, "")}</span> },
 ];
 
+const signalColumns: TableColumn<Mt5BotSignal>[] = [
+  { key: "received", label: "Received", render: (s) => timeCell(s.received_at) },
+  { key: "action", label: "Asked", render: (s) => SIGNAL_ACTION_TEXT[s.action] },
+  { key: "status", label: "Result", render: (s) => <Badge variant={s.status === "taken" ? "reviewed" : s.status === "queued" ? "status" : "review"}>{SIGNAL_STATUS_TEXT[s.status]}</Badge> },
+  { key: "detail", label: "Why", render: (s) => s.detail || "--" },
+  { key: "from", optional: true, label: "From", render: (s) => s.note || s.source },
+];
+
 interface Props {
   connection: Mt5Connection;
   deploymentId: string;
@@ -54,6 +63,8 @@ export function Mt5BotPage({ connection, deploymentId, onBack, onChanged }: Prop
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState<"stop" | "delete" | null>(null);
   const d = page.detail;
+  const external = d?.signal_source === "external";
+  const signals = useMt5BotSignals(connection.id, deploymentId, external && tab === "signals");
 
   async function run(name: string, call: () => Promise<unknown>, after?: () => void) {
     setBusy(name);
@@ -91,6 +102,7 @@ export function Mt5BotPage({ connection, deploymentId, onBack, onChanged }: Prop
       </div>
       <p className="ui-field-hint">
         {d.strategy_name ?? "Strategy"} version {d.strategy_version ?? "?"} on {d.symbol}, {d.timeframe}. {MODE_TEXT[d.mode]}.{" "}
+        {external && "Entries come only from outside signals (Telegram); the stop, target and lots are this bot's own. "}
         Size: {d.sizing.method === "fixed_lots" ? `${d.sizing.value} lots` : `${d.sizing.value}% of the balance at risk`}.{" "}
         At most {d.limits.max_open_positions} open
         {d.limits.max_trades_per_day !== null && `, ${d.limits.max_trades_per_day} trades a day`}
@@ -114,8 +126,17 @@ export function Mt5BotPage({ connection, deploymentId, onBack, onChanged }: Prop
       {page.error !== "" && <Banner tone="danger" text={page.error} />}
 
       <Tabs label="Bot details" value={tab} onChange={setTab} items={[
-        { id: "decisions", label: "Decisions" }, { id: "orders", label: "Orders" }, { id: "results", label: "Results" }, { id: "events", label: "Events" },
+        { id: "decisions", label: "Decisions" }, ...(external ? [{ id: "signals", label: "Signals" }] : []),
+        { id: "orders", label: "Orders" }, { id: "results", label: "Results" }, { id: "events", label: "Events" },
       ]} />
+      {tab === "signals" && external && (
+        <>
+          {!signals.enabled && <InlineNote tone="warn" text="Outside signals are switched off on this server (MT5_SIGNALS_ENABLED). Messages are logged and refused until it is on." />}
+          {signals.error !== "" && <InlineNote tone="danger" text={signals.error} />}
+          <DataTable label="Outside signals this bot received" columns={signalColumns} rows={signals.items ?? []} rowKey={(s) => s.id} loading={signals.items === null && signals.error === ""}
+            emptyMessage="No signal has reached this bot yet. Link a chat under Settings, Connections, Telegram." dense />
+        </>
+      )}
       {tab === "decisions" && (
         <DataTable label="Decisions, one for each closed bar" columns={decisionColumns} rows={page.decisions ?? []} rowKey={(r) => r.id} loading={page.decisions === null}
           emptyMessage="No bar has closed since this bot started running." dense />

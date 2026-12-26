@@ -709,15 +709,29 @@ class TelegramChat(UUIDMixin, TimestampMixin, Base):
 
 
 class TelegramLink(UUIDMixin, TimestampMixin, Base):
-    """One chat feeding one outside-signal paper deployment, with the user's parse rules."""
+    """One chat feeding one outside-signal deployment (paper, or an MT5 demo bot), with the user's
+    parse rules."""
 
     __tablename__ = "telegram_links"
     __table_args__ = (
         UniqueConstraint("user_id", "chat_id", "deployment_id", name="uq_telegram_link_target"),
+        UniqueConstraint(
+            "user_id", "chat_id", "mt5_deployment_id", name="uq_telegram_link_mt5_target"
+        ),
+        CheckConstraint(
+            "(deployment_id IS NULL) <> (mt5_deployment_id IS NULL)",
+            name="ck_telegram_links_one_target",
+        ),
     )
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     connection_id: Mapped[str] = mapped_column(ForeignKey("telegram_connections.id"), index=True)
-    deployment_id: Mapped[str] = mapped_column(ForeignKey("paper_deployments.id"), index=True)
+    # Exactly one target: an outside-signal paper deployment, or an outside-signal MT5 bot (D155).
+    deployment_id: Mapped[str | None] = mapped_column(
+        ForeignKey("paper_deployments.id"), index=True, nullable=True
+    )
+    mt5_deployment_id: Mapped[str | None] = mapped_column(
+        ForeignKey("mt5_deployments.id"), index=True, nullable=True
+    )
     chat_id: Mapped[int] = mapped_column(BigInteger)
     label: Mapped[str] = mapped_column(String(64), default="")
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -989,6 +1003,9 @@ class Mt5Deployment(UUIDMixin, TimestampMixin, Base):
             "status IN ('stopped', 'starting', 'running', 'paused', 'error')",
             name="ck_mt5_deployments_status",
         ),
+        CheckConstraint(
+            "signal_source IN ('rules', 'external')", name="ck_mt5_deployments_signal_source"
+        ),
         Index("ix_mt5_deployments_connection", "connection_id", "status"),
     )
     connection_id: Mapped[str] = mapped_column(ForeignKey("mt5_connections.id"))
@@ -999,6 +1016,9 @@ class Mt5Deployment(UUIDMixin, TimestampMixin, Base):
     sizing_method: Mapped[str] = mapped_column(String(16))  # fixed_lots | risk_percent
     sizing_value: Mapped[Decimal] = mapped_column(PRICE)
     mode: Mapped[str] = mapped_column(String(8), default="approval")  # approval | auto
+    # rules: the strategy's entry rules decide. external: an outside signal asks (D155); the
+    # strategy still supplies the stop, the target, the sessions and its exit rules.
+    signal_source: Mapped[str] = mapped_column(String(8), default="rules")
     max_open_positions: Mapped[int] = mapped_column(Integer, default=1)
     max_trades_per_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
     daily_loss_limit: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
@@ -1066,6 +1086,34 @@ class Mt5BotEvent(UUIDMixin, Base):
     kind: Mapped[str] = mapped_column(String(24))
     text: Mapped[str] = mapped_column(String(200), default="")
     order_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class Mt5Signal(UUIDMixin, Base):
+    """An outside signal for an MT5 bot (D155): a request to enter or exit, decided at the close of
+    the bar it arrived in. It names no symbol, price or size; those are the bot's own."""
+
+    __tablename__ = "mt5_signals"
+    __table_args__ = (
+        UniqueConstraint("deployment_id", "dedupe_key", name="uq_mt5_signals_once"),
+        CheckConstraint(
+            "action IN ('ENTER_LONG', 'ENTER_SHORT', 'EXIT')", name="ck_mt5_signals_action"
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'taken', 'not_taken', 'expired', 'replaced')",
+            name="ck_mt5_signals_status",
+        ),
+        Index("ix_mt5_signals_deployment", "deployment_id", "status", "received_at"),
+    )
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("mt5_deployments.id"))
+    action: Mapped[str] = mapped_column(String(12))
+    source: Mapped[str] = mapped_column(String(16))  # telegram
+    dedupe_key: Mapped[str] = mapped_column(String(80))
+    note: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(10), default="queued")
+    detail: Mapped[str] = mapped_column(String(200), default="")
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class LoginReminderSend(UUIDMixin, Base):

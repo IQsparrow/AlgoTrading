@@ -30,12 +30,15 @@ from app.db.models import (
     Mt5Decision,
     Mt5Deployment,
     Mt5Order,
+    Mt5Signal,
     Mt5Symbol,
     Strategy,
     StrategyVersion,
+    TelegramLink,
+    TelegramMessage,
     User,
 )
-from app.mt5 import clean, history, risk, service, symbols
+from app.mt5 import clean, history, risk, service, signals, symbols
 from app.mt5 import orders as order_flow
 from app.strategies.checks_v15 import refuse_backtest_only
 from app.strategies.dsl import StrategyDSL
@@ -96,6 +99,7 @@ class Params:
     daily_loss_limit: Decimal | None
     on_stop: str
     label: str
+    signal_source: str = signals.RULES
 
 
 def _decimal(raw: Any, name: str) -> Decimal:
@@ -125,6 +129,9 @@ def parse_params(raw: dict[str, Any]) -> Params:
     if loss is not None and loss <= ZERO:
         raise ValidationError("daily_loss_limit must be more than 0")
     trades = raw.get("max_trades_per_day")
+    signal_source = raw.get("signal_source", signals.RULES)
+    if signal_source not in signals.SIGNAL_SOURCES:
+        raise ValidationError(f"signal_source must be one of {', '.join(signals.SIGNAL_SOURCES)}")
     return Params(
         strategy_version_id=clean.text(raw.get("strategy_version_id"), "strategy_version_id", 64),
         symbol=clean.symbol_name(raw.get("symbol"), "symbol"),
@@ -141,6 +148,7 @@ def parse_params(raw: dict[str, Any]) -> Params:
         daily_loss_limit=loss,
         on_stop=on_stop,
         label=clean.text(raw.get("label", ""), "label", 64) if raw.get("label") else "",
+        signal_source=signal_source,
     )
 
 
@@ -202,6 +210,16 @@ def check_symbol(db: Session, row: Mt5Connection, p: Params) -> Mt5Symbol:
     return sym
 
 
+def check_signal_source(dsl: StrategyDSL, p: Params) -> None:
+    """An outside-signal bot (D155) takes its entries from requests, so a strategy that makes its
+    own entries from a built-in model cannot be one."""
+    if p.signal_source == signals.EXTERNAL and dsl.signal_model is not None:
+        raise ValidationError(
+            "a strategy with a built-in signal model makes its own entries; "
+            "choose a rules strategy for a bot that takes outside signals"
+        )
+
+
 def need_demo(row: Mt5Connection) -> None:
     demo = service.is_demo(row)
     if demo is None:
@@ -215,6 +233,7 @@ def create(db: Session, user: User, row: Mt5Connection, p: Params, now: datetime
     version, _strategy, dsl = load_strategy(db, user, p.strategy_version_id)
     check_symbol(db, row, p)
     check_model_account(dsl, row)
+    check_signal_source(dsl, p)
     dep = Mt5Deployment(
         connection_id=row.id,
         strategy_version_id=version.id,
@@ -228,6 +247,7 @@ def create(db: Session, user: User, row: Mt5Connection, p: Params, now: datetime
         max_trades_per_day=p.max_trades_per_day,
         daily_loss_limit=p.daily_loss_limit,
         on_stop=p.on_stop,
+        signal_source=p.signal_source,
         status="stopped",
         status_note="",
         bars_needed=bars_needed(dsl),
@@ -243,6 +263,7 @@ def create(db: Session, user: User, row: Mt5Connection, p: Params, now: datetime
 CHECK_TEXT: tuple[tuple[str, str], ...] = (
     ("server_switch", "MT5_ORDERS_ENABLED is true on the server"),
     ("bots_switch", "MT5_BOTS_ENABLED is true on the server"),
+    ("signals_switch", "MT5_SIGNALS_ENABLED is true on the server (outside-signal bots)"),
     ("account_demo", "the account is a demo account (the app and the bridge both check)"),
     ("bridge_online", "the bridge checked in under 3 seconds ago"),
     ("terminal_trading_allowed", "the terminal is connected and allows trading"),
@@ -270,8 +291,22 @@ def requirements(db: Session, row: Mt5Connection, dsl: StrategyDSL, p: Params) -
         "bars_needed": needed,
         "history_days": round(needed * seconds / 86400 * 2 + 3),
         "late_window_seconds": int(late_window(p.timeframe).total_seconds()),
-        "checks": [{"name": n, "text": t} for n, t in CHECK_TEXT],
+        "checks": [
+            {"name": n, "text": t}
+            for n, t in CHECK_TEXT
+            if n != "signals_switch" or p.signal_source == signals.EXTERNAL
+        ],
         "bot_checks": [
+            *(
+                [
+                    "entries come only from outside signals (Telegram); the strategy's entry "
+                    "rules are not used",
+                    "a signal is decided at the close of the bar it arrived in, or dropped",
+                    "the stop loss, target and lots are this bot's own, never the message's",
+                ]
+                if p.signal_source == signals.EXTERNAL
+                else []
+            ),
             f"at most {p.max_open_positions} open position(s) of this bot",
             "a bot manages only the positions it opened",
             "entries only when the closed bar arrives within the late window",
@@ -327,6 +362,8 @@ def _start_locked(
         raise BotsOff("bots are switched off at the server (MT5_BOTS_ENABLED)")
     if not settings.mt5_orders_enabled:
         raise BotsOff("orders are switched off at the server (MT5_ORDERS_ENABLED); bots need them")
+    if signals.is_external(dep) and not settings.mt5_signals_enabled:
+        raise BotsOff(signals.SWITCH_OFF)
     if dep.status in ACTIVE:
         raise BotConflict(f"the bot is already {dep.status}")
     need_demo(row)
@@ -412,6 +449,7 @@ def pause(db: Session, dep: Mt5Deployment, now: datetime) -> Mt5Deployment:
     dep.status = "paused"
     dep.status_note = "paused by the owner; open positions are kept, resting orders are cancelled"
     drop_waiting(db, dep, now, "paused: waiting approvals dropped")
+    signals.drop_queued(db, dep, "the bot was paused; the signal is dropped", now)
     row = db.get(Mt5Connection, dep.connection_id)
     if row is not None:
         risk.cancel_queued_openings(db, row, "the bot was paused", now, source_of(dep))
@@ -429,6 +467,7 @@ def stop(db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetime) -> 
     dep.warmup_request_id = dep.gap_request_id = None
     dep.gap_from = dep.gap_to = None
     drop_waiting(db, dep, now, "stopped: waiting approvals dropped")
+    signals.drop_queued(db, dep, "the bot was stopped; the signal is dropped", now)
     risk.cancel_queued_openings(db, row, "the bot was stopped", now, source_of(dep))
     _event(db, dep, "stopped", f"stopped by the owner; on_stop is {dep.on_stop}", now)
     db.commit()
@@ -453,8 +492,12 @@ def remove(db: Session, dep: Mt5Deployment) -> None:
     """Remove a stopped bot with its decisions. Its orders stay in the order log."""
     if dep.status in LIVE:
         raise BotConflict("stop the bot before deleting it")
-    for model in (Mt5Approval, Mt5BotEvent, Mt5Decision):
+    for model in (Mt5Approval, Mt5BotEvent, Mt5Decision, Mt5Signal):
         db.execute(delete(model).where(model.deployment_id == dep.id))
+    # A Telegram link that fed this bot has nothing left to feed: it goes, with its message log.
+    links = select(TelegramLink.id).where(TelegramLink.mt5_deployment_id == dep.id)
+    db.execute(delete(TelegramMessage).where(TelegramMessage.link_id.in_(links)))
+    db.execute(delete(TelegramLink).where(TelegramLink.mt5_deployment_id == dep.id))
     db.delete(dep)
     db.commit()
 
@@ -825,6 +868,7 @@ def to_public(db: Session, row: Mt5Connection, dep: Mt5Deployment, now: datetime
         "timeframe": dep.timeframe,
         "sizing": {"method": dep.sizing_method, "value": clean.show(dep.sizing_value)},
         "mode": dep.mode,
+        "signal_source": dep.signal_source,
         "limits": {
             "max_open_positions": dep.max_open_positions,
             "max_trades_per_day": dep.max_trades_per_day,

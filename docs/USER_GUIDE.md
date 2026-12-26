@@ -497,6 +497,16 @@ Risk checks before every paper order: kill switch, lot multiple, margin, entry w
 
 **Telegram signals** (`Automation › Signals`): read trade calls from a Telegram channel and run them as paper trades. Messages are treated as untrusted text. See docs/27.
 
+**Telegram signals for Forex (MT5 demo).** A channel can also ask an MT5 demo bot to enter or exit:
+
+1. On the server set `MT5_SIGNALS_ENABLED=true` (with `MT5_ORDERS_ENABLED`, `MT5_BOTS_ENABLED` and `TELEGRAM_READER_ENABLED`) and restart the backend.
+2. Build a strategy that holds the stop loss and target you want (its entry rules are not used).
+3. Forex › Automation › New bot: choose it, the symbol (for example XAUUSD) and a short timeframe, and set **Entries come from** to *Outside signals (Telegram)*. Leave the mode on Approval at first.
+4. Settings › Connections › Telegram › Link a chat: choose the chat, set **Send signals to** to the bot, and write the words that mean buy, sell and exit. Switch the link on.
+5. Start the bot. A matching message is acted on when its bar closes; the bot's Signals tab shows each one and why it was or was not taken.
+
+The message gives the direction only. The lots, stop loss, target and limits are the bot's own. See docs/29 section 17.
+
 ---
 
 ## 11. Activity: journal and daily summary

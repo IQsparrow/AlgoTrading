@@ -318,6 +318,14 @@ class _Checker:
                 "bots are switched on at the server",
                 "bots are switched off at the server (MT5_BOTS_ENABLED)",
             )
+            if self.req.action in OPENING and _takes_signals(self.db, self.source):
+                # Only an entry: a close or a tighter stop is never held back by this switch.
+                self.need(
+                    "signals_switch",
+                    get_settings().mt5_signals_enabled,
+                    "outside signals are switched on at the server",
+                    "outside signals are switched off at the server (MT5_SIGNALS_ENABLED)",
+                )
         account = row.account_json
         self.need(
             "account_demo",
@@ -741,6 +749,14 @@ class _Checker:
 # ------------------------------------------------------------------ placing an order
 
 
+def _takes_signals(db: Session, source: str) -> bool:
+    """Whether the order comes from a bot whose entries are outside signals (D155)."""
+    found = db.scalar(
+        select(Mt5Deployment.signal_source).where(Mt5Deployment.id == source[len(BOT_SOURCE) :])
+    )
+    return found == "external"
+
+
 def _short(text: str, limit: int = 200) -> str:
     return text[:limit]
 
@@ -973,6 +989,8 @@ def regate(db: Session, row: Mt5Connection, order: Mt5Order) -> str | None:
             )
             if status != "running":
                 return "the bot is no longer running; its entry was not delivered"
+            if _takes_signals(db, order.source) and not settings.mt5_signals_enabled:
+                return "outside signals are switched off at the server; the entry was not delivered"
     return None
 
 

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as ai from "../../api/ai";
 import { ApiError } from "../../api/client";
 import * as paper from "../../api/paper";
+import * as mt5 from "../../api/mt5";
 import * as api from "../../api/telegram";
 import type { TelegramConnection, TelegramLink, TelegramStatus } from "../../api/telegram";
 import { EMPTY_RULES } from "../../lib/telegram";
@@ -15,6 +16,7 @@ vi.mock("../../api/telegram", () => ({
   listTelegramMessages: vi.fn(), testTelegramParse: vi.fn(),
 }));
 vi.mock("../../api/paper", () => ({ listAccounts: vi.fn(), listDeployments: vi.fn() }));
+vi.mock("../../api/mt5", () => ({ listMt5Connections: vi.fn(), listMt5Deployments: vi.fn() }));
 vi.mock("../../api/ai", () => ({ getAiUsage: vi.fn() }));
 
 const SECRET = "123456:test-token-value";
@@ -31,11 +33,13 @@ const status = (over: Partial<TelegramStatus> = {}): TelegramStatus => ({
   connection: null, links: { total: 0, enabled: 0 }, log_retention: { days: 14, rows: 5000 }, ...over,
 });
 const link: TelegramLink = {
-  id: "l1", chat_id: -1001, chat_title: "Nifty calls", deployment_id: "d1", label: "", enabled: false, status_note: null, created_at: "", updated_at: "",
+  id: "l1", chat_id: -1001, chat_title: "Nifty calls", deployment_id: "d1", mt5_deployment_id: null, target: "paper", label: "", enabled: false, status_note: null, created_at: "", updated_at: "",
   rules: { ...EMPTY_RULES, enter_long: ["buy"], exit: ["exit"] },
 };
 
-function setup(over: { status?: TelegramStatus; links?: TelegramLink[]; aiConfigured?: boolean } = {}) {
+function setup(over: { status?: TelegramStatus; links?: TelegramLink[]; aiConfigured?: boolean; mt5Bots?: unknown[] } = {}) {
+  vi.mocked(mt5.listMt5Connections).mockResolvedValue({ items: over.mt5Bots ? [{ id: "m1", label: "Demo account" }] : [] } as never);
+  vi.mocked(mt5.listMt5Deployments).mockResolvedValue({ items: over.mt5Bots ?? [], bots_enabled: true } as never);
   vi.mocked(api.getTelegramStatus).mockResolvedValue(over.status ?? status());
   vi.mocked(api.listTelegramReaders).mockResolvedValue({ items: [reader] });
   vi.mocked(api.listTelegramLinks).mockResolvedValue({ items: over.links ?? [] });
@@ -57,7 +61,7 @@ describe("Telegram signals", () => {
   it("says paper only, that the reader is off, and offers the token form when nothing is connected", async () => {
     render(<TelegramSection />);
     expect(await screen.findByText(/The reader is off, so no messages arrive/)).toBeTruthy();
-    expect(screen.getByText("PAPER")).toBeTruthy();
+    expect(screen.getByText("PAPER · DEMO")).toBeTruthy();
     expect(screen.getByText(/every risk check still applies/)).toBeTruthy();
     expect(screen.getByText("Reader off — the owner turns it on in .env")).toBeTruthy();
     const field = (await screen.findByLabelText("Bot token")) as HTMLInputElement;
@@ -134,7 +138,7 @@ describe("Telegram signals", () => {
     await waitFor(() => expect(btn("Link a chat").disabled).toBe(false));
     fireEvent.click(btn("Link a chat"));
     const form = within(await screen.findByRole("form", { name: "Link settings" }));
-    const deployment = form.getByLabelText("Deployment") as HTMLSelectElement;
+    const deployment = form.getByLabelText("Send signals to") as HTMLSelectElement;
     expect([...deployment.options].map((o) => o.textContent)).toEqual(["Paper 1 · NIFTY 50 · Paper"]);
 
     fireEvent.click(form.getByRole("button", { name: "Link chat" }));
@@ -151,6 +155,33 @@ describe("Telegram signals", () => {
       chat_id: -1001, deployment_id: "d1", enabled: false, rules: { ...EMPTY_RULES, enter_long: ["Buy"], exit: ["exit"], count_forwarded: true },
     }));
     expect(await screen.findByText("Chat linked. It is disabled until you enable it.")).toBeTruthy();
+  });
+
+  it("offers an MT5 demo bot that takes outside signals, and links the chat to it", async () => {
+    setup({
+      status: status({ connection }),
+      links: [{ ...link, id: "l2", deployment_id: null, mt5_deployment_id: "b1", target: "mt5" }],
+      mt5Bots: [
+        { id: "b1", label: "Gold signals", symbol: "XAUUSD.m", timeframe: "M1", signal_source: "external" },
+        { id: "b2", label: "EMA cross", symbol: "EURUSD.m", timeframe: "M5", signal_source: "rules" },
+      ],
+    });
+    vi.mocked(api.createTelegramLink).mockResolvedValue({ ...link, deployment_id: null, mt5_deployment_id: "b1", target: "mt5" });
+    render(<TelegramSection />);
+    expect(await screen.findByText("MT5 demo · XAUUSD.m M1 · Gold signals · Demo account")).toBeTruthy(); // the linked chat names its bot
+    expect(screen.getByText(/Paper and MT5 demo only/)).toBeTruthy();
+    expect(screen.getByText(/A message never sets the size or the stop/)).toBeTruthy();
+    fireEvent.click(btn("Link a chat"));
+    const form = within(await screen.findByRole("form", { name: "Link settings" }));
+    const target = form.getByLabelText("Send signals to") as HTMLSelectElement;
+    expect([...target.options].map((o) => o.textContent)).toEqual(["Paper 1 · NIFTY 50 · Paper", "MT5 demo · XAUUSD.m M1 · Gold signals · Demo account"]);
+    fireEvent.change(target, { target: { value: "mt5:b1" } });
+    fireEvent.change(form.getByLabelText("Enter short words"), { target: { value: "short setup" } });
+    fireEvent.click(form.getByRole("button", { name: "Add to Enter short words" }));
+    fireEvent.click(form.getByRole("button", { name: "Link chat" }));
+    await waitFor(() => expect(api.createTelegramLink).toHaveBeenCalledWith({
+      chat_id: -1001, mt5_deployment_id: "b1", enabled: false, rules: { ...EMPTY_RULES, enter_short: ["short setup"] },
+    }));
   });
 
   it("accepts a typed chat id and refuses a bad one", async () => {

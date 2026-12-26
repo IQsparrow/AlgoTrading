@@ -430,6 +430,8 @@ export type Mt5BotStatus = "stopped" | "starting" | "running" | "paused" | "erro
 export type Mt5BotMode = "approval" | "auto";
 export type Mt5SizingMethod = "fixed_lots" | "risk_percent";
 export type Mt5OnStop = "keep" | "close";
+/** rules: the strategy's entry rules decide. external: outside signals (Telegram) ask; the bot's own stop, size and limits apply. */
+export type Mt5SignalSource = "rules" | "external";
 
 /** A pinned strategy version running on one symbol and timeframe. Sizes and money are strings. */
 export interface Mt5Deployment {
@@ -446,6 +448,7 @@ export interface Mt5Deployment {
   timeframe: Mt5Timeframe;
   sizing: { method: Mt5SizingMethod; value: string };
   mode: Mt5BotMode;
+  signal_source: Mt5SignalSource;
   limits: { max_open_positions: number; max_trades_per_day: number | null; daily_loss_limit: string | null };
   on_stop: Mt5OnStop;
   status: Mt5BotStatus;
@@ -484,6 +487,19 @@ export interface Mt5DeploymentBody {
   daily_loss_limit: string | null;
   on_stop: Mt5OnStop;
   label: string;
+  signal_source: Mt5SignalSource;
+}
+
+/** One outside signal a bot received and what became of it. */
+export interface Mt5BotSignal {
+  id: string;
+  action: "ENTER_LONG" | "ENTER_SHORT" | "EXIT";
+  source: string;
+  note: string;
+  status: "queued" | "taken" | "not_taken" | "expired" | "replaced";
+  detail: string;
+  received_at: string;
+  settled_at: string | null;
 }
 
 /** What the create form shows before a bot is made: the history it will load and the checks every order meets. */
@@ -591,6 +607,9 @@ export const listMt5Decisions = (id: string, depId: string, q: { limit?: number;
 
 export const listMt5DeploymentOrders = (id: string, depId: string, q: { limit?: number; offset?: number } = {}): Promise<{ items: Mt5OrderRecord[]; total: number }> =>
   apiRequest(`${dep(id, depId)}/orders${query({ ...q })}`);
+
+export const listMt5Signals = (id: string, depId: string): Promise<{ items: Mt5BotSignal[]; enabled: boolean }> =>
+  apiRequest(`${dep(id, depId)}/signals`);
 
 export const getMt5DeploymentResults = (id: string, depId: string): Promise<Mt5BotResults> => apiRequest(`${dep(id, depId)}/results`);
 

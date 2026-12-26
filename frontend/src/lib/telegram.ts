@@ -5,7 +5,14 @@ import { enumLabel } from "./format";
 /** Pure helpers for the Telegram section of Signals (B-27). */
 
 export const PAPER_NOTE =
-  "Paper only. A matching message is a request: it is decided when its bar closes, and every risk check still applies.";
+  "Paper and MT5 demo only. A matching message is a request: it is decided when its bar closes, and every risk check still applies. A message never sets the size or the stop.";
+
+/** The value of a link target in the picker: an MT5 bot carries this prefix, a paper deployment none. */
+export const MT5_TARGET = "mt5:";
+export const linkTarget = (value: string): { deployment_id: string } | { mt5_deployment_id: string } =>
+  value.startsWith(MT5_TARGET) ? { mt5_deployment_id: value.slice(MT5_TARGET.length) } : { deployment_id: value };
+export const targetValue = (link: { deployment_id: string | null; mt5_deployment_id: string | null }): string =>
+  link.mt5_deployment_id !== null ? `${MT5_TARGET}${link.mt5_deployment_id}` : link.deployment_id ?? "";
 export const TEST_NOTE = "Nothing is created by a test.";
 export const AI_PARSE_WARNING = "Sends message text to your AI provider and uses your token budget.";
 export const DELETE_CONNECTION_NOTE =
